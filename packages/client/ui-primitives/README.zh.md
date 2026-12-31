@@ -78,9 +78,9 @@ kind: "package-reference"
 | `useRetryNotice` | 手动重试时保留提示，按钮原位转圈。再次失败时显示短暂提示。 |
 | `FailureNotice` | 灰底行内提示，可提供原位显示加载动画的重试按钮。可展开的诊断摘要单独显示在按钮上方。 |
 | `Toast` | 顶部居中的瞬时横幅，保持时长由所有者的 `holdMs` 决定。 |
-| `PageHeading`、`PageCreateButton`、`PageCrumb`、`PageSection`、`PageCard`、`PageField`、`HintMark` | 列出条目并为每个条目打开一页的页面部件：带数量和操作的标题行、新建条目的 32px 按钮（可设 `disabled`）、返回列表的链接，以及标签与控件同行的设置卡片。带 `hint` 或设置了 `group` 的 `PageField` 是带标签的分组而不是 `label`，因为信息标记本身是按钮；`stacked` 把控件放到标签下方，`compact` 让控件只占自身宽度，标签旁放不下时移到标签下方。`HintMark` 接收简短的 `label`，在悬停、聚焦或按下时显示文本；设置 `warning` 时，`label` 显示为可见的标签。 |
+| `PageHeading`、`PageCreateButton`、`PageCrumb`、`PageSection`、`PageCard`、`PageField`、`PageNotice`、`HintMark` | 列出条目并为每个条目打开一页的页面部件：带数量和操作的标题行、新建条目的 32px 按钮（可设 `disabled`）、返回列表的链接，以及标签与控件同行的设置卡片。带 `hint` 或设置了 `group` 的 `PageField` 是带标签的分组而不是 `label`，因为信息标记本身是按钮；`stacked` 把控件放到标签下方，`compact` 让控件只占自身宽度，标签旁放不下时移到标签下方。`PageNotice` 是卡片上方或之间带信息或 `warning` 图标的一行提示。`HintMark` 接收简短的 `label`，在悬停、聚焦或按下时显示文本；设置 `warning` 时，`label` 显示为可见的标签。 |
 | `PageRows`、`PageRow`、`PageRowsSkeleton`、`PageBlank` | 这类页面的列表：点击行内其他控件以外的位置即打开条目；`meta` 中的信息依次缩短；列表较窄时，`column` 的文本接在同一行的信息之后。骨架在列表加载时占位，`PageBlank` 居中显示空状态或失败状态及其唯一操作。 |
-| `useRowOrder`、`OrderedRow` | 可通过拖动手柄，或在手柄聚焦时按上、下方向键调整顺序的行。hook 报告被移动的行及其在新顺序中的位置，由调用方存储。`PageRow` 以 `grip` 接收同一状态。 |
+| `useRowOrder`、`OrderedRow` | 可通过拖动手柄，或在手柄聚焦时按上、下方向键调整顺序的行。hook 报告被移动的行及其在新顺序中的位置，由调用方存储。设置 `inline` 时，各行像文字一样换行排列，也可用左、右方向键移动。`PageRow` 以 `grip` 接收同一状态。 |
 | `PageRoot` | 包裹列表和条目页面。打开条目时滚动到顶部并聚焦其标题，关闭时焦点回到对应的行；获得焦点的控件离开页面时，焦点移到标题。它不参与布局。 |
 | `PageColumns`、`PageSaveBar` | 条目的设置与其结果并排显示。容器窄于 800px 时一次只显示一半，由用户切换。保存条由调用方决定是否渲染，悬浮在设置末尾，显示已暂存的内容或无法保存的原因；保存期间，`busy` 让其按钮仍可聚焦。 |
 | `ChoiceMenu`、`ActionMenu`、`GlyphButton`、`useMenuState` | 显示当前选项并打开其他选项的按钮、打开操作菜单的图标按钮，以及带提示的普通 28px 图标按钮。后两者与 `Switch` 一样接受 `busy`。`useMenuState` 保存锚定在其他控件上的菜单的打开状态。 |

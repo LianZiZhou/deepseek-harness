@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Open **Settings → Composer presets** to choose what the composer of a new Session starts with: Session mode, permission, model, reasoning effort, and opening text. The page shows that composer, and clicking a control sets it for one layer: all Sessions, a Workspace group, a Workspace, a provider, or a model. The package also puts the resulting opening text into blank Sessions. [`dsh-session-defaults`](../../preset/session-defaults/README.md) stores the layers and applies the other values.
+Open **Settings → Composer presets** to choose what the composer of a new Session starts with: Session mode, permission, model, reasoning effort, and opening text. The page shows that composer, and clicking a control sets it for one layer: all Sessions, a Workspace group, a Workspace, a provider, or a model. The package also puts the resulting opening text into blank Sessions, and gives the kit and prompt preset editors their **Default for** list and **Final result**. [`dsh-session-defaults`](../../preset/session-defaults/README.md) stores the layers and applies the other values.
 
 ## Table of Contents
 
@@ -31,7 +31,25 @@ The list under the composer shows every layer from the highest priority to the l
 
 Nothing is written until **Save**. Unsaved edits remain when Settings closes and are lost when the page reloads. A permission that asks for confirmation in the composer asks here before it enters the edits. If the settings changed elsewhere, saving is refused, the edits stay, and **Reload** replaces them with the saved settings. The page is read-only when the deployment has no settings service.
 
-The opening text of a layer is added after the text of lower layers or replaces it. A blank Session that is open in the browser receives the combined text in its empty composer. Until the user edits it, the text follows the layers and the chosen model. A text that the user edited or deleted does not return to that Session, also after a reload.
+The opening text of a layer is added after the text of lower layers or replaces it. A kit that a layer uses also supplies values; its icon names the kit and the layer.
+
+A blank Session that is open in the browser receives the combined text in its empty composer. Until the user edits it, the text follows the layers and the chosen model. A text that the user edited or deleted does not return to that Session, also after a reload.
+
+### Defaults of a kit or prompt preset
+
+The Library editors of [kits](../ui-agent-preset/README.md#scenario-kits) and [prompt presets](../ui-prompt-preset/README.md) show **Default for**, which lists the layers whose new Sessions use the item. Each layer has one kit, so adding a layer that already uses another kit shows which one saving replaces. A layer can have several prompt presets, and the menu of a layer chooses whether they add to those of lower layers or replace them.
+
+**Final result** shows what a new Session gets after every layer, kit, and prompt preset applies, with unsaved edits included: the composer, prompt presets, Skills, and MCP servers, each with the layer that decided it. Choose another Workspace or model to see the result there. Values that are skipped or not used are listed with the reason.
+
+### Use the shared parts in another plugin
+
+`ctx.defaultTargets` edits the layers that use one item. `edit(kind, id)` returns an editor whose `store` holds the draft; `change` edits it, `revert` reloads it, `save(id)` writes it and resolves to whether that succeeded, and `close` releases it. Omit `id` for an item that is not stored yet, and pass its new id to `save`. `forget({ kind, id })` removes the item from every layer before it is deleted, and returns `undefined` on success. The service is optional: read it with `ctx.get('defaultTargets')`.
+
+| Factory slot | Shows | Props |
+|---|---|---|
+| `sessionDefaults.targets` | **Default for** | `targets`, `disabled`, `onChange`, `onReload`, and `builtin` for a deployment default that can be removed |
+| `sessionDefaults.result` | **Final result** | `draft` (`kind`, `id`, `document`) and `targets` |
+| `sessionDefaults.kitComposer` | The composer that edits a kit's mode, permission, model, effort, and opening text | `values`, `inherited`, `disabled`, `onChange` |
 
 -----
 
@@ -44,6 +62,8 @@ The opening text of a layer is added after the text of lower layers or replaces 
 The Host half is an empty `apply`, present only so the package holds a Loader row. The browser half registers `SessionDefaultsPage` into `settings.section` at order 20.5, after Session modes, with its icon and the `settings.sessionDefaults` dictionary.
 
 `SessionDefaultsController` owns the saved view and the edits, and reads and saves them through `ctx.remote.sessionDefaults`. [`preview.ts`](src/client/preview.ts) derives everything shown from the resolver that the Host uses, `@deepseek-ai/dsh-session-defaults/resolve`; a drag calls it with the order that a drop would produce. Names and choices come from the services of the composer: `ctx.sessionModes`, `ctx.permissionDefaults`, and `ctx.modelDirectories`. [`fields.ts`](src/client/fields.ts) and [`layers.ts`](src/client/layers.ts) hold the fields and layers as tables.
+
+[`targets-store.ts`](src/client/targets-store.ts) implements `ctx.defaultTargets` on the same controller. **Final result** renders the Host's `sessionDefaults.preview` answer for the draft item and draft layers; the browser does not merge kits or prompt presets itself. Edits are debounced, only the newest answer is shown, and changes of the settings, kits, prompt presets, or connection request it again.
 
 [`opening-text.ts`](src/client/opening-text.ts) follows the `sessionDefaults` projection of each blank Session and initializes its composer. The text it placed and the texts that the user dropped are kept per Session in local storage under `dsh.session-defaults.opening-text.<sessionId>` until the Session starts. It registers the placed text with the conversation, so an untouched opening text is not [a draft of the user](../ui-conversation/README.md#unsent-drafts).
 
@@ -74,6 +94,7 @@ None. The page changes no Session that has started.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Opening text needs an open browser page** — a Session created through another client or the command line starts without it.
+- **Final result still counts a deployment default preset that is being removed** — it leaves the result after **Save**.
 - **The record of dropped texts belongs to one browser** — another browser or device can place a deleted text into the same blank Session again.
 
 <a id="dev-note"></a>

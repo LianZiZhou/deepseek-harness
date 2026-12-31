@@ -3,10 +3,11 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
 import {
   ActionMenu, IconCopyOutlineRegular, IconPersonalizationOutlineRegular, IconTrashOutlineRegular, PageBlank, PageCreateButton,
-  PageHeading, PageRow, PageRows, PageRowsSkeleton, Switch, Tag, useRowOrder, type MenuEntry, type RowOrder,
+  PageHeading, PageNotice, PageRow, PageRows, PageRowsSkeleton, Switch, Tag, useRowOrder, type MenuEntry, type RowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPresetRow, PromptTemplateSelector } from '@deepseek-ai/dsh-prompt-presets/types'
 import { selectorLabel } from './ModelPicker.tsx'
+import { hasUnsaved } from './page-store.ts'
 import type { PagePartProps } from './PresetsPage.tsx'
 import css from './PresetsPage.module.css'
 
@@ -31,7 +32,7 @@ export function PresetList(props: PagePartProps): ReactNode {
   return (
     <>
       <PageHeading title={t('nav')} count={loading ? undefined : rows.length}>{add}</PageHeading>
-      {loading || writable ? null : <p className={css.notice}>{t('readOnly')}</p>}
+      {loading || writable ? null : <PageNotice>{t('readOnly')}</PageNotice>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       {loading ? <PageRowsSkeleton label={t('loading')} /> : null}
       {!loading && rows.length === 0 ? <PageBlank icon={<IconPersonalizationOutlineRegular size={24} />} title={t('rosterEmpty')} /> : null}
@@ -93,7 +94,7 @@ export function PresetActions({ row, state, duplicate, setDefault, confirmDelete
   }, [confirmDelete, duplicate, row.isDefault, row.name, row.promptPreset, setDefault, t])
   if (!state.writable) return null
   // 复制会离开正在编辑的内容，所以要先保存或放弃改动。
-  const unsaved = state.draft?.dirty === true || state.targets?.dirty === true
+  const unsaved = hasUnsaved(state)
   const items: MenuEntry[] = [
     { id: 'duplicate', label: t('duplicate'), icon: <IconCopyOutlineRegular size={16} />, disabled: unsaved },
     ...state.layeredDefaults ? [] : [{ id: 'default', label: t(row.isDefault ? 'clearDefault' : 'setDefault') }],

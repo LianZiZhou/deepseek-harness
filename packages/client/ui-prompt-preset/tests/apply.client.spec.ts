@@ -412,6 +412,7 @@ describe('the page face', () => {
     page.setExclusive(true)
     // 没有加载管理会话默认值的插件时，没有可以修改的层。
     page.changeTargets(settings => settings)
+    page.dropDefault()
     page.reloadTargets()
     page.duplicate('missing', 'Copy')
     page.setMatch([{ family: 'claude' }])

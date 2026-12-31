@@ -101,7 +101,9 @@ export interface PromptPresetPageState {
   layeredDefaults: boolean
   /** 打开的预设在哪些层作为默认值；没有加载管理会话默认值的插件时为 null。 */
   targets: DefaultTargetsState | null
-  /** 预设已保存，而 `targets` 没有保存。 */
+  /** 保存后，打开的预设不再是部署的默认预设。 */
+  defaultDropped: boolean
+  /** 预设已保存，而它在哪些地方作为默认值没有保存。 */
   targetsUnsaved: boolean
   /**
    * Set while an action would discard unsaved edits: `to` names the preset the
@@ -147,6 +149,7 @@ const INITIAL: PromptPresetPageState = {
   deleteRefused: null,
   layeredDefaults: false,
   targets: null,
+  defaultDropped: false,
   targetsUnsaved: false,
   pendingSwitch: null,
   preview: EMPTY_PREVIEW,
@@ -444,7 +447,7 @@ export class PromptPresetPageController {
     this.targets?.unfollow()
     this.targets?.editor.close()
     this.targets = undefined
-    this.set({ targets: null, targetsUnsaved: false })
+    this.set({ targets: null, defaultDropped: false, targetsUnsaved: false })
   }
 
   /**
@@ -457,16 +460,20 @@ export class PromptPresetPageController {
     this.targets?.editor.change(change)
   }
 
+  /** 让打开的预设不再是部署的默认预设；与预设一起保存。 */
+  dropDefault(): void {
+    if (!this.store.getSnapshot().saving) this.set({ defaultDropped: true, targetsUnsaved: false })
+  }
+
   /** 放弃“默认用于”的改动，并重新读取各层。 */
   reloadTargets(): void {
-    this.set({ targetsUnsaved: false })
+    this.set({ defaultDropped: false, targetsUnsaved: false })
     void this.targets?.editor.revert()
   }
 
   /** 打开的预设或它的“默认用于”是否有未保存的改动。 */
   private unsaved(): boolean {
-    const { draft, targets } = this.store.getSnapshot()
-    return draft?.dirty === true || targets?.dirty === true
+    return hasUnsaved(this.store.getSnapshot())
   }
 
   /** Patch the open draft and mark it edited. */
@@ -623,7 +630,10 @@ export class PromptPresetPageController {
     const content = draftInput(draft)
     if (draft.dirty && !await this.saveDocument(draft, content, state.rows)) return
     const { targets } = this
-    const done = this.store.getSnapshot().targets?.dirty !== true || await targets?.editor.save(draft.id) === true
+    const layered = this.store.getSnapshot().targets?.dirty !== true || await targets?.editor.save(draft.id) === true
+    const dropped = !this.store.getSnapshot().defaultDropped || (await this.ctx.remote.promptPresets.setDefault('')).ok
+    if (dropped) this.set({ defaultDropped: false })
+    const done = layered && dropped
     this.set({ saving: false, targetsUnsaved: !done })
     await this.load()
     if (done) this.notify(draft.creating ? 'created' : 'saved', content.name)
@@ -816,6 +826,15 @@ export class PromptPresetPageController {
     this.previewTimer = undefined
     this.leaveTargets()
   }
+}
+
+/**
+ * 打开的预设是否有未保存的改动，包括它在哪些地方作为默认值。
+ * @param state - 页面状态。
+ * @returns 有改动时为 true。
+ */
+export function hasUnsaved(state: Pick<PromptPresetPageState, 'draft' | 'targets' | 'defaultDropped'>): boolean {
+  return state.draft?.dirty === true || state.targets?.dirty === true || state.defaultDropped
 }
 
 /** The editor's draft of a stored preset. */

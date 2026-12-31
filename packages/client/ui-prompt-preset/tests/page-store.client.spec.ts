@@ -34,7 +34,7 @@ const SHOUT = {
 }
 
 /** The Remote double, with every call recorded. */
-function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: boolean; conflict?: boolean } = {}) {
+function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: boolean; refuseDefault?: boolean; conflict?: boolean } = {}) {
   const ctx = new Context()
   const calls: string[] = []
   const documents: PromptPresetInput[] = []
@@ -83,6 +83,9 @@ function bench(options: { failList?: 'unavailable' | 'error'; refuseReorder?: bo
     },
     setDefault: (id: string) => {
       calls.push(`default:${id}`)
+      if (options.refuseDefault === true) {
+        return Promise.resolve({ ok: false as const, error: new RemoteError('prompt-preset/read-only', 'no writes', { promptPreset: id }) })
+      }
       return Promise.resolve({ ok: true as const, value: undefined })
     },
     select: () => Promise.resolve({ ok: true as const, value: null }),
@@ -766,6 +769,28 @@ describe('where the open preset is a default', () => {
     // 关闭之后，这些层的变化不再进入页面。
     editors[0]?.set({ dirty: true })
     expect(controller.store.getSnapshot()).toMatchObject({ draft: null, targets: null })
+  })
+
+  it('stops being the deployment’s default when it is saved, and tries again after a refusal', async () => {
+    const { ctx, calls, options, controller } = bench({ refuseDefault: true })
+    withTargets(ctx)
+    await controller.load()
+    controller.select('shout')
+    controller.dropDefault()
+    controller.close()
+    expect(controller.store.getSnapshot().pendingSwitch).toEqual({ to: null })
+    controller.cancelSwitch()
+    await controller.save()
+    expect(controller.store.getSnapshot()).toMatchObject({ defaultDropped: true, targetsUnsaved: true })
+    options.refuseDefault = false
+    await controller.save()
+    expect(calls.filter(call => call.startsWith('default:'))).toEqual(['default:', 'default:'])
+    expect(calls.filter(call => call.startsWith('update:'))).toEqual([])
+    expect(controller.store.getSnapshot()).toMatchObject({ defaultDropped: false, targetsUnsaved: false, notice: { kind: 'saved' } })
+
+    controller.store.set({ ...controller.store.getSnapshot(), saving: true })
+    controller.dropDefault()
+    expect(controller.store.getSnapshot().defaultDropped).toBe(false)
   })
 
   it('accepts no change to the layers during a save, and has none without the plugin', async () => {
