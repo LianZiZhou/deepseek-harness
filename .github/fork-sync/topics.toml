@@ -124,7 +124,6 @@ paths = [
   "packages/core/session/src/known-event-types.ts",
   "packages/client/ui-conversation/**",
   "packages/client/ui-settings-general/**",
-  "deploy/**",
   "docs/subsystems/{prompt-presets,system-prompt,scope,slots}*",
   "docs/persistence-changes/*-prompt-preset-*",
   "docs/upgrade-guide/*/{prompt-preset-section-ids,system-prompt-integrations,system-section-additions}/**",
