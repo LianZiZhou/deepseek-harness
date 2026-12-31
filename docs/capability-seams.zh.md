@@ -1019,8 +1019,8 @@ flowchart LR
 | `ctx.planMode` | `core` | [`plan-mode`](../packages/plan/plan-mode) | - | - | - | 折叠已记录的计划／模式状态，在轮次边界刷新用户选择，渲染由部署方拥有的指导信息，注册 /plan，并在状态转换期间保持计划退出 schema 稳定。 |
 | `ctx.agentPresets` | `core` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) | - | - | - | 立即挂载 YAML 声明的 preset 版本，把 Agent 和冷读取绑定到作用域内的贡献，并保留已替换的版本，直到最后一个使用者释放它。 |
 | `ctx.promptPresets` | `core` | [`prompt-presets`](../packages/preset/prompt-presets) | - | - | - | 以条目自身的 volatile Config 保存具名规则栈，并安装提示词注册表唯一的最终覆盖，因此会话所选的预设在所有其他贡献之后、在 complete 小节恢复之后决定提示词。 |
-| `ctx.scenarioKits` | `core` | [`scenario-kits`](../packages/preset/scenario-kits) | - | - | - | 保存具名套件（Agent 预设、提示词模板、Skill 与 MCP 服务器列表），并在 Session 启动时应用所选套件。 |
-| `ctx.sessionDefaults` | `core` | [`session-defaults`](../packages/preset/session-defaults) | - | - | - | 按用户、工作区分组、工作区、供应商和模型保存起始值，并在第一轮开始之前应用到顶层 Session。 |
+| `ctx.scenarioKits` | `core` | [`scenario-kits`](../packages/preset/scenario-kits) | - | - | - | 保存具名套件（起始值、提示词模板、Skill 与 MCP 服务器列表），并应用 Session 的套件：用户选择的套件，或者新会话默认值或项目给出的默认套件。 |
+| `ctx.sessionDefaults` | `core` | [`session-defaults`](../packages/preset/session-defaults) | - | - | - | 按用户、工作区分组、工作区、供应商和模型保存起始值、默认套件和提示词预设，在第一轮开始之前应用到顶层 Session，并预览新 Session。 |
 | `ctx.capabilityLibrary` | `core` | [`capability-library`](../packages/workspace/capability-library) | - | - | - | 保存 Skill 与 MCP 服务器开关及按项目的覆盖，固定每个 Session 的能力集合，并统计调用次数。 |
 | `ctx.modelCatalog` | `core` | [`model-catalog-models-dev`](../packages/llm/model-catalog-models-dev) | - | - | - | 提供 models.dev 模型的厂商、系列与版本层级，把路由解析为目录条目，并以条件请求刷新已保存的副本。 |
 | `ctx.workspaceGroups` | `service` | [`client-ui-workspace-grouping`](../packages/client/ui-workspace-grouping) | - | - | - | 保存用户定义的侧边栏分组，包含 Workspace 与未分组的 Session。 |

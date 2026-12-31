@@ -979,14 +979,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'scenario-kits',
     title: 'Scenario kits',
     mode: 'core',
-    note: 'Stores named kits of an Agent preset, prompt templates, and Skill and MCP server lists, and applies the selected kit when a Session starts.',
+    note: 'Stores named kits of starting values, prompt templates, and Skill and MCP server lists, and applies the kit of a Session: the one the user picks, or the default that session defaults or the project gives.',
   },
   {
     key: 'sessionDefaults',
     pkg: 'session-defaults',
     title: 'New session defaults',
     mode: 'core',
-    note: 'Stores starting values by user, Workspace group, Workspace, provider, and model, and applies them to top-level Sessions until their first turn starts.',
+    note: 'Stores starting values, default kits, and prompt presets by user, Workspace group, Workspace, provider, and model, applies them to top-level Sessions until their first turn starts, and previews a new Session.',
   },
   {
     key: 'capabilityLibrary',

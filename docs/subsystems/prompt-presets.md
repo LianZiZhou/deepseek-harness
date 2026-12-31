@@ -363,6 +363,28 @@ It owns one data set with create, read, update, delete, and selection; it neithe
 
 ```ts cordis-catalog
 /**
+ * 登记一个为会话添加模板的来源。已有会话在模型、模板或 {@link refreshSession} 触发下一次解析时才使用它；
+ * 注销也不重新解析，因此关闭应用时不会改写会话记录。
+ * @param source - 同步读出一个会话应当添加的模板。
+ * @returns 注销它的函数。
+ */
+registerDefaultsSource(source: PromptTemplateDefaultsSource): () => void
+
+/**
+ * 来源的结果变化后，重新解析一个会话的模板；结果不同时写入会话记录。
+ * @param session - 会话；没有运行中的 Agent 时不做任何事。
+ * @returns 解析完成时兑现。
+ */
+async refreshSession(session: Session): Promise<void>
+
+/**
+ * 解析一个假设的新顶层会话会运行的模板，不读写任何会话。
+ * @param request - 会话的模型、添加的模板，以及代替已保存内容的草稿。
+ * @returns 运行和没有运行的模板，以及各自的原因。
+ */
+explainNewSession(request: NewSessionTemplatesRequest): PromptTemplateStackExplanation
+
+/**
  * Every stored preset plus the effective default and this deployment's bounds.
  * @returns the roster one editor or picker reads in a single call.
  */
@@ -473,7 +495,7 @@ It owns one data set with create, read, update, delete, and selection; it neithe
 @Remote('previewStack') async previewStack( agent: Agent, stack: readonly PromptPresetStackItem[] | null, signal: AbortSignal, ): Promise<PromptPresetPreview>
 ```
 
-Types: [Agent](core.md)
+Types: [Agent](core.md) · [Session](session.md)
 
 Source: [`packages/preset/prompt-presets/src/index.ts`](../../packages/preset/prompt-presets/src/index.ts)
 
@@ -486,6 +508,15 @@ Store of the user's scenario kits and the service that applies them to Sessions.
 Writes go through the settings forms into the active profile's patch, the way prompt presets are stored. Applying a kit is serialized per Session.
 
 ```ts cordis-catalog
+/**
+ * 由另一个插件决定新会话的默认套件。登记期间本包不再为新会话应用项目的默认套件，也不向会话提供模板；
+ * 会话的模式、权限、模型和模板都由驱动方写入。各工作区在本机的默认套件改由驱动方保存。
+ * @param driver - 驱动方提供的操作。
+ * @returns 驱动方使用的操作；调用其中的 `dispose` 收回控制。
+ * @throws Error 已经有驱动方时。
+ */
+driveDefaults(driver: DefaultKitDriver): DrivenKits
+
 /**
  * Every stored kit with its expansion and missing referents, and a project's default kit.
  * @param request - the project, when any.
@@ -524,7 +555,7 @@ Writes go through the settings forms into the active profile's patch, the way pr
 @Remote('save') async save(kit: string, document: ScenarioKit, expectedRevision?: number): Promise<ScenarioKitRow>
 
 /**
- * Delete one user kit and clear every private project default that names it.
+ * Delete one user kit and clear every private default that names it, including those a defaults driver stores.
  * @param kit - the kit id.
  * @throws RemoteError `scenario-kit/not-found`, `scenario-kit/read-only`, `scenario-kit/in-use`, or `scenario-kit/conflict`.
  */
@@ -564,10 +595,11 @@ Writes go through the settings forms into the active profile's patch, the way pr
 
 /**
  * Apply a kit to one Session, or clear it with `null`. The Session records the kit and its expansion; a blank
- * Session is composed under the kit's Agent preset; the kit's prompt templates are turned on in the Session and the
- * previous kit's templates are handed back to model matching; the Skill and MCP server lists replace the previous
- * kit's Session layer. A Session that has started keeps its Agent preset and its model is told which listed items
- * changed.
+ * Session is composed under the kit's Agent preset and takes its permission, model, and reasoning effort; the kit's
+ * prompt templates replace the previous kit's beside the matched ones; the Skill and MCP server lists replace the
+ * previous kit's Session layer. A Session that has started keeps its Agent
+ * preset, permission, model, and effort, and its model is told which listed items changed. A model or effort the
+ * provider does not offer is skipped and reported in the result.
  * @param agent - the Session's live Agent, resolved from the wire identity.
  * @param kit - the kit id, or `null`.
  * @returns what was applied.
@@ -589,17 +621,27 @@ Source: [`packages/preset/scenario-kits/src/index.ts`](../../packages/preset/sce
 ```ts cordis-catalog
 /**
  * 读取设置页需要的全部 Host 数据。
- * @returns 当前设置、版本、基线值和分组。
+ * @returns 当前设置、版本、基线值、套件和分组。
  */
 @Remote('read') read(): Promise<SessionDefaultsView>
 
 /**
- * 用编辑后的内容替换全部层。
+ * 用编辑后的内容替换全部层。scenario-kits 保存的各工作区的本机默认套件随之移入这里。
  * @param request - 新的设置，以及编辑所依据的版本。
  * @returns 保存之后的内容。
  * @throws RemoteError `session-defaults/invalid`、`session-defaults/conflict` 或 `session-defaults/read-only`。
  */
 @Remote('save') async save(request: SessionDefaultsSaveRequest): Promise<SessionDefaultsView>
+
+/**
+ * 得出一个新会话的完整结果，不写入任何会话或设置。请求中的草稿代替已保存的内容，按保存时的规则校验。
+ * 供应商没有及时回答时，结果中的模型暂时保持原样；得到回答后会发出 `session-defaults/changed`。
+ * @param request - 新会话的位置、用户自己选的模型和套件，以及草稿。
+ * @returns 会话得到的值和每个值的来源、冲突、生效的套件、提示词预设，以及全部技能和 MCP 服务器。
+ * @throws RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`
+ *   或 `capability-library/invalid-shared-layer`。
+ */
+@Remote('preview') async preview(request: SessionDefaultsPreviewRequest): Promise<SessionDefaultsPreview>
 ```
 
 Source: [`packages/preset/session-defaults/src/index.ts`](../../packages/preset/session-defaults/src/index.ts)
@@ -715,11 +757,11 @@ Source: [`packages/preset/scenario-kits/src/types.ts`](../../packages/preset/sce
 
 #### `session-defaults/changed` — emit
 
-SessionDefaultsView 中除 `revision` 以外的内容变了，使用者重新读取。
+SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。
 
 ```ts cordis-catalog
 /**
- * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，使用者重新读取。
+ * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。
  * @mode emit
  */
 'session-defaults/changed'(): void

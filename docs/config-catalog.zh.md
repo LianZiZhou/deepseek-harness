@@ -5557,6 +5557,10 @@ export interface Config {
   maxKits: number
   /** Most entries one kit list or template list holds. */
   maxItems: number
+  /** Most characters a kit's start text holds. */
+  maxStartTextLength: number
+  /** Longest wait for a provider's model catalog when a kit's model is checked, in milliseconds. */
+  catalogWaitMs: number
 }
 
 /**
@@ -5575,6 +5579,14 @@ export interface ScenarioKit {
   readonly includes?: readonly string[]
   /** Agent preset id a blank Session is composed under. */
   readonly agentPreset?: string
+  /** 空白会话使用的权限预设名。 */
+  readonly permission?: string
+  /** 空白会话使用的模型。 */
+  readonly model?: ScenarioKitModel
+  /** 推理强度 id，由模型定义；没有 `model` 时用于会话已有的模型。 */
+  readonly reasoningEffort?: string
+  /** 新会话聊天框里预先填好的文字，由 session-defaults 填入。 */
+  readonly startText?: ScenarioKitStartText
   /** 当前套件开启的提示词模板，在依赖项之后去重。 */
   readonly promptTemplates?: readonly string[]
   /** Skill 与继承项合并，模式以当前套件为准。 */
@@ -5593,6 +5605,22 @@ export interface AlwaysOn {
 
 /** The glyph a kit card and the kit picker show; a closed set the Web client maps to its icons. */
 export type ScenarioKitIcon = 'layers' | 'code' | 'globe' | 'database' | 'terminal' | 'mail' | 'plan' | 'users'
+
+/** 套件为新会话选择的模型。 */
+export interface ScenarioKitModel {
+  /** 供应商 id。 */
+  readonly provider: string
+  /** 该供应商的模型 id。 */
+  readonly model: string
+}
+
+/** 套件在新会话聊天框里预先填好的文字。 */
+export interface ScenarioKitStartText {
+  /** `replace` 丢弃套件之前已有的文字，`append` 接在它后面。 */
+  readonly mode: 'replace' | 'append'
+  /** 文字内容；空字符串与 `replace` 一起使用时只丢弃之前的文字。 */
+  readonly text: string
+}
 
 /** One kit list of Skill names or MCP `serverName`s with the mode the user chose for it. */
 export interface ScenarioKitList {
@@ -5763,6 +5791,8 @@ export interface SessionDefaultsSettings {
 
 /** 一层填写的默认值；没有的字段沿用更低的层。 */
 export interface SessionDefaults {
+  /** 场景套件 id；空字符串表示明确不使用套件。套件的值紧接在这一层之下参与合并。 */
+  readonly kit?: string
   /** 会话模式，即 Agent 预设 id。 */
   readonly agentPreset?: string
   /** 权限预设名。 */
@@ -5773,6 +5803,8 @@ export interface SessionDefaults {
   readonly reasoningEffort?: string
   /** 聊天框里预先填好的文字。 */
   readonly startText?: StartText
+  /** 提示词预设。 */
+  readonly promptPresets?: PromptPresetDefaults
 }
 
 /** 一个供应商的默认值和它各个模型的默认值。 */
@@ -5800,6 +5832,17 @@ export interface StartText {
   readonly mode: StackMode
   /** 文字内容；空字符串与 `replace` 一起使用时清除更低层的文字。 */
   readonly text: string
+}
+
+/** 新会话使用的提示词预设。 */
+export interface PromptPresetDefaults {
+  /**
+   * `replace` 丢弃更低层的内容；它高于 `default` 层时，按模型匹配的预设和部署默认预设也不再使用。
+   * `append` 在更低层的内容之外添加。
+   */
+  readonly mode: StackMode
+  /** 提示词预设 id；应用顺序由预设自己的 `order` 决定。 */
+  readonly items: readonly string[]
 }
 
 /** 供应商层和模型层由模型决定是否生效，所以不能再指定模型。 */

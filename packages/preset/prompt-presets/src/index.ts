@@ -339,7 +339,8 @@ export default class PromptPresetStore extends TypertRemoteService {
    * @param request - 会话的模型、添加的模板，以及代替已保存内容的草稿。
    * @returns 运行和没有运行的模板，以及各自的原因。
    */
-  explainNewSession({ route, defaults, drafts }: NewSessionTemplatesRequest): PromptTemplateStackExplanation {
+  explainNewSession(request: NewSessionTemplatesRequest): PromptTemplateStackExplanation {
+    const { route, defaults, drafts } = request
     const stored = this.stored()
     return explainTemplateStack({
       presets: { ...stored.presets, ...drafts },
