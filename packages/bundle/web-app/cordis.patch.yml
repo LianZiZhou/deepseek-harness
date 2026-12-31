@@ -172,7 +172,7 @@
 
     # The Schedule service owns the task store and delivers each due occurrence
     # as a follow-up to the task's target Session. The clock reading and the four
-    # reminder tools belong to the `standard` and `ptc` presets,
+    # reminder tools belong to the `standard`, `cordis`, and `ptc` presets,
     # which declare them in their own scope.
     - id: schedule
       name: '@deepseek-ai/dsh-schedule'
@@ -625,6 +625,9 @@
     # Library's Scenario kits page and the kit picker on the new-task screen.
     - id: ui-agent-preset
       name: '@deepseek-ai/dsh-client-ui-agent-preset'
+      config:
+        # Offer every shipped mode; the switch in Session modes can still hide Chat.
+        chatEnabled: true
 
     # Prompt presets: the Library page that edits rule stacks with a live
     # preview, and the per-task switcher beside the mode chip.

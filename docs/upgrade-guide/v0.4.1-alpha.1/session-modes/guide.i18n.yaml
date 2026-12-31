@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/session-modes/guide.md
 /:
-  en: 46b4229c5289b9d0
-  zh: 745abb15a85c2630
+  en: 7ea7e7df82946a41
+  zh: 205a70bf61b5404b
 /choose-a-session-mode:
   en: f118696da7bc4ec4
   zh: 7e98e5d3a7c09b20
 /choose-a-session-mode/change:
-  en: f8d368b71b1ca5ad
-  zh: fd8f834daec0df19
+  en: 462caa234bef5c8a
+  zh: 8c0adcdfdaf97894
 /choose-a-session-mode/migration:
-  en: 192905389e4e779c
-  zh: ed267ca992bba7a8
+  en: 0a02deb5a1b7a516
+  zh: 7b8dc657434bcbec

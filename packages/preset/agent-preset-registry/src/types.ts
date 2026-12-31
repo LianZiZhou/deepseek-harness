@@ -7,6 +7,7 @@ export type BuiltInPresetCopyKey =
   | 'presetChatName' | 'presetChatDescription'
   | 'presetAgentName' | 'presetAgentDescription'
   | 'presetMinimalName' | 'presetMinimalDescription'
+  | 'presetCordisName' | 'presetCordisDescription'
 
 /** Preset roster fields needed to resolve display copy. */
 export interface PresetDisplaySource {

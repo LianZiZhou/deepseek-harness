@@ -7,7 +7,7 @@ export const guideEn = {
   guideCopy: 'Copy',
   guideCopied: 'Copied',
   guideFootnotes: 'Footnotes',
-  guideStandardIntro: 'Use Legacy mode when you need direct tool calls.',
+  guideStandardIntro: 'Choose Standard mode when starting a new task. Describe what you want to accomplish, point to the relevant files, and explain how to check the result.',
   guideStandardExplanation: [
     '### How it works',
     'The agent calls tools directly to read and edit files, search, and run terminal commands. It includes Skills, planning, goals, subagents, plugin management, read-only runtime inspection, and context compaction.',
@@ -53,6 +53,38 @@ export const guideEn = {
     '> Create a DSH plugin that lists the Markdown files in this project in the sidebar. Let me preview a note when I select it. Install the plugin and check that the preview works.',
     'You get a sidebar for browsing notes and a summary of what the agent verified.',
   ].join('\n\n'),
+  guideMinimalIntro: 'Choose Minimal mode for a new task. For a comparison, hold the model, permissions, input, and starting workspace state constant across runs.',
+  guideMinimalExplanation: [
+    '### What is included',
+    'One persistent shell tool, read_image, and a fixed system prompt. Image reading requires an image-capable model. When the conversation reaches the compaction threshold, a summary automatically replaces its older part. You can also type /compact while the agent is idle to compact it yourself. The built-in preset does not load Skills, planning, or the standard runtime context.',
+    '### When to choose it',
+    'Use it as a baseline for experiments and comparisons. It can still read files and execute scripts through shell commands, but offers fewer built-in ways to manage a long task. Fewer tools does not necessarily make it easier for a beginner.',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### Compare performance on a small bug fix',
+    '> Run the tests for this project, find the cause of the failure, and make the smallest fix. Run the relevant tests again and report the result.',
+    'Run the same task separately in Standard and Minimal modes from the same starting state. Compare task completion, tool calls, and the resulting changes. Minimal mode performs the work through terminal commands.',
+  ].join('\n\n'),
+  guideCordisIntro: 'Choose Creator mode for a new task. Describe the capability you want, where it should appear, and how you will verify it.',
+  guideCordisExplanation: [
+    '### What you can create',
+    'Creator mode focuses on customizing DSH. It shares read-only runtime inspection and dsh-doc guidance with Standard mode. The agent can create a plugin that adds a capability or UI, or a preset that combines tools and prompts for a particular job.',
+    '### Plugins and modes',
+    'A plugin adds capabilities to DSH, such as a tool, a service connection, or a UI entry. A mode is an agent preset that selects tools and defines how the agent works in a task. A plugin can be included in a custom preset.',
+    '### How the result takes effect',
+    'Ask the agent to install and verify the result, not just generate source code. A plugin may load immediately or require a restart, depending on what it changes. A newly created preset is selected when starting a new task.',
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### Add a UI',
+    '> Create a DSH plugin that adds a project notes entry to the sidebar. Let me browse the Markdown files in this workspace and preview a selected note. Install it and verify that the page opens.',
+    'Expected output: an installed plugin with a working entry and preview page, plus any remaining activation steps.',
+    '### Add a tool',
+    '> Create a plugin with a tool that reads this project’s test report and summarizes the failed tests. Register it and verify it with a sample report.',
+    'Expected output: a plugin with a callable tool and a verified sample call.',
+    '### Create my own mode',
+    '> Create a “Code review” mode based on Standard mode. Have it prioritize potential bugs and test gaps, cite file paths and lines, and ask before modifying files. Save it as a selectable preset.',
+    'Expected output: a custom preset for new tasks. These review instructions guide the agent; permission settings determine which actions it can execute.',
+  ].join('\n\n'),
 }
 
 /** Keys merged into the feature’s ordinary locale seat. */
@@ -67,7 +99,7 @@ export const guideZh: Record<PresetGuideKey, string> = {
   guideCopy: '复制',
   guideCopied: '已复制',
   guideFootnotes: '脚注',
-  guideStandardIntro: '需要直接调用工具时，可以选择「传统模式」。',
+  guideStandardIntro: '新建任务时选择「标准模式」，说明要完成什么、相关文件在哪里，以及怎样判断任务完成。',
   guideStandardExplanation: [
     '### 工作方式',
     'Agent 直接调用工具来读写文件、检索资料和执行终端命令。包含 Skills、计划、目标、子 Agent、插件管理、只读运行时检查和上下文压缩等能力。',
@@ -113,6 +145,38 @@ export const guideZh: Record<PresetGuideKey, string> = {
     '> 帮我写一个 DSH 插件，在侧栏列出项目里的 Markdown 文件，点选笔记就能预览。安装插件并检查预览是否正常。',
     '你可以在侧栏浏览笔记，智能体还会说明预览功能的验证结果。',
   ].join('\n\n'),
+  guideMinimalIntro: '新建任务时选择「极简模式」。做对照测试时，保持模型、权限、任务输入和工作区起始状态一致。',
+  guideMinimalExplanation: [
+    '### 保留哪些能力',
+    '提供持久 Shell 和 read_image 工具，并使用固定系统提示词。读取图片需要支持图片输入的模型。对话达到压缩阈值时，会自动把较早的内容压缩成摘要；Agent 空闲时也可以输入 /compact 手动压缩。内置预设不加载 Skills、计划，也不注入标准运行时上下文。',
+    '### 什么时候选',
+    '适合作为实验和对照测试的基线。Agent 仍能通过终端命令读写文件、运行脚本，但缺少管理长任务的内置辅助能力。工具少，不代表对新手更容易。',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### 对比基础修复表现',
+    '> 运行这个项目的测试，找出失败原因，做最小修复，再运行相关测试并报告结果。',
+    '分别用标准模式和极简模式，从相同的工作区状态执行这条任务，对比完成情况、工具调用和最终修改。极简模式会通过终端命令完成这些操作。',
+  ].join('\n\n'),
+  guideCordisIntro: '新建任务时选择「创造模式」，说明希望增加什么能力、从哪里使用，以及怎样验证效果。',
+  guideCordisExplanation: [
+    '### 可以创造什么',
+    '创造模式专注于定制 DSH。它与标准模式共用只读运行时检查和 dsh-doc 指引。Agent 可以创建插件来添加能力或界面，也可以创建预设，为特定工作组合工具和提示词。',
+    '### 插件与模式的关系',
+    '插件为 DSH 增加能力，例如工具、服务连接或界面入口。模式是一份 Agent 预设，用来选择任务可用的工具，并约定 Agent 的工作方式。自定义模式中也可以使用自己开发的插件。',
+    '### 怎样让成果生效',
+    '可以要求 Agent 完成安装并验证实际效果。插件可能即时加载，也可能需要重启，取决于修改内容；新建的模式在创建新任务时选择。',
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### 添加一个界面',
+    '> 帮我写一个 DSH 插件，在侧栏增加「项目笔记」入口，列出当前工作区的 Markdown 文件，点击后能预览内容。完成安装并验证页面能打开。',
+    '预期产出：带侧栏入口和预览页的插件，以及仍需完成的生效步骤。',
+    '### 添加一个工具',
+    '> 写一个插件，提供读取项目测试报告、汇总失败用例的工具。注册工具，并用一份示例报告验证调用结果。',
+    '预期产出：可调用的新工具，以及一次示例调用的验证结果。',
+    '### 创建自己的模式',
+    '> 基于标准模式创建「代码审查」模式，优先检查潜在错误和测试缺口，指出文件与行号，修改文件前先询问我。保存成可选择的预设。',
+    '预期产出：可在新任务中选择的自定义模式。审查要求用于指导 Agent，实际可执行的操作仍由权限设置决定。',
+  ].join('\n\n'),
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -124,7 +188,7 @@ export const guideJa = {
   'guideCopy': 'コピー',
   'guideCopied': 'コピーしました',
   'guideFootnotes': '脚注',
-  guideStandardIntro: 'ツールの直接呼び出しが必要な場合はレガシーモードを選びます。',
+  'guideStandardIntro': '新しいタスクを始めるときは標準モードを選びます。達成したいことを説明し、関連するファイルを示し、結果の確認方法を伝えてください。',
   guideStandardExplanation: [
     '### 仕組み',
     'エージェントはツールを直接呼び出してファイルの読み取りや編集、検索、ターミナルコマンドの実行を行います。スキル、計画、目標、サブエージェント、プラグイン管理、読み取り専用のランタイム検査、コンテキストの圧縮に対応しています。',
@@ -163,6 +227,12 @@ export const guideJa = {
     '> プロジェクト内の Markdown ファイルをサイドバーに一覧表示し、選択したメモをプレビューできる DSH プラグインを作成してください。インストールしてプレビューの動作を確認してください。',
     '期待される出力: メモを閲覧できるサイドバーとプレビューの動作確認結果。',
   ].join('\n\n'),
+  'guideMinimalIntro': '新しいタスクには最小モードを選びます。比較を行う場合は、モデル、権限、入力、開始時のワークスペース状態を実行間で一定に保ってください。',
+  'guideMinimalExplanation': '### 含まれるもの\n\n永続的なシェルツール 1 つ、read_image、固定のシステムプロンプト。画像の読み取りには画像対応モデルが必要です。会話が圧縮のしきい値に達すると、古い部分は自動的に要約に置き換えられます。エージェントがアイドル状態のときに /compact と入力すれば、手動でも圧縮できます。この組み込みプリセットはスキル、計画、標準のランタイムコンテキストを読み込みません。\n\n### 選ぶべき場面\n\n実験や比較のベースラインとして使用します。シェルコマンド経由でファイルの読み取りやスクリプトの実行はできますが、長いタスクを管理するための組み込み手段は少なくなります。ツールが少ないからといって、初心者にとって必ずしも簡単になるわけではありません。',
+  'guideMinimalUsage': '### 小さなバグ修正で性能を比較する\n\n> このプロジェクトのテストを実行し、失敗の原因を見つけて最小限の修正をしてください。関連するテストを再度実行し、結果を報告してください。\n\n同じ開始状態から、標準モードと最小モードで同じタスクを別々に実行します。タスクの完了状況、ツール呼び出し、生じた変更を比較してください。最小モードはターミナルコマンドを通じて作業を行います。',
+  'guideCordisIntro': '新しいタスクにはクリエイターモードを選びます。実現したい機能、表示される場所、確認方法を説明してください。',
+  'guideCordisExplanation': '### 作成できるもの\n\nクリエイターモードは DSH のカスタマイズに重点を置いています。読み取り専用のランタイム検査と dsh-doc のガイドを標準モードと共有しています。エージェントは機能や UI を追加するプラグインを作成することも、特定の作業向けにツールとプロンプトを組み合わせたプリセットを作成することもできます。\n\n### プラグインとモード\n\nプラグインはツール、サービス接続、UI エントリなど、DSH に機能を追加します。モードはエージェントプリセットであり、ツールを選択し、タスク内でのエージェントの動作を定義します。プラグインはカスタムプリセットに含めることができます。\n\n### 結果を反映させる方法\n\nソースコードを生成するだけでなく、エージェントにインストールと確認を依頼してください。プラグインは変更内容によっては即座に読み込まれるか、再起動が必要になる場合があります。新しく作成したプリセットは、新しいタスクを始めるときに選択されます。',
+  'guideCordisUsage': '### UI を追加する\n\n> サイドバーにプロジェクトメモのエントリを追加する DSH プラグインを作成してください。このワークスペース内の Markdown ファイルを閲覧でき、選択したメモをプレビューできるようにしてください。インストールしてページが開くことを確認してください。\n\n期待される出力: 動作するエントリとプレビューページを備えた、インストール済みのプラグイン。残っている有効化手順があればそれも含みます。\n\n### ツールを追加する\n\n> このプロジェクトのテストレポートを読み、失敗したテストを要約するツールを備えたプラグインを作成してください。登録し、サンプルのレポートで確認してください。\n\n期待される出力: 呼び出し可能なツールを備えたプラグインと、確認済みのサンプル呼び出し。\n\n### 独自のモードを作成する\n\n> 標準モードをベースに「コードレビュー」モードを作成してください。潜在的なバグとテストの不足を優先し、ファイルパスと行番号を示し、ファイルを変更する前に確認を求めるようにしてください。選択可能なプリセットとして保存してください。\n\n期待される出力: 新しいタスク用のカスタムプリセット。これらのレビュー指示はエージェントを導くものであり、実行できる操作は権限設定によって決まります。',
 } satisfies Record<keyof typeof guideEn, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -174,7 +244,7 @@ export const guideEs = {
   guideCopy: 'Copiar',
   guideCopied: 'Copiado',
   guideFootnotes: 'Notas a pie de página',
-  guideStandardIntro: 'Elija el modo clásico si necesita llamadas directas a las herramientas.',
+  guideStandardIntro: 'Elija el modo Estándar al iniciar una nueva tarea. Describe lo que quieres lograr, señala los archivos relevantes y explica cómo verificar el resultado.',
   guideStandardExplanation: [
     '### Cómo funciona',
     'El agente llama a herramientas directamente para leer y editar archivos, buscar y ejecutar comandos de terminal. Incluye habilidades, planificación, objetivos, subagentes, gestión de complementos, inspección del tiempo de ejecución de solo lectura y compactación de contexto.',
@@ -220,6 +290,38 @@ export const guideEs = {
     '> Cree un complemento para DSH que muestre los archivos Markdown del proyecto en la barra lateral y abra una vista previa al seleccionar una nota. Instálelo y compruebe que la vista previa funciona.',
     'Podrá consultar las notas desde la barra lateral y ver un resumen de las comprobaciones.',
   ].join('\n\n'),
+  guideMinimalIntro: 'Elija el modo mínimo para una nueva tarea. Para realizar una comparación, mantenga constantes el modelo, los permisos, la entrada y el estado inicial del espacio de trabajo en todas las ejecuciones.',
+  guideMinimalExplanation: [
+    '### ¿Qué está incluido?',
+    'Una herramienta de shell persistente, read_image, y un indicador de sistema fijo. La lectura de imágenes requiere un modelo compatible con imágenes. Cuando la conversación alcanza el umbral de compactación, un resumen sustituye automáticamente su parte más antigua. También puede escribir /compact mientras el agente está inactivo para compactarla manualmente. El ajuste preestablecido integrado no carga las habilidades, la planificación ni el contexto de tiempo de ejecución estándar.',
+    '### Cuándo elegirlo',
+    'Úselo como base para experimentos y comparaciones. Todavía puede leer archivos y ejecutar scripts mediante comandos de shell, pero ofrece menos formas integradas de gestionar una tarea larga. Menos herramientas no necesariamente lo hace más fácil para un principiante.',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### Comparar el rendimiento en una pequeña corrección de errores',
+    '> Ejecute las pruebas para este proyecto, encuentre la causa del error y realice la solución más pequeña. Ejecute las pruebas pertinentes nuevamente e informe el resultado.',
+    'Ejecute la misma tarea por separado en los modos Estándar y Mínimo desde el mismo estado inicial. Compare la finalización de tareas, las llamadas a herramientas y los cambios resultantes. El modo mínimo realiza el trabajo a través de comandos de terminal.',
+  ].join('\n\n'),
+  guideCordisIntro: 'Elija el modo Creador para una nueva tarea. Describe la capacidad que deseas, dónde debería aparecer y cómo la verificarás.',
+  guideCordisExplanation: [
+    '### Lo que puedes crear',
+    'El modo Creador se centra en personalizar DSH. Comparte la inspección del tiempo de ejecución de solo lectura y la orientación de dsh-doc con el modo Estándar. El agente puede crear un complemento que agregue una capacidad o interfaz de usuario, o un ajuste preestablecido que combine herramientas e indicaciones para un trabajo en particular.',
+    '### Complementos y modos',
+    'Un complemento agrega capacidades a DSH, como una herramienta, una conexión de servicio o una entrada de UI. Un modo es un ajuste preestablecido del agente que selecciona herramientas y define cómo trabaja el agente en una tarea. Se puede incluir un complemento en un ajuste preestablecido personalizado.',
+    '### Cómo surte efecto el resultado',
+    'Pídale al agente que instale y verifique el resultado, no solo que genere el código fuente. Un complemento puede cargarse inmediatamente o requerir un reinicio, dependiendo de lo que cambie. Se selecciona un ajuste preestablecido recién creado al iniciar una nueva tarea.',
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### Agregar una interfaz de usuario',
+    '> Cree un complemento DSH que agregue una entrada de notas del proyecto a la barra lateral. Permítanme explorar los Markdown archivos en este espacio de trabajo y obtener una vista previa de una nota seleccionada. Instálalo y verifica que se abre la página.',
+    'Resultado esperado: un complemento instalado con una entrada funcional y una página de vista previa, además de los pasos de activación restantes.',
+    '### Agregar una herramienta',
+    '> Cree un complemento con una herramienta que lea el informe de prueba de este proyecto y resuma las pruebas fallidas. Regístrelo y verifíquelo con un informe de muestra.',
+    'Resultado esperado: un complemento con una herramienta invocable y una llamada de muestra verificada.',
+    '### Crear mi propio modo',
+    '> Cree un modo de “Revisión de código” basado en el modo Estándar. Haga que priorice posibles errores y pruebe las lagunas, cite rutas y líneas de archivos y pregunte antes de modificar archivos. Guárdelo como un ajuste preestablecido seleccionable.',
+    'Resultado esperado: un ajuste preestablecido personalizado para nuevas tareas. Estas instrucciones de revisión guían al agente; La configuración de permisos determina qué acciones puede ejecutar.',
+  ].join('\n\n'),
 } satisfies typeof guideEn
 
 /** French dictionary, checked against the English keys. */
@@ -231,7 +333,7 @@ export const guideFr = {
   guideCopy: 'Copier',
   guideCopied: 'Copié',
   guideFootnotes: 'Notes de bas de page',
-  guideStandardIntro: 'Choisissez le mode classique pour appeler les outils directement.',
+  guideStandardIntro: 'Choisissez le mode Standard lorsque vous démarrez une nouvelle tâche. Décrivez ce que vous souhaitez accomplir, pointez vers les fichiers pertinents et expliquez comment vérifier le résultat.',
   guideStandardExplanation: [
     '### Fonctionnement',
     "L'agent appelle directement des outils pour lire et modifier des fichiers, rechercher et exécuter des commandes de terminal. Il comprend les compétences, la planification, les objectifs, les sous-agents, la gestion des plugins, l\'inspection d\'exécution en lecture seule et le compactage du contexte.",
@@ -277,6 +379,38 @@ export const guideFr = {
     '> Créez un plugin DSH qui liste les fichiers Markdown du projet dans la barre latérale et affiche un aperçu de la note sélectionnée. Installez-le et vérifiez que l’aperçu fonctionne.',
     'Vous pouvez parcourir les notes dans la barre latérale et consulter le résumé des vérifications.',
   ].join('\n\n'),
+  guideMinimalIntro: 'Choisissez le mode Minimal pour une nouvelle tâche. À des fins de comparaison, maintenez le modèle, les autorisations, l’entrée et l’état de départ de l’espace de travail constants d’une exécution à l’autre.',
+  guideMinimalExplanation: [
+    '### Ce qui est inclus',
+    "Un outil shell persistant, read_image et une invite système fixe. La lecture d'images nécessite un modèle compatible avec les images. Quand la conversation atteint le seuil de compactage, un résumé remplace automatiquement sa partie la plus ancienne. Vous pouvez aussi taper /compact lorsque l'agent est inactif pour la compacter manuellement. Le préréglage intégré ne charge pas les compétences, la planification ou le contexte d'exécution standard.",
+    '### Quand le choisir',
+    'Utilisez-le comme base de référence pour des expériences et des comparaisons. Il peut toujours lire des fichiers et exécuter des scripts via des commandes shell, mais offre moins de moyens intégrés pour gérer une tâche longue. Moins d’outils ne facilite pas nécessairement la tâche d’un débutant.',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### Comparez les performances sur une petite correction de bug',
+    "> Exécutez les tests pour ce projet, trouvez la cause de l'échec et effectuez le moindre correctif. Exécutez à nouveau les tests pertinents et rapportez le résultat.",
+    "Exécutez la même tâche séparément en modes Standard et Minimal à partir du même état de départ. Comparez l'achèvement des tâches, les appels d'outils et les modifications qui en résultent. Le mode minimal effectue le travail via les commandes du terminal.",
+  ].join('\n\n'),
+  guideCordisIntro: 'Choisissez le mode Créateur pour une nouvelle tâche. Décrivez la fonctionnalité souhaitée, où elle doit apparaître et comment vous la vérifierez.',
+  guideCordisExplanation: [
+    '### Ce que vous pouvez créer',
+    "Le mode Créateur se concentre sur la personnalisation de DSH. Il partage l'inspection d'exécution en lecture seule et les conseils de dsh-doc avec le mode Standard. L'agent peut créer un plugin qui ajoute une fonctionnalité ou une interface utilisateur, ou un préréglage combinant des outils et des invites pour une tâche particulière.",
+    '### Plugins et modes',
+    "Un plug-in ajoute des fonctionnalités à DSH, telles qu'un outil, une connexion à un service ou une entrée d'interface utilisateur. Un mode est un préréglage d'agent qui sélectionne les outils et définit la manière dont l'agent fonctionne dans une tâche. Un plugin peut être inclus dans un préréglage personnalisé.",
+    '### Comment le résultat prend effet',
+    "Demandez à l'agent d'installer et de vérifier le résultat, pas seulement de générer le code source. Un plugin peut se charger immédiatement ou nécessiter un redémarrage, en fonction de ce qu'il modifie. Un préréglage nouvellement créé est sélectionné lors du démarrage d'une nouvelle tâche.",
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### Ajouter une interface utilisateur',
+    "> Créez un plugin DSH qui ajoute une entrée de notes de projet à la barre latérale. Permettez-moi de parcourir les Markdown fichiers de cet espace de travail et de prévisualiser une note sélectionnée. Installez-le et vérifiez que la page s'ouvre.",
+    "Résultat attendu : un plugin installé avec une page d'entrée et d'aperçu fonctionnelle, ainsi que toutes les étapes d'activation restantes.",
+    '### Ajouter un outil',
+    '> Créez un plugin avec un outil qui lit le rapport de test de ce projet et résume les tests échoués. Enregistrez-le et vérifiez-le avec un exemple de rapport.',
+    "Résultat attendu : un plugin avec un outil appelable et un exemple d'appel vérifié.",
+    '### Créer mon propre mode',
+    '> Créer un mode « Revue de code » basé sur le mode Standard. Demandez-lui de prioriser les bogues potentiels et de tester les lacunes, de citer les chemins et les lignes des fichiers et de demander avant de modifier les fichiers. Enregistrez-le en tant que préréglage sélectionnable.',
+    "Résultat attendu : un préréglage personnalisé pour les nouvelles tâches. Ces instructions de révision guident l'agent ; les paramètres d'autorisation déterminent les actions qu'il peut exécuter.",
+  ].join('\n\n'),
 } satisfies typeof guideEn
 
 /** German dictionary, checked against the English keys. */
@@ -288,7 +422,7 @@ export const guideDe = {
   guideCopy: 'Kopieren',
   guideCopied: 'Kopiert',
   guideFootnotes: 'Fußnoten',
-  guideStandardIntro: 'Wählen Sie den klassischen Modus, wenn direkte Werkzeugaufrufe erforderlich sind.',
+  guideStandardIntro: 'Wählen Sie den Standardmodus, wenn Sie eine neue Aufgabe starten. Beschreiben Sie, was Sie erreichen möchten, zeigen Sie auf die relevanten Dateien und erklären Sie, wie Sie das Ergebnis überprüfen können.',
   guideStandardExplanation: [
     '### Funktionsweise',
     'Der Agent ruft Tools direkt auf, um Dateien zu lesen und zu bearbeiten, zu suchen und Terminalbefehle auszuführen. Es umfasst Fähigkeiten, Planung, Ziele, Subagenten, Plugin-Verwaltung, schreibgeschützte Laufzeitprüfung und Kontextkomprimierung.',
@@ -334,6 +468,38 @@ export const guideDe = {
     '> Erstellen Sie ein DSH-Plugin, das die Markdown-Dateien im Projekt in der Seitenleiste auflistet und eine Vorschau der ausgewählten Notiz anzeigt. Installieren Sie es und prüfen Sie die Vorschau.',
     'Sie können die Notizen in der Seitenleiste durchsehen und erhalten eine Zusammenfassung der Prüfergebnisse.',
   ].join('\n\n'),
+  guideMinimalIntro: 'Wählen Sie den Minimalmodus für eine neue Aufgabe. Halten Sie für einen Vergleich das Modell, die Berechtigungen, die Eingabe und den Status des Startarbeitsbereichs über alle Ausführungen hinweg konstant.',
+  guideMinimalExplanation: [
+    '### Was ist enthalten',
+    'Ein persistentes Shell-Tool, read_image, und eine feste Systemeingabeaufforderung. Das Lesen von Bildern erfordert ein bildfähiges Modell. Erreicht das Gespräch die Schwelle für die Komprimierung, ersetzt eine Zusammenfassung automatisch den älteren Teil. Solange der Agent inaktiv ist, können Sie mit /compact auch manuell komprimieren. Die integrierte Voreinstellung lädt weder Skills, Planung noch den Standardlaufzeitkontext.',
+    '### Wann man es wählt',
+    'Verwenden Sie es als Grundlage für Experimente und Vergleiche. Es kann weiterhin Dateien lesen und Skripte über Shell-Befehle ausführen, bietet jedoch weniger integrierte Möglichkeiten zur Verwaltung einer langen Aufgabe. Weniger Werkzeuge machen es einem Anfänger nicht unbedingt einfacher.',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### Vergleichen Sie die Leistung mit einer kleinen Fehlerbehebung',
+    '> Führen Sie die Tests für dieses Projekt durch, finden Sie die Fehlerursache und nehmen Sie die kleinste Lösung vor. Führen Sie die entsprechenden Tests erneut durch und melden Sie das Ergebnis.',
+    'Führen Sie dieselbe Aufgabe separat im Standard- und Minimalmodus aus, und zwar im selben Startzustand. Vergleichen Sie die Aufgabenerledigung, Werkzeugaufrufe und die daraus resultierenden Änderungen. Der Minimalmodus führt die Arbeit über Terminalbefehle aus.',
+  ].join('\n\n'),
+  guideCordisIntro: 'Wählen Sie den Erstellermodus für eine neue Aufgabe. Beschreiben Sie die gewünschte Funktion, wo sie angezeigt werden soll und wie Sie sie überprüfen.',
+  guideCordisExplanation: [
+    '### Was Sie erstellen können',
+    'Der Erstellermodus konzentriert sich auf die Anpassung von DSH. Er bietet dieselbe schreibgeschützte Laufzeitprüfung und dieselben dsh-doc-Anleitungen wie der Standardmodus. Der Agent kann ein Plugin erstellen, das eine Funktion oder Benutzeroberfläche hinzufügt, oder eine Voreinstellung, die Tools und Eingabeaufforderungen für einen bestimmten Job kombiniert.',
+    '### Plugins und Modi',
+    'Ein Plugin fügt DSH Funktionen hinzu, beispielsweise ein Tool, eine Dienstverbindung oder einen UI-Eintrag. Ein Modus ist eine Agentenvoreinstellung, die Tools auswählt und definiert, wie der Agent in einer Aufgabe arbeitet. Ein Plugin kann in eine benutzerdefinierte Voreinstellung eingebunden werden.',
+    '### Wie das Ergebnis wirksam wird',
+    'Bitten Sie den Agenten, das Ergebnis zu installieren und zu überprüfen und nicht nur Quellcode zu generieren. Abhängig von den Änderungen kann ein Plugin sofort geladen werden oder einen Neustart erfordern. Beim Starten einer neuen Aufgabe wird eine neu erstellte Voreinstellung ausgewählt.',
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### Fügen Sie eine Benutzeroberfläche hinzu',
+    '> Erstellen Sie ein DSH-Plugin, das der Seitenleiste einen Eintrag für Projektnotizen hinzufügt. Lassen Sie mich die Markdown Dateien in diesem Arbeitsbereich durchsuchen und eine Vorschau einer ausgewählten Notiz anzeigen. Installieren Sie es und stellen Sie sicher, dass die Seite geöffnet wird.',
+    'Erwartete Ausgabe: ein installiertes Plugin mit einer funktionierenden Einstiegs- und Vorschauseite sowie allen verbleibenden Aktivierungsschritten.',
+    '### Ein Werkzeug hinzufügen',
+    '> Erstellen Sie ein Plugin mit einem Tool, das den Testbericht dieses Projekts liest und die fehlgeschlagenen Tests zusammenfasst. Registrieren Sie es und überprüfen Sie es anhand eines Beispielberichts.',
+    'Erwartete Ausgabe: ein Plugin mit einem aufrufbaren Tool und einem verifizierten Beispielaufruf.',
+    '### Erstelle meinen eigenen Modus',
+    '> Erstellen Sie einen „Code Review“-Modus basierend auf dem Standardmodus. Lassen Sie potenzielle Fehler priorisieren und Lücken testen, geben Sie Dateipfade und -zeilen an und fragen Sie nach, bevor Sie Dateien ändern. Speichern Sie es als auswählbare Voreinstellung.',
+    'Erwartete Ausgabe: eine benutzerdefinierte Voreinstellung für neue Aufgaben. Diese Überprüfungsanweisungen leiten den Agenten; Berechtigungseinstellungen bestimmen, welche Aktionen ausgeführt werden können.',
+  ].join('\n\n'),
 } satisfies typeof guideEn
 
 /** Russian dictionary, checked against the English keys. */
@@ -345,7 +511,7 @@ export const guideRu = {
   guideCopy: 'Копировать',
   guideCopied: 'Скопировано',
   guideFootnotes: 'Сноски',
-  guideStandardIntro: 'Выберите классический режим, если вам нужны прямые вызовы инструментов.',
+  guideStandardIntro: 'Выберите стандартный режим при запуске новой задачи. Опишите, чего вы хотите добиться, укажите соответствующие файлы и объясните, как проверить результат.',
   guideStandardExplanation: [
     '### Как это работает',
     'Агент напрямую вызывает инструменты, чтобы читать и редактировать файлы, искать информацию и выполнять команды терминала. В режим входят навыки, планирование, цели, субагенты, управление плагинами, инспекция среды выполнения с доступом только для чтения и сжатие контекста.',
@@ -391,6 +557,38 @@ export const guideRu = {
     '> Создай плагин DSH, который выводит список файлов Markdown проекта на боковой панели и показывает содержимое выбранной заметки. Установи плагин и проверь предварительный просмотр.',
     'Вы сможете просматривать заметки на боковой панели и получите краткий отчёт о проверке.',
   ].join('\n\n'),
+  guideMinimalIntro: 'Выберите минимальный режим для новой задачи. При сравнении не меняйте между запусками модель, разрешения, входные данные и начальное состояние рабочего пространства.',
+  guideMinimalExplanation: [
+    '### Что включено',
+    'Один инструмент постоянной оболочки, инструмент read_image и фиксированный системный промпт. Для чтения изображений требуется модель с поддержкой изображений. Когда диалог достигает порога сжатия, его ранняя часть автоматически заменяется сводкой. Пока агент бездействует, можно ввести /compact и сжать диалог вручную. Встроенный пресет не загружает навыки, планирование и стандартный контекст среды выполнения.',
+    '### Когда его выбирать',
+    'Используйте его как базовый уровень для экспериментов и сравнений. Он по-прежнему может читать файлы и выполнять сценарии с помощью команд оболочки, но предлагает меньше встроенных способов управления длительными задачами. Меньшее количество инструментов не обязательно облегчает работу новичку.',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### Сравнить производительность на примере исправления небольшой ошибки',
+    '> Запусти тесты для этого проекта, найди причину сбоя и внеси минимальное исправление. Запусти соответствующие тесты еще раз и сообщи о результате.',
+    'Запустите одну и ту же задачу отдельно в стандартном и минимальном режимах из одного и того же начального состояния. Сравните выполнение задачи, вызовы инструментов и итоговые изменения. Минимальный режим выполняет работу посредством команд терминала.',
+  ].join('\n\n'),
+  guideCordisIntro: 'Выберите режим создателя для новой задачи. Опишите, какая возможность вам нужна, где она должна появиться и как вы ее проверите.',
+  guideCordisExplanation: [
+    '### Что вы можете создать',
+    'Режим создателя предназначен для настройки DSH. Как и стандартный режим, он включает указания навыка dsh-doc и инспекцию среды выполнения с доступом только для чтения. Агент может создать плагин, добавляющий возможности или элементы интерфейса, или пресет, объединяющий инструменты и промпты для конкретной работы.',
+    '### Плагины и режимы',
+    'Плагин добавляет в DSH возможности, такие как инструмент, подключение к сервису или пункт в интерфейсе. Режим — это пресет агента, который выбирает инструменты и определяет, как агент работает над задачей. Плагин может быть включен в пользовательский пресет.',
+    '### Как применить результат',
+    'Попросите агента установить и проверить результат, а не просто сгенерировать исходный код. Плагин может загрузиться немедленно или потребовать перезапуска, в зависимости от того, что он меняет. Вновь созданный пресет выбирается при запуске новой задачи.',
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### Добавить элемент интерфейса',
+    '> Создай плагин DSH, который добавляет на боковую панель пункт «Заметки проекта». Дай мне возможность просматривать файлы Markdown в этом рабочем пространстве и открывать предпросмотр выбранной заметки. Установи плагин и убедись, что страница открывается.',
+    'Ожидаемый результат: установленный плагин с работающим пунктом на боковой панели и страницей предпросмотра, а также все оставшиеся шаги активации.',
+    '### Добавить инструмент',
+    '> Создай плагин с инструментом, который читает отчет о тестировании этого проекта и составляет сводку по непройденным тестам. Зарегистрируй инструмент и проверь его на примере отчета.',
+    'Ожидаемый результат: плагин с вызываемым инструментом и проверенным примером вызова.',
+    '### Создать свой режим',
+    '> Создай режим «Код-ревью» на основе стандартного режима. Пусть он в первую очередь ищет потенциальные ошибки и пробелы в тестах, указывает пути к файлам и номера строк и спрашивает меня перед изменением файлов. Сохрани его как пресет, который можно выбрать.',
+    'Ожидаемый результат: пользовательский пресет для новых задач. Эти инструкции по ревью направляют работу агента; настройки разрешений определяют, какие действия он может выполнять.',
+  ].join('\n\n'),
 } satisfies typeof guideEn
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -402,7 +600,7 @@ export const guidePt = {
   guideCopy: 'Copiar',
   guideCopied: 'Copiado',
   guideFootnotes: 'Notas de rodapé',
-  guideStandardIntro: 'Escolha o modo clássico quando precisar de chamadas diretas a ferramentas.',
+  guideStandardIntro: 'Escolha o modo Padrão ao iniciar uma nova tarefa. Descreva o que você deseja realizar, indique os arquivos relevantes e explique como verificar o resultado.',
   guideStandardExplanation: [
     '### Como funciona',
     'O agente chama ferramentas diretamente para ler e editar arquivos, pesquisar e executar comandos de terminal. Inclui habilidades, planejamento, metas, subagentes, gerenciamento de plugins, inspeção de tempo de execução somente leitura e compactação de contexto.',
@@ -447,5 +645,37 @@ export const guidePt = {
     '### Visualizar as notas do projeto',
     '> Crie um plugin do DSH que liste os arquivos Markdown do projeto na barra lateral e mostre uma prévia da nota selecionada. Instale o plugin e verifique se a prévia funciona.',
     'Você poderá consultar as notas na barra lateral e ver um resumo das verificações.',
+  ].join('\n\n'),
+  guideMinimalIntro: 'Escolha o modo Mínimo para uma nova tarefa. Para uma comparação, mantenha o modelo, as permissões, a entrada e o estado inicial do espaço de trabalho constantes em todas as execuções.',
+  guideMinimalExplanation: [
+    '### O que está incluído',
+    'Uma ferramenta de shell persistente, read_image, e um prompt de sistema fixo. A leitura de imagens requer um modelo com capacidade de imagem. Quando a conversa atinge o limite de compactação, um resumo substitui automaticamente a parte mais antiga. Você também pode digitar /compact enquanto o agente está ocioso para compactá-la manualmente. A predefinição integrada não carrega habilidades, planejamento ou contexto de tempo de execução padrão.',
+    '### Quando escolher',
+    'Use-o como base para experimentos e comparações. Ele ainda pode ler arquivos e executar scripts por meio de comandos shell, mas oferece menos maneiras integradas de gerenciar uma tarefa longa. Menos ferramentas não torna necessariamente mais fácil para um iniciante.',
+  ].join('\n\n'),
+  guideMinimalUsage: [
+    '### Compare o desempenho em uma pequena correção de bug',
+    '> Execute os testes para este projeto, encontre a causa da falha e faça a menor correção. Execute os testes relevantes novamente e relate o resultado.',
+    'Execute a mesma tarefa separadamente nos modos Padrão e Mínimo a partir do mesmo estado inicial. Compare a conclusão da tarefa, as chamadas de ferramentas e as alterações resultantes. O modo mínimo executa o trabalho por meio de comandos de terminal.',
+  ].join('\n\n'),
+  guideCordisIntro: 'Escolha o modo Criador para uma nova tarefa. Descreva o recurso desejado, onde ele deve aparecer e como você o verificará.',
+  guideCordisExplanation: [
+    '### O que você pode criar',
+    'O modo Criador se concentra na personalização do DSH. Ele compartilha a inspeção de tempo de execução somente leitura e a orientação do dsh-doc com o modo Padrão. O agente pode criar um plug-in que adicione um recurso ou UI, ou uma predefinição que combine ferramentas e prompts para um trabalho específico.',
+    '### Plug-ins e modos',
+    'Um plug-in adiciona recursos a DSH, como uma ferramenta, uma conexão de serviço ou uma entrada de IU. Um modo é uma predefinição de agente que seleciona ferramentas e define como o agente trabalha em uma tarefa. Um plugin pode ser incluído em uma predefinição personalizada.',
+    '### Como o resultado entra em vigor',
+    'Peça ao agente para instalar e verificar o resultado, não apenas gerar o código-fonte. Um plug-in pode carregar imediatamente ou exigir uma reinicialização, dependendo do que for alterado. Uma predefinição recém-criada é selecionada ao iniciar uma nova tarefa.',
+  ].join('\n\n'),
+  guideCordisUsage: [
+    '### Adicionar uma IU',
+    '> Crie um plug-in DSH que adicione uma entrada de notas do projeto à barra lateral. Deixe-me navegar pelos arquivos Markdown nesta área de trabalho e visualizar uma nota selecionada. Instale-o e verifique se a página abre.',
+    'Resultado esperado: um plug-in instalado com uma entrada funcional e uma página de visualização, além de quaisquer etapas de ativação restantes.',
+    '### Adicionar uma ferramenta',
+    '> Crie um plugin com uma ferramenta que leia o relatório de teste deste projeto e resuma os testes que falharam. Registre-o e verifique-o com um relatório de amostra.',
+    'Resultado esperado: um plugin com uma ferramenta que pode ser chamada e uma chamada de amostra verificada.',
+    '### Crie meu próprio modo',
+    '> Crie um modo “Revisão de código” baseado no modo Padrão. Faça com que ele priorize possíveis bugs e teste lacunas, cite caminhos e linhas de arquivos e pergunte antes de modificar arquivos. Salve-o como uma predefinição selecionável.',
+    'Resultado esperado: uma predefinição personalizada para novas tarefas. Estas instruções de revisão orientam o agente; as configurações de permissão determinam quais ações ele pode executar.',
   ].join('\n\n'),
 } satisfies typeof guideEn

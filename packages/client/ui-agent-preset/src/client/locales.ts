@@ -25,6 +25,8 @@ export type AgentPresetSettingsKey =
   | 'presetAgentDescription'
   | 'presetMinimalName'
   | 'presetMinimalDescription'
+  | 'presetCordisName'
+  | 'presetCordisDescription'
   | 'inUse'
   | 'noDescription'
   | 'brokenBadge'
@@ -65,8 +67,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   setDefault: 'Set as new task default',
   view: 'View configuration',
 
-  presetStandardName: 'Legacy mode',
-  presetStandardDescription: 'The agent calls tools directly to search, edit files, and run commands. Use this mode for workflows that depend on direct tool calls.',
+  presetStandardName: 'Standard mode',
+  presetStandardDescription:
+    'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
   presetChatName: 'Chat mode',
   presetChatDescription:
     'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
@@ -75,6 +78,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
     'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
+  presetCordisName: 'Creator mode',
+  presetCordisDescription:
+    'Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
 
   inUse: 'New task default',
 
@@ -121,8 +127,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   setDefault: '设为新任务默认',
   view: '查看配置',
 
-  presetStandardName: '传统模式',
-  presetStandardDescription: 'Agent 直接调用工具来检索资料、编辑文件和运行命令，适用于依赖直接调用工具的工作流。',
+  presetStandardName: '标准模式',
+  presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
   presetChatName: '聊天模式',
   presetChatDescription:
     '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
@@ -130,6 +136,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetAgentDescription: '编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
   presetMinimalName: '极简模式',
   presetMinimalDescription: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
+  presetCordisName: '创造模式',
+  presetCordisDescription: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
 
   inUse: '新任务默认',
 
@@ -180,8 +188,8 @@ export const ja = {
   nav: 'セッションモード',
   'setDefault': '新しいタスクの既定に設定',
   'view': '設定を表示',
-  presetStandardName: 'レガシーモード',
-  presetStandardDescription: 'ツールを直接呼び出して検索、ファイル編集、コマンド実行を行います。直接のツール呼び出しが必要な作業に適しています。',
+  'presetStandardName': '標準モード',
+  'presetStandardDescription': 'コード、ファイル、情報を扱います。検索、編集、ターミナルコマンドなどのツールを必要に応じて利用でき、ほとんどのタスクに適しています。',
   'presetChatName': 'チャットモード',
   'presetChatDescription':
     'DeepSeek ウェブ版に近い会話体験です。必要に応じてウェブ検索やリンクの読み取りを行って回答します。ファイルの読み書きやコマンドの実行は行いません。',
@@ -189,6 +197,8 @@ export const ja = {
   presetAgentDescription: 'コードの作成、文書の作成、データの分析ができます。Computer Use を有効にすると、許可したアプリも操作できます。',
   'presetMinimalName': '最小モード',
   'presetMinimalDescription': 'エージェントはターミナルと画像読み取りを使用し、コンテキスト圧縮にも対応します。基本的な性能のテストや比較に役立ちます。',
+  'presetCordisName': 'クリエイターモード',
+  'presetCordisDescription': '会話を通じて DSH をカスタマイズします。機能や UI を追加するプラグインをエージェントに書かせたり、ツールとプロンプトを組み合わせて独自のモードを作成したりできます。',
   'inUse': '新しいタスクの既定',
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
@@ -230,8 +240,9 @@ export const es = {
   setDefault: 'Establecer como nueva tarea predeterminada',
   view: 'Ver configuración',
 
-  presetStandardName: 'Modo clásico',
-  presetStandardDescription: 'El agente llama directamente a las herramientas para buscar, editar archivos y ejecutar comandos. Úselo si necesita llamadas directas.',
+  presetStandardName: 'Modo estándar',
+  presetStandardDescription:
+    'Trabaje con código, archivos e información. Adecuado para la mayoría de las tareas, con búsqueda, edición, comandos de terminal y otras herramientas disponibles según sea necesario.',
   presetChatName: 'Modo chat',
   presetChatDescription:
     'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
@@ -240,6 +251,9 @@ export const es = {
   presetMinimalName: 'modo mínimo',
   presetMinimalDescription:
     'El agente utiliza un terminal y lectura de imágenes, con compactación de contexto. Útil para probar y comparar su rendimiento básico.',
+  presetCordisName: 'Modo creador',
+  presetCordisDescription:
+    'Personaliza DSH a través de la conversación. Deje que el agente escriba complementos que agreguen funciones o interfaz de usuario, o combine herramientas e indicaciones para crear su propio modo.',
 
   inUse: 'Nueva tarea predeterminada',
 
@@ -286,8 +300,9 @@ export const fr = {
   setDefault: 'Définir comme nouvelle tâche par défaut',
   view: 'Afficher la configuration',
 
-  presetStandardName: 'Mode classique',
-  presetStandardDescription: 'L’agent appelle directement les outils pour chercher, modifier des fichiers et exécuter des commandes. Ce mode convient aux tâches qui nécessitent des appels directs.',
+  presetStandardName: 'Mode standard',
+  presetStandardDescription:
+    'Travaillez avec du code, des fichiers et des informations. Convient à la plupart des tâches, avec recherche, édition, commandes de terminal et autres outils disponibles selon les besoins.',
   presetChatName: 'Mode discussion',
   presetChatDescription:
     "Une conversation proche de celle de DeepSeek sur le web. L'agent recherche sur le web et lit des liens au besoin ; il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
@@ -296,6 +311,9 @@ export const fr = {
   presetMinimalName: 'Mode minimal',
   presetMinimalDescription:
     "L'agent utilise un terminal et une lecture d'image, avec compactage du contexte. Utile pour tester et comparer ses performances de base.",
+  presetCordisName: 'Mode Créateur',
+  presetCordisDescription:
+    "Personnalisez DSH via la conversation. Laissez l'agent écrire des plugins qui ajoutent des fonctionnalités ou une interface utilisateur, ou combinez des outils et des invites pour créer votre propre mode.",
 
   inUse: 'Nouvelle tâche par défaut',
 
@@ -342,8 +360,9 @@ export const de = {
   setDefault: 'Als Standard für neue Aufgabe festlegen',
   view: 'Konfiguration anzeigen',
 
-  presetStandardName: 'Klassischer Modus',
-  presetStandardDescription: 'Der Agent ruft Werkzeuge direkt auf, um zu suchen, Dateien zu bearbeiten und Befehle auszuführen. Für Abläufe, die direkte Aufrufe benötigen.',
+  presetStandardName: 'Standardmodus',
+  presetStandardDescription:
+    'Arbeiten Sie mit Code, Dateien und Informationen. Geeignet für die meisten Aufgaben, da bei Bedarf Suche, Bearbeitung, Terminalbefehle und andere Tools verfügbar sind.',
   presetChatName: 'Chatmodus',
   presetChatDescription:
     'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
@@ -352,6 +371,9 @@ export const de = {
   presetMinimalName: 'Minimalmodus',
   presetMinimalDescription:
     'Der Agent verwendet ein Terminal und das Lesen von Bildern mit Kontextkomprimierung. Nützlich zum Testen und Vergleichen der Grundleistung.',
+  presetCordisName: 'Erstellermodus',
+  presetCordisDescription:
+    'Passen Sie DSH durch Gespräche an. Lassen Sie den Agenten Plugins schreiben, die Funktionen oder Benutzeroberflächen hinzufügen, oder kombinieren Sie Tools und Eingabeaufforderungen, um Ihren eigenen Modus zu erstellen.',
 
   inUse: 'Neuer Aufgabenstandard',
 
@@ -398,8 +420,9 @@ export const ru = {
   setDefault: 'Сделать по умолчанию для новых задач',
   view: 'Посмотреть конфигурацию',
 
-  presetStandardName: 'Классический режим',
-  presetStandardDescription: 'Агент напрямую вызывает инструменты для поиска, изменения файлов и выполнения команд. Подходит для задач, требующих прямых вызовов.',
+  presetStandardName: 'Стандартный режим',
+  presetStandardDescription:
+    'Работает с кодом, файлами и информацией. Подходит для большинства задач: поиск, редактирование, команды терминала и другие инструменты доступны по мере необходимости.',
   presetChatName: 'Режим чата',
   presetChatDescription:
     'Диалог, близкий к веб-версии DeepSeek. Агент при необходимости ищет в интернете и читает ссылки; он не читает и не изменяет файлы и не выполняет команды.',
@@ -408,6 +431,9 @@ export const ru = {
   presetMinimalName: 'Минимальный режим',
   presetMinimalDescription:
     'Агент использует терминал и чтение изображений, а также поддерживает сжатие контекста. Полезно для тестирования и сравнения его базовой производительности.',
+  presetCordisName: 'Режим создателя',
+  presetCordisDescription:
+    'Позволяет настраивать DSH в диалоге. Агент может писать плагины, которые добавляют функции или элементы интерфейса, а также комбинировать инструменты и промпты, чтобы создать ваш собственный режим.',
 
   inUse: 'По умолчанию для новых задач',
 
@@ -454,8 +480,9 @@ export const pt = {
   setDefault: 'Definir como nova tarefa padrão',
   view: 'Ver configuração',
 
-  presetStandardName: 'Modo clássico',
-  presetStandardDescription: 'O agente chama ferramentas diretamente para pesquisar, editar arquivos e executar comandos. Use quando seu fluxo de trabalho exigir chamadas diretas.',
+  presetStandardName: 'Modo padrão',
+  presetStandardDescription:
+    'Trabalhe com código, arquivos e informações. Adequado para a maioria das tarefas, com pesquisa, edição, comandos de terminal e outras ferramentas disponíveis conforme necessário.',
   presetChatName: 'Modo de conversa',
   presetChatDescription:
     'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
@@ -464,6 +491,9 @@ export const pt = {
   presetMinimalName: 'Modo mínimo',
   presetMinimalDescription:
     'O agente utiliza terminal e leitura de imagens, com compactação de contexto. Útil para testar e comparar seu desempenho básico.',
+  presetCordisName: 'Modo criador',
+  presetCordisDescription:
+    'Personalize DSH por meio de conversa. Deixe o agente escrever plug-ins que adicionem recursos ou UI, ou combine ferramentas e prompts para criar seu próprio modo.',
 
   inUse: 'Novo padrão de tarefa',
 

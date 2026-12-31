@@ -10,7 +10,7 @@
 
 - banner:
   - navigation "Session hierarchy": Review deepseek-ai/deepseek-harness#314
-  - text: Legacy mode
+  - text: Standard mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"

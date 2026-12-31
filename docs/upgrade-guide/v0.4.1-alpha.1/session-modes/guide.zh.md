@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "Web、桌面端、sdk-preset 和 headless 默认通过程序调用工具，并移除内置创造模式。"
+description: "Web、桌面端、sdk-preset 和 headless 默认通过程序调用工具，五种会话模式均可使用。"
 ---
 
 # 选择会话模式
@@ -9,33 +9,29 @@ description: "Web、桌面端、sdk-preset 和 headless 默认通过程序调用
 
 ## 变更
 
-Web 和桌面端默认使用智能体模式（`ptc`）。有其他模式可选时才显示选择器。除非你已手动关闭聊天模式（`chat`），否则使用聊天模式或打开从 DeepSeek 导入且尚未选择模式的对话时，聊天模式会自动启用。升级前导入的对话也适用。已设为默认的聊天模式继续生效。「显示代码工作视图」仍独立生效。
+Web 和桌面端默认使用智能体模式（`ptc`），同一选择器中还提供聊天模式（`chat`）、标准模式（`standard`）、极简模式（`minimal`）和创造模式（`cordis`）。聊天模式可在设置中关闭。「显示代码工作视图」仍独立生效。已保存的默认模式、已有会话和定时任务保持原来的模式。
 
-标准模式改名为传统模式（`standard`），默认关闭。极简模式（`minimal`）默认隐藏。内置创造模式（`cordis`）已移除。在随附的 Web 和桌面端配置中，原先保存的默认模式如果是标准、极简或创造模式，升级后会使用智能体模式。可用的自定义默认模式仍然生效。
-
-已有的标准或创造模式会话和定时任务按传统模式运行，即使开关关闭也能继续。已有极简模式会话仍使用极简模式。日志保留原始 ID。配置中声明的自定义 `cordis` 优先，没有同名声明时，`cordis` 是 `standard` 的别名。
+恢复这些模式之前，本 fork 发布的构建隐藏了极简模式，标准模式（当时名为传统模式）需要打开开关才显示，`cordis` 按 `standard` 运行。从此版本起，记录为 `cordis` 的会话和定时任务重新使用创造模式。
 
 ## 迁移
 
-1. 在「设置 → 会话模式」中点击「内置」右侧的「高级设置」，可分别控制「启用聊天模式」和「启用传统模式（原标准模式）」。若聊天模式是默认模式，请先选择其他默认模式再关闭。
-2. 界面隐藏聊天模式后，`agentPresets/list` 仍列出该模式。仍可切换模式的会话可按 ID 显式选择预设，即使界面开关关闭也能选择 `standard`。新建插件任务使用 `ptc`。
-3. 检查 `cordis.patch.yml` 和已安装的组合包。请移除对 `preset-cordis` 的覆盖。该行已移除，Loader 会发出警告并跳过这些覆盖。智能体模式的自定义配置请迁至 `preset-ptc`。续聊或恢复定时任务前，请先恢复并核实原有的工具限制。要为 `cordis` 保留自定义行为，请用独立的行 ID 插入声明。以下示例仅允许调用 `read`，并在选择器中隐藏该预设。
+1. 如需隐藏聊天模式，在「设置 → 会话模式」中点击「内置」右侧的「高级设置」，关闭「启用聊天模式」。若聊天模式是默认模式，请先选择其他默认模式。
+2. 新建插件任务使用 `ptc`。如需创造模式的角色提示词，请在新建任务时选择创造模式。
+3. 如果你插入过自己的 `id: cordis` 声明，请改为覆盖随附的 `preset-cordis` 行。预设 id 不能重复，第二条声明会加载失败并报告 `Duplicate agent preset: cordis`。续聊或恢复定时任务前，请先核实工具限制。以下示例仅允许调用 `read`，并在选择器中隐藏该预设。
 
    ```yaml
-   - insert:
-       - id: preset-private
-         name: '@deepseek-ai/dsh-agent-preset'
-         config:
-           id: cordis
-           availability: hidden
-           plugins:
-             - name: '@deepseek-ai/dsh-tool-registry-native'
-               config: { allow: [read] }
-             - name: '@deepseek-ai/dsh-tool-fs'
+   - id: preset-cordis
+     config:
+       id: cordis
+       availability: hidden
+       plugins:
+         - name: '@deepseek-ai/dsh-tool-registry-native'
+           config: { allow: [read] }
+         - name: '@deepseek-ai/dsh-tool-fs'
    ```
 
-4. 从已发布的 `@deepseek-ai/dsh-web-app` 和 `@deepseek-ai/dsh-sdk-preset` 导入 `presets/cordis.patch.yml` 会失败。智能体模式请改用 `presets/ptc.patch.yml`。使用 `BuiltInPresetCopyKey` 的代码请改用 `presetAgentName` 和 `presetAgentDescription`，并移除对 `presetCordis*` 和 `presetPtc*` 的引用。
-5. 每次覆盖都会替换整行的 `config`。请以 `dsh --profile web --dump-default-config` 输出的声明为基础，重新应用自定义改动。保留新的 `order` 值、智能体模式中的 `tool-registry-ptc`、`tool-cordis` 和按条件启用的 `tool-plugin-market`。在 `preset-standard` 中保留 `availability: legacy`，在 `preset-minimal` 中保留 `availability: hidden`。省略 `availability` 会让对应预设默认可见。
-6. `sdk-preset` 默认使用 `ptc`。若需直接调用工具，请在其 `agent-preset-registry` 的配置中设置 `default: standard`。极简模式使用 `default: minimal`。独立的 `sdk` 和 `sdk-minimal` 配置保持不变。
+4. 使用 `BuiltInPresetCopyKey` 的代码请将 `presetPtc*` 改为 `presetAgentName` 和 `presetAgentDescription`。
+5. 每次覆盖都会替换整行的 `config`。请以 `dsh --profile web --dump-default-config` 输出的声明为基础，重新应用自定义改动。保留新的 `order` 值、智能体模式中的 `tool-registry-ptc`、`tool-cordis` 和按条件启用的 `tool-plugin-market`。如需在选择器中隐藏某个模式，在对应行设置 `availability: hidden`。
+6. `sdk-preset` 默认使用 `ptc`。若需直接调用工具，请在其 `agent-preset-registry` 的配置中设置 `default: standard`。极简模式使用 `default: minimal`，创造模式使用 `default: cordis`。独立的 `sdk` 和 `sdk-minimal` 配置保持不变。
 7. headless 新建和续跑都默认使用 `run_code`。JSON 只报告外层调用及结果。需要逐工具结果的脚本请每次加载 [`--patch apps/cli/config/examples/native.patch.yml`](../../../../apps/cli/config/examples/native.patch.yml)，或将其中两行写入配置。启用 [Auto 模式](../auto-review-response-review/guide.zh.md)后，审查器在执行前检查整段程序。即使退出码为 0，也要检查 `tool_result.error.code`。
-8. 用 `dsh --profile web --dump-config` 检查覆盖结果。新建会话，核对当前选中的模式。检查 SDK 发出的首次模型请求，智能体模式应提供 `run_code`，传统模式应提供各个工具。
+8. 用 `dsh --profile web --dump-config` 检查覆盖结果。新建会话，核对当前选中的模式。检查 SDK 发出的首次模型请求，智能体模式应提供 `run_code`，标准模式应提供各个工具。

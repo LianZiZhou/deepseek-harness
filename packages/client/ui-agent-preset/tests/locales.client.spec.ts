@@ -11,6 +11,7 @@ describe('preset display copy', () => {
     ['chat', 'presetChatName', 'presetChatDescription'],
     ['ptc', 'presetAgentName', 'presetAgentDescription'],
     ['minimal', 'presetMinimalName', 'presetMinimalDescription'],
+    ['cordis', 'presetCordisName', 'presetCordisDescription'],
   ] as const)('localizes the shipped %s preset in English, Chinese, and Japanese', (id, nameKey, descriptionKey) => {
     const preset = { id }
 
@@ -43,9 +44,9 @@ describe('preset display copy', () => {
   it.each([
     [en, 'Standard mode'], [zh, '标准模式'], [ja, '標準モード'], [es, 'Modo estándar'],
     [fr, 'Mode standard'], [de, 'Standardmodus'], [ru, 'Стандартный режим'], [pt, 'Modo padrão'],
-  ] as const)('identifies the former name $1 on the Legacy switch', (bundle, formerName) => {
+  ] as const)('names Standard mode $1 and mentions it on the Legacy switch', (bundle, formerName) => {
     expect(bundle.legacyEnabled).toContain(formerName)
-    expect(bundle.presetStandardName).not.toContain(formerName)
+    expect(bundle.presetStandardName).toBe(formerName)
   })
 
   it('includes a complete expected result in every Japanese Agent Mode example', () => {

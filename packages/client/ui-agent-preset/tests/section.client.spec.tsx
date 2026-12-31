@@ -327,6 +327,8 @@ it.each([
   ['standard', en.presetStandardName, 'How it works', 'Fix a bug'],
   ['ptc', en.presetAgentName, 'What the agent can do', 'Prepare a weekly report'],
   ['chat', en.presetChatName, 'What is included', 'Ask about something current'],
+  ['minimal', en.presetMinimalName, 'What is included', 'Compare performance on a small bug fix'],
+  ['cordis', en.presetCordisName, 'What you can create', 'Add a UI'],
 ])('opens both help sections for %s without changing the default', (id, name, heading, exampleTitle) => {
   const actions = view({ rows: [{ id, isDefault: false }] })
   const trigger = within(rowFor(id)).getByRole('button', { name: `${en.modeExplanation}: ${name}` })

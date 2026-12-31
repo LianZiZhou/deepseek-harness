@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Stream one TypeScript fence for
-  - text: Legacy mode
+  - text: Standard mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"

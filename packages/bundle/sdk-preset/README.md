@@ -1,5 +1,5 @@
 ---
-description: "Use the Web app’s Agent Mode, Chat mode, Legacy mode and Minimal presets from an SDK client."
+description: "Use the Web app’s Agent Mode, Chat, Standard, Minimal and Creator presets from an SDK client."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh --profile sdk-preset` to run an SDK Agent with the same tools and prompts as the corresponding Web preset. New sessions use Agent Mode (`ptc`) by default. A launch patch can select `chat`, `standard` (Legacy mode) or `minimal`. This profile supports live configuration reload. The separate `sdk` profile composes its Agent on the Host.
+Use `dsh --profile sdk-preset` to run an SDK Agent with the same tools and prompts as the corresponding Web preset. New sessions use Agent Mode (`ptc`) by default. A launch patch can select `chat`, `standard`, `minimal` or `cordis` (Creator mode). This profile supports live configuration reload. The separate `sdk` profile composes its Agent on the Host.
 
 ## Table of Contents
 
@@ -40,7 +40,7 @@ To use Minimal mode for new sessions, set the registry’s `config` in a launch 
     default: minimal
 ```
 
-A resumed Session uses the preset its log records. For both launch patches and recorded sessions, `cordis` is an alias for `standard` unless the profile defines its own `cordis`. A Session without a recorded preset uses the current default and records it with its next turn. Subagents inherit the parent’s preset. An unresolved preset fails the request.
+A resumed Session uses the preset its log records. A Session without a recorded preset uses the current default and records it with its next turn. Subagents inherit the parent’s preset. An unresolved preset fails the request.
 
 The profile runs live configuration reload, as the Web app does and the `sdk` profile does not. A `plugin_manager` change, or an edit of the profile's `cordis.patch.yml`, applies to the running process: a bundle the model enables offers its tools from the next step of the same turn, and an edited preset declaration composes the Sessions created afterwards while a running Session keeps the composition it started with.
 
@@ -69,7 +69,7 @@ The same file makes the remaining Host rows those of the Web composition whereve
 
 Run `pnpm run gen-sdk-preset-patches` after editing a preset in `dsh-web-app`. The generator copies each declaration into `presets/`, omits the Web picker’s `availability` field and updates this bundle’s `dsh.bundle.patch`.
 
-Five checks keep the profile equal to the Web composition. `verify-sdk-preset-patches` rejects a stale copy, a leftover file, or a stale patch list. `verify-cordis-config` rejects a preset child row that the composition also runs on the Host plane. The [preset comparison](../../../apps/cli/tests/profiles/sdk/preset-parity.expected.e2e.ts) launches this profile through the SDK client and compares the first model request of each preset with the Desktop Agent of that preset; after building, run `CI=true pnpm run test:expected apps/cli/tests/profiles/sdk/`. The [row comparison](../../../apps/cli/tests/profiles/sdk/preset-config-parity.expected.e2e.ts) reads both compositions with `--dump-config`: the preset declarations must match apart from the Web selection rules, and a Host row that differs without a recorded reason fails; Desktop rows of browser UI plugins are not compared. The [live reload cases](../../../apps/cli/tests/profiles/sdk/preset-live-reload.expected.e2e.ts) enable a bundle mid-turn and edit a preset mid-connection. The recorded Session [`preset-session-resume`](../../../snapshots/sdk/preset-session-resume/snapshot.yml) replays a created Session, a `bash` call, and a resume in a fresh process through this profile, and pins the `standard` preset's system prompt and tool schemas. The [SDK server](../../sdk/server/README.md) mounts the preset when it creates or resumes a Session.
+Five checks keep the profile equal to the Web composition. `verify-sdk-preset-patches` rejects a stale copy, a leftover file, or a stale patch list. `verify-cordis-config` rejects a preset child row that the composition also runs on the Host plane. The [preset comparison](../../../apps/cli/tests/profiles/sdk/preset-parity.expected.e2e.ts) launches this profile through the SDK client and compares the first model request of each preset with the Desktop Agent of that preset; after building, run `CI=true pnpm run test:expected apps/cli/tests/profiles/sdk/`. The [row comparison](../../../apps/cli/tests/profiles/sdk/preset-config-parity.expected.e2e.ts) reads both compositions with `--dump-config`: the preset declarations must match, and a Host row that differs without a recorded reason fails; Desktop rows of browser UI plugins are not compared. The [live reload cases](../../../apps/cli/tests/profiles/sdk/preset-live-reload.expected.e2e.ts) enable a bundle mid-turn and edit a preset mid-connection. The recorded Session [`preset-session-resume`](../../../snapshots/sdk/preset-session-resume/snapshot.yml) replays a created Session, a `bash` call, and a resume in a fresh process through this profile, and pins the `standard` preset's system prompt and tool schemas. The [SDK server](../../sdk/server/README.md) mounts the preset when it creates or resumes a Session.
 
 ### Source map
 
@@ -105,7 +105,7 @@ The system prompt sections, tool names and schemas, runtime context, skill catal
 
 #### Token effect
 
-`standard` sends the full tool roster. `ptc` sends `run_code` with the generated tool SDK section, and `chat` and `minimal` send a complete persona and their few tools. The [Chat preset](../web-app/README.md#use-this-package) limits the SDK Agent to the same Web tools even when the Host adds other tools.
+`standard` sends the full tool roster. `cordis` sends the same roster without the Office document tools. `ptc` sends `run_code` with the generated tool SDK section, and `chat` and `minimal` send a complete persona and their few tools. The [Chat preset](../web-app/README.md#use-this-package) limits the SDK Agent to the same Web tools even when the Host adds other tools.
 
 #### KV Cache effect
 

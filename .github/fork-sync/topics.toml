@@ -396,6 +396,24 @@ paths = [
 ]
 
 [[topic]]
+id = "session-modes"
+title = "All five session modes, including Creator, offered by default"
+paths = [
+  "packages/bundle/{web-app,sdk-preset}/presets/**",
+  "packages/bundle/sdk-preset/{README.md,README.zh.md,package.json,tests/**}",
+  "packages/preset/agent-preset-registry/**",
+  "packages/client/ui-agent-preset/src/client/{guide-locales,PresetGuideDialog}*",
+  "packages/client/ui-agent-preset/tests/{components,locales,section}.client.spec*",
+  "packages/computer-use/{cua,cua-macos,tool-cua}/README*",
+  "packages/document/tool-document/README*",
+  "packages/extensions/{README*,tool-cordis/README*}",
+  "packages/sdk/server/tests/preset.spec.ts",
+  "docs/upgrade-guide/*/session-modes/**",
+  "docs/user/develop/practice/dynamic-cordis*",
+  "docs/user/guide/{computer-use,deepseek-chat-import}{.md,.zh.md}",
+]
+
+[[topic]]
 id = "scenario-kits"
 title = "Scenario kits, their Library page and the settings trees without the kit and prompt pages"
 paths = [

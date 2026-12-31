@@ -111,7 +111,7 @@ describe.skipIf(MODE === 'record')('web snapshot: Official native subagent bundl
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
-    await page.getByRole('button', { name: 'Legacy mode', exact: true }).click()
+    await page.getByRole('button', { name: 'Standard mode', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Agent Mode/ }).click()
     await page.getByRole('button', { name: 'Agent Mode', exact: true }).waitFor({ state: 'visible' })
   })

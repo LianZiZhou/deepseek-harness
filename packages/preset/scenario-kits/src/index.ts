@@ -449,7 +449,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     }
   }
 
-  /** The declared preset that `id` selects; the registry runs the removed built-in `cordis` as `standard`. */
+  /** The declared preset that `id` selects; without a `cordis` declaration the registry runs that id as `standard`. */
   private async suppliedPreset(id: string): Promise<string | undefined> {
     const declared = new Set((await this.selfCtx.get('agentPresets')?.list() ?? []).map(preset => preset.id))
     if (declared.has(id)) return id
