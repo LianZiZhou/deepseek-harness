@@ -19,7 +19,7 @@ function unusedHook(): never {
 
 function view(roster: Partial<AgentPresetSettingsState> = {}, inMenu = false) {
   const agentPresets = createSnapshotStore<AgentPresetSettingsState>({
-    status: 'ready', error: null, options: [{ id: 'standard' }, { id: 'ptc' }], ...roster,
+    status: 'ready', error: null, options: [{ id: 'standard' }, { id: 'ptc' }], offered: [], ...roster,
   })
   const calls: string[] = []
   const startPluginDraft = vi.fn(() => { calls.push('start') })
@@ -85,7 +85,7 @@ describe('Create plugin menu item', () => {
   it('disables the same entry when Agent Mode leaves the roster', () => {
     const actions = view()
     const original = item()
-    act(() => { actions.agentPresets.set({ status: 'ready', error: null, options: [{ id: 'standard' }] }) })
+    act(() => { actions.agentPresets.set({ status: 'ready', error: null, options: [{ id: 'standard' }], offered: [] }) })
     expect(item()).toBe(original)
     expect(item()).toHaveProperty('disabled', true)
     expect(item().textContent).toContain(en.createPluginMissing)

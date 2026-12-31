@@ -214,7 +214,8 @@ describe('ui-permission browser plugin', () => {
 
     b.registerAuto()
     expect(offered().at(-1)).toMatchObject({ id: 'auto', selectable: true, badge: 'EXP' })
-    const host = b.confirmationHost()!.inject!() as PermissionConfirmationHostInjected
+    const host = b.confirmationHost()!.inject?.() as PermissionConfirmationHostInjected | undefined
+    if (host === undefined) throw new Error('the confirmation host is not registered')
     const declined = permissionDefaults.confirm('auto')
     expect(host.hooks.pendingConfirmation.getSnapshot()?.request).toEqual({ preset: 'auto', target: 'default' })
     host.cancel()

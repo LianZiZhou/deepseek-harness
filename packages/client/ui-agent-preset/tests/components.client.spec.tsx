@@ -31,6 +31,7 @@ const ROSTER_READY: AgentPresetSettingsState = {
   status: 'ready',
   error: null,
   options: [{ id: 'standard' }, { id: 'mine' }],
+  offered: [{ id: 'standard' }, { id: 'mine' }],
 }
 
 const SEAT_READY: AgentPresetSeatState = {
@@ -720,7 +721,7 @@ describe('the session-header label', () => {
     }, { status: 'idle', options: [] }, readLabel)
 
     await waitFor(() => { expect(load).toHaveBeenCalledTimes(1) })
-    act(() => { store.set({ status: 'loading', error: null, options: [] }) })
+    act(() => { store.set({ status: 'loading', error: null, options: [], offered: [] }) })
     act(() => { store.set(ROSTER_READY) })
     expect(readLabel).not.toHaveBeenCalled()
     // A control here would promise a switch the host refuses outright.
