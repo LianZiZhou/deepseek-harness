@@ -120,7 +120,7 @@ describe('keepers across a replaced application', { timeout: 60_000 }, () => {
     }
 
     // 模拟 IPC 已断开、系统仍报告旧进程存活，直到允许观察真实的退出状态。
-    const kill = process.kill
+    const kill = process.kill.bind(process)
     const probe = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
       if (signal === 0 && keeperPids.includes(pid)) return true
       return kill(pid, signal)
