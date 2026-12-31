@@ -25,6 +25,7 @@ import { FinalResultController } from './result-store.ts'
 import { SessionDefaultsPage, type SessionDefaultsPageInjected } from './SessionDefaultsPage.tsx'
 import { Targets } from './Targets.tsx'
 import { createDefaultTargets } from './targets-store.ts'
+import { UsedBy } from './UsedBy.tsx'
 import type { CatalogInjected } from './use-catalog.ts'
 
 export type { SessionDefaultsKey } from './locales.ts'
@@ -34,7 +35,7 @@ export type { FinalResultState, PreviewRequest } from './result-store.ts'
 export type { SessionDefaultsPageInjected, SessionDefaultsPageProps } from './SessionDefaultsPage.tsx'
 export type {
   DefaultTargets, DefaultTargetsEditor, DefaultTargetsState, FinalResultInput, KitComposerInput, KitComposerValues, SessionModeRoster,
-  SessionModes, TargetsInput,
+  SessionModes, TargetsInput, UsedByInput,
 } from './slot-contract.ts'
 export type { CatalogInjected, WorkspaceTitles } from './use-catalog.ts'
 
@@ -66,11 +67,17 @@ export function apply(ctx: ClientContext): void {
   const names = new NamesController(ctx)
   const result = new FinalResultController(ctx)
   ctx.provide('defaultTargets', defaultTargets.service)
+  let listed = false
+  let reading: Promise<void> | undefined
+  const loadSaved = (): void => {
+    listed = true
+    if (controller.store.getSnapshot().view === null) reading ??= controller.load().finally(() => { reading = undefined })
+  }
   ctx.effect(() => {
     const show = (): void => { result.refresh() }
     const refresh = (): void => {
-      // 打开过设置页之后才需要跟随别处的修改。
-      if (controller.store.getSnapshot().view !== null) void controller.load()
+      // 设置页或资源库列表显示过各层之后才需要跟随别处的修改。
+      if (listed || controller.store.getSnapshot().view !== null) void controller.load()
       defaultTargets.refresh()
       show()
     }
@@ -120,6 +127,10 @@ export function apply(ctx: ClientContext): void {
     name: 'sessionDefaults.targets', scope: 'root', locale: NS,
     inject: () => ({ hooks: { ...catalogHooks, names: names.store }, ...catalogNames, loadNames }),
   }, Targets), 'ui-session-defaults: default targets')
+  ctx.effect(() => ctx.slots.registerFactory({
+    name: 'sessionDefaults.usedBy', scope: 'root', inline: true, locale: NS,
+    inject: () => ({ hooks: { ...catalogHooks, saved: controller.store }, ...catalogNames, load: loadSaved }),
+  }, UsedBy), 'ui-session-defaults: used by')
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'sessionDefaults.result', scope: 'root', locale: NS,
     inject: () => ({

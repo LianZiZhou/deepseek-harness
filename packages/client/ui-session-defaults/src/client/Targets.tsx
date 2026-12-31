@@ -5,17 +5,22 @@ import {
   Tooltip, type MenuEntry, PageNotice,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { layersUsing, valuesAt, withTarget, type TargetUse } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { EditableScope, SessionDefaultsSettings, SessionDefaultsView, StackMode } from '@deepseek-ai/dsh-session-defaults/types'
-import { layerName, type DefaultsCatalog } from './catalog.ts'
+import { layerName, providerName, type DefaultsCatalog } from './catalog.ts'
 import { StackModeMenu } from './ComposerParts.tsx'
 import { LAYERS, scopeKey } from './layers.ts'
+import { TraceLabel } from './SourceMark.tsx'
 import { dropTarget } from './targets-store.ts'
 import { useCatalog } from './use-catalog.ts'
 import css from './Parts.module.css'
 
 /** “默认用于”的完整属性。 */
 export type TargetsProps = FactoryComponentPropsOf<'sessionDefaults.targets'>
+
+/** 多于这么多层时，菜单带搜索框，并且最多显示这么多行。 */
+const MENU_ROWS = 10
 
 const NO_GROUPS: SessionDefaultsView['groups'] = []
 
@@ -144,9 +149,22 @@ function AddTarget({ targets: { item }, catalog, uses, onChange, onDrop, t }: Ta
   readonly onDrop: (scope: EditableScope) => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
-  const close = useCallback((): void => { setOpen(false) }, [])
+  const [query, setQuery] = useState('')
+  const close = useCallback((): void => {
+    setOpen(false)
+    setQuery('')
+  }, [])
   const scopes = useMemo(() => new Map(targetScopes(catalog).map(scope => [scopeKey(scope), scope])), [catalog])
+  const toggle = useCallback((): void => {
+    setOpen(value => !value)
+    setQuery('')
+  }, [])
+  const index = useMemo(
+    () => new TextSearchIndex([...scopes.values()], scope => ({ fuzzy: searchNames(scope, catalog, t) })), [catalog, scopes, t])
+  const items = useMemo(() => {
+    const found = new Set(index.search(query))
+    return targetEntries([...scopes.values()].filter(scope => found.has(scope)), catalog, t)
+  }, [catalog, index, query, scopes, t])
   const select = useCallback((id: string): void => {
     const scope = scopes.get(id)
     /* v8 ignore next -- 菜单只列出这些层。 */
@@ -155,7 +173,10 @@ function AddTarget({ targets: { item }, catalog, uses, onChange, onDrop, t }: Ta
     else onChange((settings: SessionDefaultsSettings) => withTarget(settings, scope, item))
   }, [item, onChange, onDrop, scopes, uses])
   return (
-    <Menu open={open} align="end" portal autoFocus items={targetEntries([...scopes.values()], catalog, t)}
+    <Menu open={open} align="end" portal autoFocus items={items} maxVisibleRows={MENU_ROWS}
+      search={scopes.size > MENU_ROWS
+        ? { label: t('targets.search'), value: query, onChange: setQuery, emptyMessage: t('targets.searchEmpty'), skipAutoFocusOnTouch: true }
+        : undefined}
       selectedIds={uses.map(({ scope }) => scopeKey(scope))} onSelect={select} onClose={close}
       anchor={(
         <Button size="sm" variant="outline" icon={<IconPlusOutlineRegular size={14} />} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
@@ -175,13 +196,36 @@ function targetScopes({ groups, providers = [], workspaces }: DefaultsCatalog): 
   ]
 }
 
+/** 搜索一层时比较的文字。 */
+function searchNames(scope: EditableScope, catalog: DefaultsCatalog, t: TargetsProps['t']): readonly string[] {
+  const name = layerName(scope, catalog, t)
+  switch (scope.kind) {
+    case 'provider': return [name, scope.provider]
+    case 'model': return [name, scope.model, providerName(catalog, scope.provider)]
+    default: return [name]
+  }
+}
+
 function targetEntries(scopes: readonly EditableScope[], catalog: DefaultsCatalog, t: TargetsProps['t']): readonly MenuEntry[] {
+  const shared = sharedModelNames(catalog)
   return scopes.flatMap((scope, index): MenuEntry[] => {
     const { icon: Icon } = LAYERS[scope.kind]
+    const name = layerName(scope, catalog, t)
     const starts = scope.kind !== 'user' && scopes[index - 1]?.kind !== scope.kind
     return [
       ...starts ? [{ type: 'label' as const, id: `kind:${scope.kind}`, text: t(`layer.${scope.kind}`) }] : [],
-      { id: scopeKey(scope), label: layerName(scope, catalog, t), icon: <Icon size={16} /> },
+      { id: scopeKey(scope), label: scope.kind === 'model' && shared.has(name) ? <TraceLabel name={name} value={providerName(catalog, scope.provider)} /> : name, icon: <Icon size={16} /> },
     ]
   })
+}
+
+/** 不止一个供应商使用的模型名称。 */
+function sharedModelNames({ providers = [] }: DefaultsCatalog): ReadonlySet<string> {
+  const seen = new Set<string>()
+  const shared = new Set<string>()
+  for (const { models } of providers) {
+    const names = new Set(models.map(({ name }) => name))
+    for (const name of names) (seen.has(name) ? shared : seen).add(name)
+  }
+  return shared
 }

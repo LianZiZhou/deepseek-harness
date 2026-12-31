@@ -144,6 +144,21 @@ describe('the rows of a list page', () => {
     expect(within(plain!).getAllByRole('button')).toHaveLength(1)
   })
 
+  it('keeps the marks of a row beside its column', () => {
+    render(
+      <PageRows label="Presets">
+        <PageRow id="shout" name="Shout" meta={['Loud', 'Rules: 1']} column={{ text: 'Claude' }} marks={<b>Global</b>} />
+        <PageRow id="plain" name="Plain" marks={<b>Notes</b>} />
+      </PageRows>,
+    )
+    const [shout, plain] = screen.getAllByRole('listitem')
+    expect(within(shout!).getByText('Global').parentElement?.previousElementSibling?.textContent).toBe('Claude')
+    expect(within(plain!).getByText('Notes')).toBeTruthy()
+    // In a narrow list, marks take the place of the facts between the first one and the column's text.
+    expect(within(shout!).getByText('Loud').hasAttribute('data-middle')).toBe(false)
+    expect(within(shout!).getByText('Rules: 1').hasAttribute('data-middle')).toBe(true)
+  })
+
   it('shows an entry without a page as plain text', () => {
     render(<PageRows label="Jobs"><PageRow id="job" name="Shared job" meta={['No session']} /></PageRows>)
     const job = screen.getByRole('listitem')

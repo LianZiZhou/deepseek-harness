@@ -37,7 +37,7 @@ Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择�
 
 ### 套装或提示词预设的默认位置
 
-资源库中[套装](../ui-agent-preset/README.zh.md#scenario-kits)和[提示词预设](../ui-prompt-preset/README.zh.md)的编辑器显示**默认用于**，列出哪些层的新会话会使用它。每一层只有一个套装，所以添加已使用其他套装的层时，会写明保存后替换掉哪一个。一层可以有多个提示词预设，层的菜单决定它们接在较低层的预设之后，还是替换它们。
+资源库中[套装](../ui-agent-preset/README.zh.md#scenario-kits)和[提示词预设](../ui-prompt-preset/README.zh.md)的编辑器显示**默认用于**，列出哪些层的新会话会使用它。每一层只有一个套装，所以添加已使用其他套装的层时，会写明保存后替换掉哪一个。一层可以有多个提示词预设，层的菜单决定它们接在较低层的预设之后，还是替换它们。多于十层的菜单可以按层、供应商或模型搜索。套装和提示词预设的列表在每一行显示使用它的层。
 
 **最终结果**显示各层、套装和提示词预设全部应用之后，新会话得到什么，包括未保存的改动：聊天框、提示词预设、技能和 MCP 服务器，以及决定每一项的层。换一个工作区或模型可查看那里的结果。跳过或没有用上的值会连同原因列出。
 
@@ -49,6 +49,7 @@ Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择�
 |---|---|---|
 | `sessionDefaults.targets` | **默认用于** | `targets`、`disabled`、`onChange`、`onReload`，以及可以去掉部署默认值时的 `builtin` |
 | `sessionDefaults.result` | **最终结果** | `draft`（`kind`、`id`、`document`）和 `targets` |
+| `sessionDefaults.usedBy` | 已保存的层中，哪些使用列表这一行的内容 | `item`（`kind`、`id`） |
 | `sessionDefaults.kitComposer` | 编辑套装的模式、权限、模型、推理强度和开场文字的聊天框 | `values`、`inherited`、`disabled`、`onChange` |
 
 -----

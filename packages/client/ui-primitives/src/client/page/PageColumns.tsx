@@ -11,7 +11,10 @@ export interface PageColumnsProps {
   readonly settings: ReactNode
   /** The save bar while there are staged edits; it stays with either half. */
   readonly saveBar?: ReactNode
-  /** What the settings produce. It stays in view beside longer settings and scrolls on its own. */
+  /**
+   * What the settings produce. It stays in view beside longer settings and scrolls on its own. A heading that repeats
+   * `labels.result` takes `display: var(--dsh-page-result-title-display, block)`, which hides it while one half shows.
+   */
   readonly result: ReactNode
 }
 

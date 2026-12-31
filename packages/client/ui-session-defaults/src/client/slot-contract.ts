@@ -9,6 +9,7 @@ import type { DefaultsTarget } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { SessionDefaultsSettings, SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { ItemNames } from './names.ts'
+import type { SessionDefaultsPageState } from './page-store.ts'
 import type { FinalResultState, PreviewRequest } from './result-store.ts'
 import type { CatalogInjected } from './use-catalog.ts'
 
@@ -117,6 +118,12 @@ export interface FinalResultInput {
   readonly targets: DefaultTargetsState
 }
 
+/** `sessionDefaults.usedBy` 的属性。 */
+export interface UsedByInput {
+  /** 已保存的套装或提示词预设。 */
+  readonly item: DefaultsTarget
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** 把套装和提示词预设设为各层的默认值；由管理会话默认值的插件提供。 */
@@ -141,6 +148,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       locale: 'settings.sessionDefaults'
       props: TargetsInput
       inject: CatalogInjected & { hooks: { names: HostObservable<ItemNames> }; loadNames: () => void }
+    }
+    /** 列表的一行：已保存的各层里，哪些以它为默认值；只读，没有时不画。 */
+    'sessionDefaults.usedBy': {
+      scope: 'root'
+      inline: true
+      locale: 'settings.sessionDefaults'
+      props: UsedByInput
+      inject: CatalogInjected & {
+        hooks: { saved: HostObservable<Pick<SessionDefaultsPageState, 'view'>> }
+        /** 还没有读到各层时读取；同时显示的各行只读取一次。 */
+        load: () => void
+      }
     }
     /** “最终结果”：保存以后，在所选工作区新建的会话得到的全部内容。 */
     'sessionDefaults.result': {

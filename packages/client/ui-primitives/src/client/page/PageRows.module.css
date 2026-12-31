@@ -161,7 +161,8 @@
 .column {
   display: flex;
   flex: 0 0 32%;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
@@ -170,10 +171,35 @@
   white-space: nowrap;
 }
 
-.column > :first-child {
+.column:has(> .marks > *) {
+  flex-basis: 38%;
+}
+
+.columnText {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+}
+
+.columnText > :first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Above the layer that opens the entry, so the marks answer the pointer. The text gives way before the marks do. */
+.marks {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  min-width: 0;
+  max-width: 60%;
+}
+
+.marks:empty {
+  display: none;
 }
 
 .end {
@@ -193,6 +219,26 @@
 
 @container (max-width: 560px) {
   .column {
+    flex: 0 1 auto;
+    max-width: 30%;
+  }
+
+  .marks {
+    max-width: 100%;
+  }
+
+  /* Beside marks, only the first fact and the column's text have room; the name's tooltip lists them all. */
+  .row:has(.marks > * > *) {
+    --dsh-page-row-middle-fact-display: none;
+  }
+
+  .fact[data-middle] {
+    display: var(--dsh-page-row-middle-fact-display, block);
+  }
+
+  /* An outlet that renders nothing still leaves its own element. */
+  .column:not(:has(> .marks > * > *)),
+  .columnText {
     display: none;
   }
 

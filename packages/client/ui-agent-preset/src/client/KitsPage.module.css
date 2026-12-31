@@ -198,6 +198,8 @@
 }
 
 .resultTitle {
+  /* 只显示一半时，选中的标签已经写明。 */
+  display: var(--dsh-page-result-title-display, block);
   margin: 0;
   font-size: 14px;
   line-height: 22px;

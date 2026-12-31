@@ -15,7 +15,8 @@ import type { FinalResultInput, KitComposerValues } from '../src/client/slot-con
 import { createDefaultTargets } from '../src/client/targets-store.ts'
 import type { WorkspaceTitles } from '../src/client/use-catalog.ts'
 import { Targets, type TargetsProps } from '../src/client/Targets.tsx'
-import { answerOf, APP, BIG, catalogProps, copy, FLASH, FRONT, hostOf, IDLE, NOTES, PRO, SITE, viewOf } from './fixture.client.tsx'
+import { UsedBy, type UsedByProps } from '../src/client/UsedBy.tsx'
+import { answerOf, APP, BIG, catalogProps, copy, FLASH, FRONT, hostOf, IDLE, MODELS, NOTES, PRO, SITE, viewOf } from './fixture.client.tsx'
 
 afterEach(cleanup)
 
@@ -140,6 +141,42 @@ describe('default for', () => {
     expect(draft().groups).toEqual({})
   })
 
+  it('searches a long menu by the names of layers, providers, and models', async () => {
+    const model = (id: string, name: string) => ({ id, name })
+    const groups = [
+      { id: 'router', name: 'Open Router', models: [...Array.from({ length: 12 }, (_, index) => model(`m${index}`, `Model ${index}`)), model('vendor/opus-5', 'Opus')] },
+      { id: 'direct', name: 'Direct', models: [model('opus', 'Opus'), model('haiku', 'Haiku')] },
+    ]
+    const useModels = bindSnapshotSelector(createSnapshotStore({ ...MODELS, value: { ...MODELS.value!, groups } }))
+    const { draft } = await open(REVIEW, viewOf(), { useModels })
+    fireEvent.click(button(copy('targets.add')))
+    const search = (value: string): void => { fireEvent.change(screen.getByRole('searchbox', { name: copy('targets.search') }), { target: { value } }) }
+    const rows = (): string[] => screen.queryAllByRole('menuitem').map(row => row.textContent)
+    search('direct')
+    expect(rows()).toEqual(['Direct', 'OpusDirect', 'Haiku'])
+    for (const kind of ['provider', 'model'] as const) expect(within(screen.getByRole('menu')).getByText(copy(`layer.${kind}`))).toBeTruthy()
+    expect(within(screen.getByRole('menu')).queryByText(copy('layer.workspace'))).toBeNull()
+    search('vendor/opus')
+    expect(rows()).toEqual(['OpusOpen Router'])
+    search('notes')
+    expect(rows()).toEqual(['Notes'])
+    pick('Notes')
+    expect(draft().workspaces).toEqual({ [NOTES]: { kit: 'review' } })
+    search('nothing like this')
+    expect(rows()).toEqual([])
+    expect(screen.getByText(copy('targets.searchEmpty'))).toBeTruthy()
+    // 再次打开时从完整的列表开始。
+    fireEvent.click(button(copy('targets.add')))
+    fireEvent.click(button(copy('targets.add')))
+    expect(rows()).toContain('Global')
+  })
+
+  it('shows a short menu without a search field', async () => {
+    await open(REVIEW, viewOf({}, { groups: [] }), { useWorkspaceTitles: catalogProps({ items: [] }).useWorkspaceTitles })
+    fireEvent.click(button(copy('targets.add')))
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
   it('warns that a layer switches from another kit', async () => {
     await open(REVIEW, viewOf({
       user: { kit: 'deploy' }, groups: { [FRONT]: { kit: 'review' }, [IDLE]: { kit: '' } }, workspaces: { [APP]: { kit: 'gone' } },
@@ -192,6 +229,33 @@ describe('default for', () => {
     } as TargetsProps} />)
     fireEvent.click(button(copy('retry')))
     expect(reload).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('marks of a list row', () => {
+  function open(item: DefaultsTarget, view: SessionDefaultsView | null) {
+    const saved = createSnapshotStore({ view })
+    const load = vi.fn()
+    const { container } = render(<UsedBy {...{ ...catalogProps(), item, load, useSaved: bindSnapshotSelector(saved) } as UsedByProps} />)
+    return { container, load, saved }
+  }
+
+  it('shows the first layer, counts the others, and follows the saved settings', () => {
+    const { container, load, saved } = open(REVIEW, null)
+    expect(load).toHaveBeenCalledOnce()
+    expect(container.innerHTML).toBe('')
+    act(() => { saved.set({ view: viewOf({ groups: { [FRONT]: { kit: 'review' } }, workspaces: { [NOTES]: { kit: 'review' } } }) }) })
+    const both = screen.getByRole('img', { name: copy('field.named', { field: copy('targets'), value: 'Front, Notes' }) })
+    expect(both.textContent).toBe('Front+1')
+    act(() => { saved.set({ view: viewOf({ workspaces: { [NOTES]: { kit: 'review' } } }) }) })
+    expect(screen.getByRole('img').textContent).toBe('Notes')
+    act(() => { saved.set({ view: viewOf({ user: { kit: 'deploy' } }) }) })
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('shows the layers that add a prompt preset', () => {
+    open(A11Y, viewOf({ user: { promptPresets: { mode: 'append', items: ['tone', 'a11y'] } } }))
+    expect(screen.getByRole('img').textContent).toBe('Global')
   })
 })
 

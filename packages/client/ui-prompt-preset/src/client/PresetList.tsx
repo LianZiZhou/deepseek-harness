@@ -107,8 +107,9 @@ export function PresetActions({ row, state, duplicate, setDefault, confirmDelete
 }
 
 function PresetRow(props: PagePartProps & { readonly row: PromptPresetRow; readonly order: RowOrder | undefined }): ReactNode {
-  const { row, order, state, select, setEnabled, t } = props
+  const { row, order, state, select, setEnabled, renderFactorySlot, t } = props
   const { promptPreset: id, name, description } = row
+  const item = useMemo(() => ({ kind: 'prompt-preset' as const, id }), [id])
   const open = useCallback((): void => { select(id) }, [id, select])
   const toggle = useCallback((enabled: boolean): void => { void setEnabled(id, enabled) }, [id, setEnabled])
   const models = rowSelectors(row).map(selector => selectorLabel(selector, t))
@@ -133,6 +134,7 @@ function PresetRow(props: PagePartProps & { readonly row: PromptPresetRow; reado
           </>
         ),
       }}
+      marks={renderFactorySlot('sessionDefaults.usedBy', { item })}
       grip={order === undefined ? undefined : { order, label: t('card.reorder', { name }), hint: t('card.reorderHint') }}
       end={(
         <>

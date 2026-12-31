@@ -245,6 +245,8 @@ function renderPage(
     usePromptPresetModelCatalog: bindSnapshotSelector(catalogStore),
     usePromptPresetModelsDev: bindSnapshotSelector(modelsDevStore),
     useLocale: bindSnapshotSelector(localeStore),
+    // Without the session defaults plugin, its parts render nothing.
+    renderFactorySlot: () => null,
     t: translate,
     ...actions,
   } as PromptPresetPageProps
@@ -1437,6 +1439,13 @@ describe('the page of a preset with the session defaults plugin', () => {
       renderFactorySlot.mock.calls.findLast(call => call[0] === name)?.[1]
     return { actions, propsOf }
   }
+
+  it('marks where each preset of the list is a default', () => {
+    const { propsOf } = page({ selectedId: null, draft: null, targets: null })
+    const rows = within(screen.getByRole('list', { name: en.nav })).getAllByRole('listitem')
+    expect(screen.getAllByTestId('sessionDefaults.usedBy')).toHaveLength(rows.length)
+    expect(propsOf('sessionDefaults.usedBy')).toMatchObject({ item: { kind: 'prompt-preset' } })
+  })
 
   it('edits the name and description on one line, beside where the preset is a default and what a session gets', () => {
     const { actions, propsOf } = page()
