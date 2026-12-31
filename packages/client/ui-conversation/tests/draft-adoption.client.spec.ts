@@ -13,6 +13,8 @@ import { readConversationDraft } from '../src/client/stores.ts'
 import { FakeDraftShell } from './draft-shell-fixture.client.ts'
 
 const MAIN = 'main' as SessionId
+/** 放进输入框、用户还没有碰过的文字。 */
+const PLACED = 'placed text'
 
 const save = (session: string, text: string, draftUpdatedAt?: number): void => {
   localStorage.setItem(`dsh.conversation.${session}`, JSON.stringify({ draft: text, draftUpdatedAt, view: 'chat' }))
@@ -32,10 +34,11 @@ interface BenchOptions {
   readonly shells?: Record<string, FakeDraftShell>
   readonly ready?: boolean
   readonly target?: boolean
+  readonly mainDraft?: string
 }
 
 async function bench({
-  rows = [], unlisted = [], members, archived = [], separate = true, shells = {}, ready = true, target = true,
+  rows = [], unlisted = [], members, archived = [], separate = true, shells = {}, ready = true, target = true, mainDraft = '',
 }: BenchOptions = {}) {
   const all = rows.some(item => item.id === MAIN) ? rows : [row(MAIN, { retainedBy: { mainView: 1 } }), ...rows]
   const listState = (current: readonly SessionSummary[]): SessionListState => ({
@@ -53,9 +56,13 @@ async function bench({
     archivedSessionIds: archived as readonly SessionId[], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
   })
   const separated = createSnapshotStore(separate)
-  const main = new FakeDraftShell()
+  const main = new FakeDraftShell(mainDraft)
+  main.placed = PLACED
   const live: Record<string, FakeDraftShell> = { [MAIN]: main, ...shells }
-  const library = new DraftLibrary({ live: id => live[id], releaseAttachment: vi.fn() })
+  const library = new DraftLibrary({
+    live: id => live[id], releaseAttachment: vi.fn(),
+    isPlacedText: (_id, draft) => draft.text === PLACED,
+  })
   const rebind = vi.fn()
   let held = target
   const stop = new DraftAdoption({
@@ -84,6 +91,14 @@ describe('DraftAdoption', () => {
     expect(b.main.draftSnapshot.text).toBe('newest')
     expect(storedText('new')).toBe('')
     expect([storedText('old'), storedText('undated'), storedText('foreign')]).toEqual(['older', 'undated', 'other workspace'])
+  })
+
+  it('takes a draft over placed text, and never takes placed text', async () => {
+    save('new', PLACED, 9)
+    save('old', 'mine', 1)
+    const b = await bench({ rows: [row('old'), row('new')], mainDraft: PLACED })
+    expect(b.main.draftSnapshot.text).toBe('mine')
+    expect([storedText('new'), storedText('old')]).toEqual([PLACED, ''])
   })
 
   it('takes the text and attachments of a composer that is still alive', async () => {

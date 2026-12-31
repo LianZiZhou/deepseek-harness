@@ -89,7 +89,7 @@ export class DraftAdoption {
   private isAvailable(row: SessionSummary | undefined): boolean {
     if (row === undefined || !row.blank || row.running || row.origin !== undefined) return false
     const shell = this.ports.live(row.id)
-    return shell === undefined || (!isDraftFrozen(shell.snapshot.phase) && !isBlankDraft(shell.draftSnapshot))
+    return shell === undefined || (!isDraftFrozen(shell.snapshot.phase) && !isBlankDraft(shell.ownDraft))
   }
 
   private take(source: SavedDraft, id: SessionId, to: DraftShell): void {

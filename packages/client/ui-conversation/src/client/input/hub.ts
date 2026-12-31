@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { PlanProjection } from '@deepseek-ai/dsh-plan-mode/types'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { Context } from '@deepseek-ai/cordis'
+import type { DraftSnapshot } from '../contract/draft-editor.ts'
 import type {
   ISessions, SessionBinding, SessionFace, SessionReference, SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -84,6 +85,7 @@ function takeUnloadMark(sessionId: SessionId): boolean {
 export class InputHub implements SessionInputResolver {
   private readonly shells = new WeakMap<SessionBinding, SessionInputShell>()
   private readonly draftListeners = new Set<() => void>()
+  private readonly placedText = new Set<(sessionId: SessionId) => string | undefined>()
 
   /**
    * @param ctx - client root context (services resolved lazily per call — boot order stays free).
@@ -132,6 +134,29 @@ export class InputHub implements SessionInputResolver {
     return this.shellFor(binding).requestDraftInitialization(options)
   }
 
+  registerPlacedText(read: (sessionId: SessionId) => string | undefined): () => void {
+    this.placedText.add(read)
+    this.draftsChanged()
+    return () => {
+      this.placedText.delete(read)
+      this.draftsChanged()
+    }
+  }
+
+  /**
+   * 判断一份草稿是否只是某个来源放进去、用户还没有碰过的文字。
+   * @param sessionId - 草稿所属的 Session。
+   * @param draft - 当前或保存的草稿。
+   * @returns 文字完全相同且不带引用时为 true。
+   */
+  isPlacedText(sessionId: SessionId, draft: DraftSnapshot): boolean {
+    return draft.references.length === 0 && [...this.placedText].some(read => read(sessionId) === draft.text)
+  }
+
+  private draftsChanged(): void {
+    for (const listener of this.draftListeners) listener()
+  }
+
   /**
    * Resolve the resident shell for an already-retained, addressable Session binding.
    * Draft import completes before return. The Session scope owns input listeners,
@@ -177,6 +202,7 @@ export class InputHub implements SessionInputResolver {
       },
       quoteRemoveLabel: () => this.t('quote.remove'),
       session: () => session.getSnapshot(),
+      isPlacedText: draft => this.isPlacedText(session.sessionId, draft),
       composerBlock: () => this.conversation().blocks.storeFor(session.sessionId).getSnapshot(),
       steerQueue: () => { void this.steerQueue(session, shell) },
       commandAttachments: {
@@ -210,7 +236,7 @@ export class InputHub implements SessionInputResolver {
           shell.consumeToken(req.guard) ? true : undefined),
         actx.on('slash/input-insert-text', req =>
           shell.insertText(req.text, req.span, req.continue === true) ? true : undefined),
-        shell.state.subscribe(() => { for (const listener of this.draftListeners) listener() }),
+        shell.state.subscribe(() => { this.draftsChanged() }),
       ]
       return () => {
         for (const off of offs) off()

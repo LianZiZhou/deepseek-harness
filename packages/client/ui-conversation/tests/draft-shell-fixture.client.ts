@@ -10,6 +10,8 @@ export class FakeDraftShell implements DraftShell {
   attachmentIds: readonly DraftAttachmentId[]
   phase: InputState['phase'] = 'plain'
   revisionsCancelled = 0
+  /** 放进输入框、用户还没有碰过的文字。 */
+  placed: string | undefined
 
   constructor(draft: DraftInput = '', attachments: readonly string[] = []) {
     this.draftSnapshot = resolveDraftInput(draft)
@@ -18,6 +20,10 @@ export class FakeDraftShell implements DraftShell {
 
   get snapshot(): DraftShell['snapshot'] {
     return { phase: this.phase, attachmentIds: this.attachmentIds }
+  }
+
+  get ownDraft(): DraftSnapshot {
+    return this.draftSnapshot.text === this.placed ? resolveDraftInput('') : this.draftSnapshot
   }
 
   setDraft(text: DraftInput): void { this.draftSnapshot = resolveDraftInput(text) }

@@ -6,7 +6,8 @@ import { isBlankDraft, isDraftFrozen } from '../draft.ts'
 /** 移动、接管和删除草稿所用到的输入 shell 成员。 */
 export interface DraftShell {
   readonly snapshot: Pick<InputState, 'phase' | 'attachmentIds'>
-  readonly draftSnapshot: DraftSnapshot
+  /** 用户自己的草稿；放进输入框、用户还没有碰过的文字不算。 */
+  readonly ownDraft: DraftSnapshot
   setDraft(text: DraftInput): void
   addAttachments(ids: readonly DraftAttachmentId[]): boolean
   removeAttachment(id: DraftAttachmentId): boolean
@@ -16,10 +17,10 @@ export interface DraftShell {
 /**
  * 判断输入框是否有一份值得保留的草稿。
  * @param shell - Session 的输入 shell。
- * @returns 有非空白文本或附件时为 true。
+ * @returns 有用户写下的非空白文本或附件时为 true。
  */
 export function holdsDraft(shell: DraftShell): boolean {
-  return !isBlankDraft(shell.draftSnapshot) || shell.snapshot.attachmentIds.length > 0
+  return !isBlankDraft(shell.ownDraft) || shell.snapshot.attachmentIds.length > 0
 }
 
 /** 草稿移动的结果：`kept` 表示目标已有草稿，两边都没有改动。 */
@@ -36,7 +37,7 @@ export function moveDraft(
   from: DraftShell, to: DraftShell, rebind: (ids: readonly DraftAttachmentId[]) => void,
 ): DraftMove {
   const { attachmentIds, phase } = from.snapshot
-  const draft = from.draftSnapshot
+  const draft = from.ownDraft
   if (isDraftFrozen(phase) || !holdsDraft(from)) return 'nothing'
   if (holdsDraft(to)) return 'kept'
   if (attachmentIds.length > 0) {

@@ -2,6 +2,7 @@
 /** 草稿库：枚举、实时更新和删除。 */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
 import { DraftLibrary } from '../src/client/drafts/library.ts'
 import { FakeDraftShell } from './draft-shell-fixture.client.ts'
 
@@ -11,9 +12,9 @@ const save = (session: string, record: Record<string, unknown>): void => {
 }
 const saved = (session: string): unknown => JSON.parse(localStorage.getItem(`dsh.conversation.${session}`)!)
 
-function bench(shells: Record<string, FakeDraftShell> = {}) {
+function bench(shells: Record<string, FakeDraftShell> = {}, isPlacedText: (id: SessionId, draft: DraftSnapshot) => boolean = () => false) {
   const releaseAttachment = vi.fn()
-  const library = new DraftLibrary({ live: session => shells[session], releaseAttachment })
+  const library = new DraftLibrary({ live: session => shells[session], releaseAttachment, isPlacedText })
   return { library, releaseAttachment, ids: () => library.getSnapshot().map(draft => draft.sessionId).sort() }
 }
 
@@ -35,6 +36,12 @@ describe('DraftLibrary', () => {
     expect(drafts.find(draft => draft.sessionId === id('b'))).toMatchObject({ attachments: 0, sending: false })
     expect(drafts.find(draft => draft.sessionId === id('c'))?.sending).toBe(true)
     expect(library.getSnapshot()).toBe(drafts)
+  })
+
+  it('leaves out text that was placed into the composer and not touched', () => {
+    save('a', { draft: 'placed' })
+    save('b', { draft: 'placed, then edited' })
+    expect(bench({}, (_id, draft) => draft.text === 'placed').ids()).toEqual(['b'])
   })
 
   it('notifies once for the edits of one turn, after they reached the storage', async () => {

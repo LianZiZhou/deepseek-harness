@@ -70,6 +70,8 @@ export interface SessionInputDeps {
   ): Promise<SubmitOutcome>
   /** Read the Session facts whose removal and subagent mode gate quote and reference insertion; absent permits both. */
   session?: (() => Pick<SessionSnapshot, 'removed' | 'subagent'>) | undefined
+  /** 判断草稿是否只是放进输入框、用户还没有碰过的文字；没有时一律按用户的草稿处理。 */
+  isPlacedText?: ((draft: DraftSnapshot) => boolean) | undefined
   /** Read the Session's current composer block; absent means never blocked. */
   composerBlock?: (() => ComposerBlock | undefined) | undefined
   /** Current localized quote removal copy. */
@@ -337,6 +339,12 @@ export class SessionInputShell implements SessionInput {
     )
     this.draftSnapshotCache = { revision: this.rev, value }
     return value
+  }
+
+  /** 用户自己的草稿；输入框里只有放进去的文字时为空。 */
+  get ownDraft(): DraftSnapshot {
+    const draft = this.draftSnapshot
+    return this.deps.isPlacedText?.(draft) === true ? { text: '', references: [] } : draft
   }
 
   /** Persist the latest document without changing the editor or binding a writer. */

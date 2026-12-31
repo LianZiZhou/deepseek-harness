@@ -304,6 +304,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   ctx.effect(() => draftPreferences.start(), 'ui-conversation: draft preferences')
   const draftLibrary = new DraftLibrary({
     live: id => inputHub.liveShell(id),
+    isPlacedText: (id, draft) => inputHub.isPlacedText(id, draft),
     releaseAttachment: (id) => { concreteConversation(ctx).releaseDraftAttachment(id) },
   })
   ctx.effect(() => inputHub.subscribeDrafts(() => { draftLibrary.changed() }), 'ui-conversation: draft edits')
