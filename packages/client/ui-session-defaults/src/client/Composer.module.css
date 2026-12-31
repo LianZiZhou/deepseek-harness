@@ -1,0 +1,350 @@
+/* 与真实聊天框相同的外观：卡片对应 InputBar .card，控件对应各自的触发按钮。 */
+.stage {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.above {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.above .trigger {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.seat {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--dsw-radius-sm);
+  transition: background-color 120ms ease;
+}
+
+.seat[data-lit],
+.draft[data-lit] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 240px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.seat[data-field='permission'] .trigger {
+  font-weight: 500;
+}
+
+.trigger[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.trigger:disabled {
+  cursor: default;
+}
+
+.trigger:disabled .chevron {
+  display: none;
+}
+
+.trigger:focus-visible,
+.mark:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.glyph,
+.chevron,
+.warning {
+  display: inline-flex;
+  flex: none;
+}
+
+.glyph svg {
+  width: 16px;
+  height: 16px;
+}
+
+.chevron {
+  color: var(--dsw-alias-label-caption);
+}
+
+.warning {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text[data-unset] {
+  color: var(--dsw-alias-label-caption);
+  font-weight: 400;
+}
+
+.text[data-gone] {
+  color: var(--dsw-alias-label-tertiary);
+  text-decoration: line-through;
+}
+
+.seat[data-field='reasoningEffort'] .text {
+  color: var(--dsw-alias-label-caption);
+}
+
+.eye {
+  display: inline-flex;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.eye .trigger {
+  padding-inline-end: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.eye[data-on] .trigger {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 8px;
+  border-radius: var(--dsw-radius-panel);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-input-major);
+  box-shadow: var(--dsw-elevation-soft);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px 8px;
+}
+
+.start,
+.end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.end {
+  margin-inline-start: auto;
+}
+
+/* 附件和发送按钮只表示位置，不能操作。 */
+.round {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-caption);
+  cursor: pointer;
+}
+
+.mark[data-own] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.over {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.traceRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  min-width: 200px;
+  max-width: 320px;
+}
+
+.traceName {
+  flex: none;
+}
+
+.traceValue {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.traceValue[data-effect='overridden'] {
+  text-decoration: line-through;
+}
+
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 52px;
+  max-height: 264px;
+  padding: 4px 8px 0 14px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border-radius: var(--dsw-radius-sm);
+  font-size: 14px;
+  line-height: 24px;
+  transition: background-color 120ms ease;
+}
+
+.segment {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.segmentText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.area {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  field-sizing: content;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  resize: none;
+}
+
+.area::placeholder,
+.placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.area[data-effect='overridden'] {
+  color: var(--dsw-alias-label-tertiary);
+  text-decoration: line-through;
+}
+
+.segment .stackMode {
+  width: 24px;
+  height: 24px;
+}
+
+.badged {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 8px;
+  line-height: 10px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+}
+
+@media (hover: hover) {
+  .trigger:hover:not(:disabled),
+  .mark:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+@media (pointer: coarse) {
+  .draft {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat,
+  .draft {
+    transition: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .above {
+    position: relative;
+    flex-wrap: wrap;
+    padding-inline: 0 36px;
+  }
+
+  .eye:not([data-on]) {
+    position: absolute;
+    inset: 0 0 auto auto;
+  }
+
+  .start,
+  .end {
+    gap: 4px;
+  }
+
+  /* 图标已经区分各种权限，名称在按钮的无障碍名称里。 */
+  .seat[data-field='permission'] .text {
+    display: none;
+  }
+}

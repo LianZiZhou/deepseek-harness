@@ -505,6 +505,7 @@
       "@deepseek-ai/dsh-timeline/client": ["./packages/experimental/timeline/src/client/index.ts"],
       "@deepseek-ai/dsh-cua/types": ["./packages/computer-use/cua/src/remote-types.ts"],
       "@deepseek-ai/dsh-client-ui-settings-agent-loop": ["./packages/client/ui-settings-agent-loop/src"],
+      "@deepseek-ai/dsh-client-ui-session-defaults": ["./packages/client/ui-session-defaults/src"],
       "@deepseek-ai/dsh-client-ui-settings-context-injections": ["./packages/client/ui-settings-context-injections/src"],
       "@deepseek-ai/dsh-client-ui-settings-session-log": ["./packages/client/ui-settings-session-log/src"],
       "@deepseek-ai/dsh-client-ui-settings-subagent": ["./packages/client/ui-settings-subagent/src"],
