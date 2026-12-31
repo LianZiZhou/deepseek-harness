@@ -58,8 +58,9 @@ export function planPromptPresets(
  * @returns 每个预设和它的全部原因；被更高的层替换的预设也列为没有运行。
  */
 export function describePromptPresets(
-  { explanation, enabled }: PromptPresetPlan, resolved: ResolvedDefaults,
+  plan: PromptPresetPlan, resolved: ResolvedDefaults,
 ): NonNullable<SessionDefaultsPreview['promptPresets']> {
+  const { explanation, enabled } = plan
   const given = resolved.promptPresets?.contributions ?? []
   const reasonsOf = (id: string, reasons: readonly PromptTemplateReason[]): PreviewedPromptPresetReason[] => reasons.flatMap((reason) => {
     return reason === 'match' || reason === 'default' ? [{ kind: reason }] : layerReasons(given, id, 'applied')

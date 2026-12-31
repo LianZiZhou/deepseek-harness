@@ -105,8 +105,8 @@ export class KitReferents {
    * @param route - 供应商和模型。
    * @returns 目录没有及时回答、读取失败或没有模型服务时为 undefined。
    */
-  async offersModel({ provider, model }: ScenarioKitModel): Promise<boolean | undefined> {
-    return this.answer(this.ctx.get('llm')?.isModelInCatalog(provider, model))
+  async offersModel(route: ScenarioKitModel): Promise<boolean | undefined> {
+    return this.answer(this.ctx.get('llm')?.isModelInCatalog(route.provider, route.model))
   }
 
   /**
@@ -115,8 +115,8 @@ export class KitReferents {
    * @param effort - 推理强度 id。
    * @returns 供应商没有及时回答、读取失败或没有模型服务时为 undefined。
    */
-  async offersEffort({ provider, model }: ScenarioKitModel, effort: string): Promise<boolean | undefined> {
-    const info = await this.answer(this.ctx.get('llm')?.resolveModelInfo(provider, model))
+  async offersEffort(route: ScenarioKitModel, effort: string): Promise<boolean | undefined> {
+    const info = await this.answer(this.ctx.get('llm')?.resolveModelInfo(route.provider, route.model))
     return info === undefined ? undefined : info.reasoning?.efforts.some(({ id }) => id === effort) === true
   }
 

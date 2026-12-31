@@ -202,17 +202,17 @@ function skippedKits(layers: readonly DefaultsLayer[], problems: ReadonlyMap<str
   return layers.slice(winner + 1).flatMap(({ scope, values: { kit } }): SkippedDefault[] => {
     if (kit === undefined) return []
     const problem = problems.get(kit)
+    const skipped = { field: 'kit' as const, value: kit, sources: [{ scope }] }
+    const subject = `scenario kit "${kit}" of the ${scope.kind} layer`
+    if (problem === undefined) {
+      return [{ ...skipped, reason: 'not-stored', message: `${subject} is not stored; the next layer applies` }]
+    }
+    const { missing, detail } = problem
     return [{
-      field: 'kit',
-      value: kit,
-      sources: [{ scope }],
-      ...problem === undefined
-        ? { reason: 'not-stored', message: `scenario kit "${kit}" of the ${scope.kind} layer is not stored; the next layer applies` }
-        : {
-          reason: problem.missing.length === 0 ? 'unavailable' : 'missing-referent',
-          missing: problem.missing,
-          message: `scenario kit "${kit}" of the ${scope.kind} layer cannot be used; the next layer applies: ${problem.detail}`,
-        },
+      ...skipped,
+      reason: missing.length === 0 ? 'unavailable' : 'missing-referent',
+      missing,
+      message: `${subject} cannot be used; the next layer applies: ${detail}`,
     }]
   })
 }
