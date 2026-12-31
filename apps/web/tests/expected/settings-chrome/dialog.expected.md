@@ -7,6 +7,7 @@
     - button "上下文压缩"
     - button "闲置上下文"
     - button "限流恢复"
+    - button "草稿"
     - button "远程连接"
   - button "打开配置文件"
   - button "关闭"
