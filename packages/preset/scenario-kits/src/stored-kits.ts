@@ -153,12 +153,24 @@ export class StoredKits {
   }
 
   /**
+   * 读取 {@link clearProjectDefaults} 之后仍然存在的、由部署提供的本机默认套件；用户的改动恢复为部署的值。
+   * @returns 套件 id，以工作区 id 为键。
+   */
+  suppliedDefaults(): Readonly<Record<string, string>> {
+    const inherited = this.base().projectDefaults ?? {}
+    return Object.fromEntries(Object.keys(this.projectDefaults).flatMap((id) => {
+      const kit = inherited[id]
+      return kit === undefined ? [] : [[id, kit]]
+    }))
+  }
+
+  /**
    * 清除用户为各工作区设置的、在本机的默认套件；部署提供的保持不变，没有可清除的时不写入。
    * @throws RemoteError `scenario-kit/read-only` 或 `scenario-kit/conflict`。
    */
   async clearProjectDefaults(): Promise<void> {
-    const inherited = this.base().projectDefaults ?? {}
-    const workspaces = Object.entries(this.projectDefaults).flatMap(([id, kit]) => inherited[id] === kit ? [] : [id])
+    const supplied = this.suppliedDefaults()
+    const workspaces = Object.entries(this.projectDefaults).flatMap(([id, kit]) => supplied[id] === kit ? [] : [id])
     const [first] = workspaces
     if (first !== undefined) await this.write(first, workspaces.map(unsetDefault))
   }

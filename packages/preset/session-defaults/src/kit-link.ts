@@ -1,7 +1,10 @@
 /** 与 scenario-kits 的连接。没有组合 scenario-kits 时，不存在任何套件。 */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { errorMessage } from '@deepseek-ai/dsh-error'
-import type { DrivenKits, ScenarioKit, ScenarioKitExpansion, ScenarioKitRecord, ScenarioKitReferent } from '@deepseek-ai/dsh-scenario-kits'
+import type { CapabilitySessionLayer } from '@deepseek-ai/dsh-capability-library'
+import type {
+  DrivenKits, ScenarioKit, ScenarioKitExpansion, ScenarioKitPreview, ScenarioKitRecord, ScenarioKitReferent,
+} from '@deepseek-ai/dsh-scenario-kits'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { ChosenKit, SessionDefaultsSettings } from './types.ts'
@@ -11,6 +14,12 @@ export interface KitProblem {
   /** 不存在的名称；检查本身失败时为空。 */
   readonly missing: readonly ScenarioKitReferent[]
   readonly detail: string
+}
+
+/** 代替或补充已保存套件的草稿。 */
+export interface KitDraft {
+  readonly id: string
+  readonly document: ScenarioKit
 }
 
 const NO_KIT: ScenarioKitRecord = { kit: null, expansion: null, chosen: false }
@@ -41,7 +50,7 @@ export class KitLink {
    * @returns 展开结果，以套件 id 为键。
    * @throws RemoteError `scenario-kit/invalid`，草稿不可用时。
    */
-  expansions(draft?: { readonly id: string; readonly document: ScenarioKit }): Readonly<Record<string, ScenarioKitExpansion>> {
+  expansions(draft?: KitDraft): Readonly<Record<string, ScenarioKitExpansion>> {
     return this.driven?.expansions(draft === undefined ? undefined : { kit: draft.id, document: draft.document }) ?? {}
   }
 
@@ -51,10 +60,16 @@ export class KitLink {
    * @returns 合并后的设置。
    */
   withPrivateDefaults(settings: SessionDefaultsSettings): SessionDefaultsSettings {
-    const { workspaces } = settings
-    const adopted = Object.entries(this.driven?.privateDefaults() ?? {})
-      .flatMap(([id, kit]) => workspaces[id]?.kit === undefined ? [[id, { ...workspaces[id], kit }] as const] : [])
-    return adopted.length === 0 ? settings : { ...settings, workspaces: { ...workspaces, ...Object.fromEntries(adopted) } }
+    return adopt(settings, this.driven?.privateDefaults())
+  }
+
+  /**
+   * 得出一份草稿保存之后生效的设置：保存会清除用户的本机默认套件，只留下部署提供的。
+   * @param settings - 尚未保存的全部层。
+   * @returns 合并后的设置。
+   */
+  asSaved(settings: SessionDefaultsSettings): SessionDefaultsSettings {
+    return adopt(settings, this.driven?.suppliedDefaults())
   }
 
   /**
@@ -94,13 +109,35 @@ export class KitLink {
     expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, draftPromptPreset?: string,
   ): Promise<KitProblem | undefined> {
     try {
-      const missing = (await this.driven?.blocking(expansion, workspaceId) ?? [])
-        .filter(({ kind, name }) => kind !== 'prompt-template' || name !== draftPromptPreset)
+      const missing = withoutDraft(await this.driven?.blocking(expansion, workspaceId) ?? [], draftPromptPreset)
       if (missing.length === 0) return undefined
       return { missing, detail: `this deployment does not supply ${missing.map(({ kind, name }) => `${kind} "${name}"`).join(', ')}` }
     } catch (error) {
       return { missing: [], detail: errorMessage(error) }
     }
+  }
+
+  /**
+   * 列出一个套件中缺失、关闭、没有获得信任和不可用的项目。
+   * @param expansion - 套件的展开结果。
+   * @param workspaceId - 会话所在的工作区。
+   * @param draftPromptPreset - 尚未保存的提示词预设，视为已经保存。
+   * @returns 套件的内容和检查结果。
+   */
+  async inspect(
+    expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, draftPromptPreset?: string,
+  ): Promise<ScenarioKitPreview> {
+    const inspected = await this.driven?.inspect(expansion, workspaceId) ?? { expansion, missing: [] }
+    return { ...inspected, missing: withoutDraft(inspected.missing, draftPromptPreset) }
+  }
+
+  /**
+   * 把一个套件换算成能力库的会话层。
+   * @param expansion - 套件的展开结果。
+   * @returns 套件的技能和 MCP 服务器列表。
+   */
+  capabilityLayer(expansion: ScenarioKitExpansion): CapabilitySessionLayer {
+    return this.driven?.capabilityLayer(expansion) ?? {}
   }
 
   /**
@@ -120,4 +157,16 @@ export class KitLink {
   async recordDefault(agent: Agent, kit: ChosenKit | undefined): Promise<void> {
     await this.driven?.recordDefault(agent, kit?.id ?? null, { withoutPermission: kit?.fromSharedFile === true })
   }
+}
+
+/** 把各工作区的默认套件填入没有选择套件的工作区层。 */
+function adopt(settings: SessionDefaultsSettings, defaults: Readonly<Record<string, string>> = {}): SessionDefaultsSettings {
+  const { workspaces } = settings
+  const adopted = Object.entries(defaults)
+    .flatMap(([id, kit]) => workspaces[id]?.kit === undefined ? [[id, { ...workspaces[id], kit }] as const] : [])
+  return adopted.length === 0 ? settings : { ...settings, workspaces: { ...workspaces, ...Object.fromEntries(adopted) } }
+}
+
+function withoutDraft(missing: readonly ScenarioKitReferent[], draftPromptPreset: string | undefined): readonly ScenarioKitReferent[] {
+  return missing.filter(({ kind, name }) => kind !== 'prompt-template' || name !== draftPromptPreset)
 }
