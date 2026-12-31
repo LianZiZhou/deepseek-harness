@@ -7,6 +7,7 @@
     - button "Context compaction"
     - button "Idle context"
     - button "Rate limit recovery"
+    - button "Drafts"
     - button "Remote connection"
   - button "Open configuration file"
   - button "Close"
