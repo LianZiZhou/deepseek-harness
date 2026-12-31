@@ -172,7 +172,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 插件以 id、顺序和标签注册 `library.page` 即可添加页面。技能的顺序是 0，MCP 服务器是 10。资源库用三种 `view` 渲染每个条目：`icon` 是导航图标，`count` 是标题后的数量，`page` 是页面本身，页面标题由页面自己绘制。页面宽 960px；根元素带有 `data-library-wide` 时宽 1240px。页面标题、列表行、设置卡片和保存条来自 [ui-primitives 的页面部件](../ui-primitives/README.zh.md#component-catalog)。
 
-有两个 Factory 供这些页面使用：`library.project` 渲染**项目**菜单；`library.picker` 渲染分组多选，不含资源管理操作，筛选和折叠状态独立。可选服务 `ctx.librarySelection` 的 `workspaceId` 是选中的项目，`null` 表示全部项目，`subscribe` 报告它的变化。场景套装的列表、导入提示和预览使用同一项目范围。
+有两个 Factory 供这些页面使用：`library.project` 渲染**项目**菜单；`library.picker` 渲染分组多选，不含资源管理操作，筛选和折叠状态独立。可选服务 `ctx.librarySelection` 的 `workspaceId` 是选中的项目，`null` 表示全部项目，`subscribe` 报告它的变化。场景套装的列表、导入提示和预览使用同一项目范围。`ctx.libraryPages.open(id)` 选中一个页面并显示资源库；页面没有注册时返回 `false`，不做任何改变。
 
 ### 页面标签页
 

@@ -280,6 +280,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   layout: 'client-side interface-typed browser service — packages/client/ui-layout/README.md owns the API',
   pluginNavigation: 'client-side bundle navigation — packages/client/ui-plugin-manager/README.md owns the API',
   pluginChanges: 'client-side read-only management activity — packages/client/ui-plugin-manager/README.md owns the API',
+  libraryPages: 'client-side resource library page navigation — packages/client/ui-plugin-manager/README.md owns the API',
   librarySelection: 'client-side resource library project selection — packages/client/ui-plugin-manager/README.md owns the API',
   pluginSections: 'client-side workspace section contributions — packages/client/ui-plugin-manager/README.md owns the API',
   accountSignIn: 'client-side account sign-in entry — packages/client/ui-settings-account/README.md owns the API',
