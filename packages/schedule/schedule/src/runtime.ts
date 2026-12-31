@@ -93,6 +93,8 @@ function batchSessionOf(task: ScheduleTask): SessionIdType | undefined {
 export class ScheduleRuntime {
   private readonly time: TimeSource
   private readonly executing = new Set<ScheduleId>()
+  /** 每个未释放的暂停占一项；非空时不接受新投递。 */
+  private readonly holds = new Set<symbol>()
 
   /**
    * @param ctx - Host services used to resume and enqueue.
@@ -119,6 +121,8 @@ export class ScheduleRuntime {
     private readonly directoryWorkspace: (directory: string) => Promise<TargetWorkspace | undefined>,
   ) {
     this.time = new TimeSource(async () => {
+      // 释放暂停时会重新扫描，暂停期间的时间信号无需排队。
+      if (this.isHeld) return
       try {
         await this.ctx.agents.withoutInitiator(() => this.transact(async () => { await this.drive() }))
       } catch (error: unknown) {
@@ -136,6 +140,21 @@ export class ScheduleRuntime {
     if (!this.ctx.fiber.isDisposed) this.time.request()
   }
 
+  private get isHeld(): boolean { return this.holds.size > 0 }
+
+  /**
+   * 立即停止接受新投递并取消定时器，不等待已入队的操作。
+   * @returns 幂等的释放函数；最后一个暂停释放后重新扫描到期任务，runtime 停止后释放不会触发扫描。
+   */
+  hold(): () => void {
+    const token = Symbol('schedule.hold')
+    this.holds.add(token)
+    this.time.arm(undefined)
+    return () => {
+      if (this.holds.delete(token)) this.requestDrive()
+    }
+  }
+
   /** Stop time production and await its accepted callback after the owner drains the shared FIFO. */
   dispose(): Promise<void> { return this.time.dispose() }
 
@@ -144,10 +163,14 @@ export class ScheduleRuntime {
    * @param id - Canonical task identity resolved again inside the shared transaction.
    * @param signal - Cancellation checked after entering the transaction and before delivery.
    * @returns Admission and task state after durable Session inbox acknowledgement, or undefined when deleted first.
+   * @throws RemoteError `schedule/delivery-held` before queuing while deliveries are held.
    */
   async runNow(id: ScheduleId, signal?: AbortSignal): Promise<
     { readonly task: ScheduleTask; readonly admitted: boolean } | undefined
   > {
+    if (this.isHeld) {
+      throw new RemoteError('schedule/delivery-held', 'Scheduled deliveries are paused while the Host starts or is replaced. Try again after it finishes.', {})
+    }
     return this.deliverNow(id, undefined, signal)
   }
 
@@ -156,12 +179,15 @@ export class ScheduleRuntime {
    * @param id - Task identity checked inside the shared management transaction.
    * @param candidate - Additional input accompanying the stored instruction.
    * @returns Resolves after Session persistence and the task receipt commit, not model completion.
-   * @throws SOURCE_INPUT_TOO_LARGE before queuing an oversized observation. Also throws SourceError
+   * @throws SOURCE_DELIVERY_HELD before queuing while deliveries are held, and
+   * SOURCE_INPUT_TOO_LARGE before queuing an oversized observation. Also throws SourceError
    * when the task is missing, inactive, or busy, or with SOURCE_CLOSED when shutdown refuses
    * this delivery. Other delivery failures preserve their cause and may follow partial persistence.
    */
   async deliverSource(id: ScheduleId, candidate: AutomationCandidate): Promise<void> {
     if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+    // 挂起请求会让正在卸载的 producer 与等待卸载的换代流程互相等待。
+    if (this.isHeld) throw new SourceError('Scheduled deliveries are paused while the Host starts or is replaced.', 'SOURCE_DELIVERY_HELD')
     const { text } = candidate
     if (!fitsSourceInput(text)) {
       throw new SourceError(`Source observation exceeds ${String(MAX_SOURCE_JSON_BYTES)} UTF-8 bytes as JSON. Shorten the observation before submitting it.`, 'SOURCE_INPUT_TOO_LARGE')
@@ -245,14 +271,14 @@ export class ScheduleRuntime {
       && !this.executing.has(task.record.id)
       && Date.parse(task.record.scheduledAt) <= scanNow)
     for (const task of due) {
-      if (this.time.isClosing) return
+      if (this.time.isClosing || this.isHeld) return
       if (handled.has(task.record.id)) continue
       const session = batchSessionOf(task)
       const group = session === undefined ? [task] : due.filter(candidate => batchSessionOf(candidate) === session)
       for (const member of group) handled.add(member.record.id)
       for (const id of await this.deliverDue(group, session !== undefined)) failed.add(id)
     }
-    if (this.time.isClosing) return
+    if (this.time.isClosing || this.isHeld) return
     const next = this.tasks().filter(task => task.status === 'active'
       && !failed.has(task.record.id)
       && !this.executing.has(task.record.id))
@@ -284,7 +310,8 @@ export class ScheduleRuntime {
       const first = admitted[0]
       if (first === undefined) return []
       const target = await this.resolveTarget(first)
-      if (this.time.isClosing) return []
+      // 尚未发送的提醒仍然到期，由释放后的扫描或下一代 Host 投递。
+      if (this.time.isClosing || this.isHeld) return []
       const now = Date.now()
       // Session restoration can span a wall-clock rollback; future members keep their timer obligation.
       admitted = admitted.filter(member => Date.parse(member.record.scheduledAt) <= now)

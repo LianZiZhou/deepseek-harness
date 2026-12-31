@@ -77,6 +77,13 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'schedule/resolve-agent'(sessionId: SessionId, next: () => Promise<Agent>): Promise<Agent>
+    /**
+     * 决定 Schedule 加载后何时开始投递。监听器须在 Schedule 加载前注册，等到允许投递时调用 next()；
+     * 没有监听器时立即开始。等待不阻塞服务加载和任务管理。Schedule 每次重载都会再次触发。
+     * 拒绝或不调用 next() 会让投递保持暂停，拒绝原因写入错误日志。
+     * @mode waterfall
+     */
+    'schedule/start'(next: () => Promise<void>): Promise<void>
   }
   interface Context {
     /** Durable Host-wide reminder management. */
@@ -365,7 +372,20 @@ export class ScheduleService extends TypertRemoteService {
       await runtime.dispose()
       await this.notifications
     }
-    runtime.requestDrive()
+    void this.start(ctx, runtime)
+  }
+
+  /** 等待宿主允许后开始首次扫描；失败时写入日志且不解除暂停。 */
+  private async start(ctx: Context, runtime: ScheduleRuntime): Promise<void> {
+    const release = runtime.hold()
+    try {
+      await ctx.waterfall('schedule/start', () => {
+        release()
+        return Promise.resolve()
+      })
+    } catch (error: unknown) {
+      ctx.logger.error(`schedule: a schedule/start listener failed; deliveries stay paused unless it already called next(): ${String(error)}`)
+    }
   }
 
   async [Service.init](): Promise<void> {
@@ -403,11 +423,36 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /**
+   * 暂停投递并等待已接受的写入，供 Host 换代时移交任务存储。
+   *
+   * 服务就绪后，调用会立即停止定时扫描并拒绝新的 `run` 和 `submit`。返回的 Promise 等待此前入队的投递、
+   * 管理写入及其变更通知；尚未发送的到期提醒保持到期。create、edit 和 delete 在暂停期间仍可写入，
+   * 因此调用方须先停止外部写入，或在写入停止后再次调用。应在暂停 Agent step 之前调用，
+   * 因为向运行中 Agent 的投递可能要等该 step 释放 Session。
+   * 投递和通知各自的失败沿用原有报告，不会使本调用失败。
+   * @returns 幂等的释放函数。多次调用各自持有暂停，最后一个释放后才重新扫描；服务停止后释放无效果。
+   * @throws 初始化失败的原因；服务正在停止时抛出 `SOURCE_CLOSED`。失败的调用不留下暂停。
+   */
+  async holdForHandoff(): Promise<() => void> {
+    if (this.runtime === undefined) await this.initialized
+    const runtime = this.runtime
+    if (this.owner.signal !== this.ownerSignal || runtime === undefined) {
+      throw new SourceError('The Schedule service is stopping.', 'SOURCE_CLOSED')
+    }
+    const release = runtime.hold()
+    // 通知在 FIFO 操作内入队，必须先等 FIFO。
+    await this.chain
+    await this.notifications
+    return release
+  }
+
+  /**
    * Deliver an observation to an existing task without consuming its scheduled occurrence.
    * @param id - Task to deliver to.
    * @param candidate - Observed text to send alongside the stored instruction; its JSON string must fit in 10 MiB of UTF-8.
    * @returns Resolves when the Session inbox and task receipt are both persisted, not when the model responds.
-   * @throws SOURCE_INPUT_TOO_LARGE before delivery if the encoded text exceeds the limit.
+   * @throws SOURCE_INPUT_TOO_LARGE before delivery if the encoded text exceeds the limit, and SOURCE_DELIVERY_HELD
+   * while the Host starts or is replaced.
    * Submission also rejects if the caller is disposed, the runtime or task is unavailable, or delivery fails.
    * A receipt write can fail after the inbox is persisted; submission does not retry.
    */
@@ -560,7 +605,7 @@ export class ScheduleService extends TypertRemoteService {
 
   /**
    * Deliver one task now without consuming or moving its scheduled occurrence; an archived destination Session rejects
-   * with `schedule/target-archived`.
+   * with `schedule/target-archived`, and a Host that is starting or being replaced rejects with `schedule/delivery-held`.
    * @param request - Task identity.
    * @param signal - Cancellation checked after entering the delivery transaction and before delivery.
    * @returns Task state after Session persistence acknowledged the delivery, `schedule_execution_pending` while
