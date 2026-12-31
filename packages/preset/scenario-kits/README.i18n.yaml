@@ -9,8 +9,8 @@
   en: e3ab613186a6776e
   zh: 47d69285e7fa0a21
 /deepseek-ai-dsh-scenario-kits/summary:
-  en: a7a7eff241844dac
-  zh: 474c9f9622d7cf7f
+  en: 580bff533d143ec0
+  zh: 3055a7217e2bd084
 /deepseek-ai-dsh-scenario-kits/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,41 +18,41 @@
   en: 1089ebbb68ad1254
   zh: e0cbeb782d868210
 /deepseek-ai-dsh-scenario-kits/use-this-package/configure-kits:
-  en: 08595151d45f347b
-  zh: db45ff0a3688941e
+  en: 9621f97f6bb25e46
+  zh: 013234a03014b801
 /deepseek-ai-dsh-scenario-kits/use-this-package/choose-a-list-mode:
   en: 42bc9c9d686dad7c
   zh: b1728a66cde21379
 /deepseek-ai-dsh-scenario-kits/use-this-package/combine-kits-in-order:
-  en: cba1b0405cdb913f
-  zh: 9846feef7ecea78e
+  en: c989b8999191e65e
+  zh: 902f4defa9da7f36
 /deepseek-ai-dsh-scenario-kits/use-this-package/apply-a-kit:
-  en: 12003f2df0e2716b
-  zh: 462de849056e939e
+  en: f45b456590ee9fa3
+  zh: 914769fd47733d20
 /deepseek-ai-dsh-scenario-kits/use-this-package/set-a-project-default:
-  en: f4abab78279943be
-  zh: 22777824a73d57ec
+  en: 6967447b50e6a33b
+  zh: 73a1637bc7f55fb8
 /deepseek-ai-dsh-scenario-kits/use-this-package/missing-referents:
-  en: 44a32c24d36a2bad
-  zh: 2900c732a5852ca7
+  en: 52ac16f518405657
+  zh: f5b83ab193c25c41
 /deepseek-ai-dsh-scenario-kits/use-this-package/export-and-import:
   en: 443b9f29104a7e98
   zh: 5d751cde83e54e6e
 /deepseek-ai-dsh-scenario-kits/use-this-package/remote-api:
-  en: df9e6f16431a595a
-  zh: d6262f5acd89b9fa
+  en: 1aa469be6fdc8698
+  zh: 5cd06738d7345301
 /deepseek-ai-dsh-scenario-kits/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: c8011788e17a2cd6
 /deepseek-ai-dsh-scenario-kits/understand-the-implementation/source-map:
-  en: 15a7bbe405694585
-  zh: 60fb7d4a391f315b
+  en: 4d43a42b5222c4ef
+  zh: 5eece37a84a4d046
 /deepseek-ai-dsh-scenario-kits/understand-the-implementation/ordering:
-  en: 5f873d62c2788d3d
-  zh: 2db23270c31f78b7
+  en: 061ab2293815c143
+  zh: fb806d2ab67bfadc
 /deepseek-ai-dsh-scenario-kits/further-exploration:
-  en: d77cd102930e8b8c
-  zh: f29a459a742bbe78
+  en: f898d53c4c7333e4
+  zh: 8705fe52e00ea658
 /deepseek-ai-dsh-scenario-kits/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -60,8 +60,8 @@
   en: 193b53d885bad121
   zh: a6e36d9b59c12097
 /deepseek-ai-dsh-scenario-kits/model-experience/kit-application/what-the-model-sees:
-  en: 9f63ea2b1e776790
-  zh: b148b598ee8f2d0e
+  en: 482b055694d815f1
+  zh: c5077b9c9449f1a9
 /deepseek-ai-dsh-scenario-kits/model-experience/kit-application/token-effect:
   en: 87cb8f7dc73cc729
   zh: 26c107e068b7ab3b
@@ -69,8 +69,8 @@
   en: ff2ba1b5e3f849b6
   zh: dc466eed94581cca
 /deepseek-ai-dsh-scenario-kits/known-limitations-and-deferred-work:
-  en: 51377b3681dc18ef
-  zh: f900b4b23fd92110
+  en: 519253fe8230886b
+  zh: b74abda6e0eba233
 /deepseek-ai-dsh-scenario-kits/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 6c5f9788c6536776
