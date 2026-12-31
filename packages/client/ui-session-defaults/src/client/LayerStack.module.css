@@ -234,7 +234,8 @@ button.layer:disabled {
     padding: 0;
   }
   .value[data-effect='overridden'] .compact,
-  .value[data-effect='same'] .compact {
+  .value[data-effect='same'] .compact,
+  .value[data-effect='plain'] .compact {
     opacity: 0.45;
   }
   .empty {
