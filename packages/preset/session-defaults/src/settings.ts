@@ -2,6 +2,7 @@
  * 对整份设置的检查和整理。纯函数，Host 保存和客户端编辑共用。
  * @module @deepseek-ai/dsh-session-defaults/settings
  */
+import type { CapabilityLayerOrder } from '@deepseek-ai/dsh-capability-library/types'
 import type {
   DefaultsScopeKind, EditableScope, ProviderDefaults, RouteDefaults, SessionDefaults, SessionDefaultsSettings,
 } from './types.ts'
@@ -20,6 +21,15 @@ export function orderProblem(order: readonly string[]): string | undefined {
   const repeated = order.find((kind, index) => order.indexOf(kind) !== index)
   if (repeated !== undefined) return `order repeats ${repeated}`
   return undefined
+}
+
+/**
+ * 能力库里分组的技能和 MCP 服务器开关的位置：分组层高于工作区层时，它高于工作区自己的开关。
+ * @param order - 从最低到最高的层。
+ * @returns 分组开关的位置。
+ */
+export function capabilityOrder(order: readonly DefaultsScopeKind[]): CapabilityLayerOrder {
+  return order.indexOf('group') > order.indexOf('workspace') ? 'group-first' : 'project-first'
 }
 
 /**

@@ -87,14 +87,15 @@ export interface Composed {
 const SKILLS = ['git', 'office']
 
 /** 装配真实的提示词预设、能力库和场景套件。 */
-async function composeKits(ctx: Context, home: string, { kits = {}, projectDefaults = {}, promptPresets = {}, defaultPromptPreset = '' }: Composed) {
+async function composeKits(ctx: Context, home: string, composed: Composed, media: MemoryMediaPool) {
+  const { kits = {}, projectDefaults = {}, promptPresets = {}, defaultPromptPreset = '' } = composed
   for (const name of SKILLS) {
     mkdirSync(join(home, 'agents', 'skills', name), { recursive: true })
     writeFileSync(join(home, 'agents', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill\n---\nbody\n`)
   }
   await ctx.use(SkillRegistry)
   await ctx.use(Storage)
-  ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
+  ctx.storage.backend.register('memory', new MemoryStorageBackend(media))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
   ctx.provide('storageDomain', facility)
@@ -110,13 +111,21 @@ async function composeKits(ctx: Context, home: string, { kits = {}, projectDefau
  * 装配服务和它依赖的服务。
  * @param settings - 用户保存的各层。
  * @param options - `home` 复用另一次装配的目录，用来模拟重启；`before` 在服务启动之前运行，用来提前创建会话；
- * `catalogWaitMs` 是服务等待模型目录的上限；`composed` 另外装配真实的提示词预设、能力库和场景套件。
+ * `catalogWaitMs` 是服务等待模型目录的上限；`composed` 另外装配真实的提示词预设、能力库和场景套件；
+ * `media` 是能力库的存储，复用它也用来模拟重启。
  * @returns 装配结果。
  */
 export async function harness(
   settings: Partial<SessionDefaultsSettings> = {},
-  options: { home?: string; before?: (ctx: Context) => Promise<void>; catalogWaitMs?: number; composed?: Composed } = {},
+  options: {
+    home?: string
+    before?: (ctx: Context) => Promise<void>
+    catalogWaitMs?: number
+    composed?: Composed | undefined
+    media?: MemoryMediaPool
+  } = {},
 ) {
+  const { media = new MemoryMediaPool() } = options
   const home = options.home ?? realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-defaults-')))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -176,7 +185,7 @@ export async function harness(
     })),
   } as Pick<WorkspaceGroups, 'list'> as WorkspaceGroups)
 
-  const { promptPresetStore, kitStore } = options.composed === undefined ? {} : await composeKits(ctx, home, options.composed)
+  const { promptPresetStore, kitStore } = options.composed === undefined ? {} : await composeKits(ctx, home, options.composed, media)
   await options.before?.(ctx)
   const warn = vi.spyOn(ctx.logger, 'warn')
   const changed = vi.fn<() => void>()
@@ -199,7 +208,7 @@ export async function harness(
     ctx, home, project, catalog, modes, owners, groups, warn, changed, live, permission, defaultModel, promptPresetStore, kitStore, idle,
     /** 在服务已经运行之后才装配提示词预设、能力库和场景套件。 */
     async compose(composed: Composed): Promise<void> {
-      await composeKits(ctx, home, composed)
+      await composeKits(ctx, home, composed, media)
       await idle()
     },
     /** 写入项目文件中的默认套件。 */

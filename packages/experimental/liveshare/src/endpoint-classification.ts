@@ -304,6 +304,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'capabilityLibrary/importMcpConfig': 'owner-only', // owner MCP server management, with secrets of a pasted text
   'capabilityLibrary/importProjectMcp': 'owner-only', // owner writes a project's .dsh/mcp.json
   'capabilityLibrary/installSkills': 'owner-only', // writes Skill folders on the Host
+  'capabilityLibrary/layers': 'owner-only', // 各分组和工作区的技能和 MCP 服务器开关
   'capabilityLibrary/list': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/listSkillTrash': 'owner-only', // 含已回收的本地技能目录
   'capabilityLibrary/mcpTools': 'owner-only', // owner MCP server tools
@@ -315,6 +316,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'capabilityLibrary/removeSkills': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/restoreSkills': 'owner-only', // 还原主机上的技能目录
   'capabilityLibrary/revokeProjectMcp': 'owner-only', // owner project MCP trust
+  'capabilityLibrary/saveLayers': 'owner-only', // 修改各分组和工作区的技能和 MCP 服务器开关
   'capabilityLibrary/saveMcpServer': 'owner-only', // owner MCP server management
   'capabilityLibrary/setGlobalEnabled': 'owner-only', // owner Skill and MCP server switches
   'capabilityLibrary/setItemIcon': 'owner-only', // owner icon of a Skill or MCP server

@@ -104,6 +104,7 @@ Web 和桌面端以 `session-defaults` 装配本包，所有层都为空。可�
 | `workspaceId` | 会话所在的工作区；省略时会话不属于任何工作区 |
 | `route`、`kit` | 用户在会话里选择的模型和套装；`kit: null` 表示选择了不使用套装 |
 | `settings` | 用来代替已保存内容的全部层 |
+| `capabilities` | 分组和工作区的 Skill 和 MCP 服务器开关中尚未保存的部分，形式为 `{ groups, workspaces }` |
 | `draftKit`、`draftPromptPreset` | 尚未保存的套装或提示词预设，形式为 `{ id, document }`，代替或补充已保存的 |
 
 | 结果 | 含义 |
@@ -114,9 +115,16 @@ Web 和桌面端以 `session-defaults` 装配本包，所有层都为空。可�
 | `skipped` | 没有生效的值和原因 |
 | `kit` | 套装、选择它的层、它的内容，以及其中已关闭、未获信任或不提供的项目 |
 | `promptPresets` | 会运行的提示词预设和全部原因，以及被独占预设或 `replace` 排除的预设 |
-| `capabilities` | 每一项 Skill 和 MCP 服务器、会话能否使用它，以及决定这一点的最高的一层 |
+| `capabilities` | 每一项 Skill 和 MCP 服务器、会话能否使用它、决定这一点的最高的一层，以及 `overridden` 中给出相反结果的更低各层 |
 
-没有套装，或者没有组合拥有它们的包时，`kit`、`promptPresets` 和 `capabilities` 缺省。工作区不存在时，预览返回 `session-defaults/unknown-workspace`；次序不可用时返回 `session-defaults/invalid`；套装草稿不可用时返回 `scenario-kit/invalid`；项目中保存 Skill 和 MCP 服务器开关的文件不可用时返回 `capability-library/invalid-shared-layer`。预览用到的模型、权限、套装或提示词预设变化时，以及迟到的模型目录回答之后，也会发出 `session-defaults/changed`。
+没有套装，或者没有组合拥有它们的包时，`kit`、`promptPresets` 和 `capabilities` 缺省。工作区不存在时，预览返回 `session-defaults/unknown-workspace`；次序不可用时返回 `session-defaults/invalid`；套装草稿不可用时返回 `scenario-kit/invalid`；项目中保存 Skill 和 MCP 服务器开关的文件不可用时返回 `capability-library/invalid-shared-layer`。尚未保存的开关不可用时，返回的错误与保存它们时相同。预览用到的模型、权限、套装、提示词预设，或 Skill 和 MCP 服务器的开关变化时，以及迟到的模型目录回答之后，也会发出 `session-defaults/changed`。
+
+<a id="skills-and-mcp-servers"></a>
+### Skill 和 MCP 服务器
+
+分组和工作区的开关不在本包的设置里。它们由[能力库](../../workspace/capability-library/README.zh.md#group-layers)保存，编辑器通过能力库的 `layers()` 和 `saveLayers()` 读写，版本也是单独的。本包提供次序：`order` 中 `group` 高于 `workspace` 时，分组的开关高于工作区自己的两层开关。其他层没有自己的开关；套装带来它的清单。
+
+清空一层时，保存去掉该层的设置，并为它保存空的开关。恢复默认次序时，保存 `./resolve` 中的 `DEFAULT_ORDER`。
 
 ### 值在什么时候生效
 
@@ -214,7 +222,9 @@ Web 和桌面端以 `session-defaults` 装配本包，所有层都为空。可�
 - **所有创建方式都适用**：webhook、定时任务和消息连接器创建的会话同样以各层的值开始；起始文本除外，本包只在 `sessionDefaults` 投影中发布它，由客户端填入聊天框。
 - **第一轮可能早于目录的首次回答**：供应商的模型目录很慢时，程序创建会话后立即发送消息，该会话会使用部署的默认模型。缺少回答会写入日志。
 - **已关闭的空白会话在选择模式时不知道自己的模型**：重新使用保存过的空白会话时，为用户在其中选过的模型设置的会话模式在会话打开之后才应用。
-- **能力库的变化没有通知**：打开或关闭 Skill 或 MCP 服务器时不会发出 `session-defaults/changed`，因此显示 `capabilities` 的客户端需要在这类改动之后重新读取预览。
+- **打开的空白会话保持自己的 Skill 和 MCP 服务器开关**：开关、分组或层的次序改变后只影响新会话，而空白会话的套装和其他默认值会跟随变化，因此这样的会话可能与预览不同。
+- **设置和开关先后保存**：两者的版本各自独立，因此第一次保存成功之后，第二次仍可能被拒绝。
+- **在应用之外编辑 `.dsh/capabilities.json` 没有通知**：客户端重新读取预览才能看到这类改动。
 
 <a id="dev-note"></a>
 ### 开发备注

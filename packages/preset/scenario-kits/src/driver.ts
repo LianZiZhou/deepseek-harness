@@ -1,6 +1,6 @@
 /** 由另一个插件决定新会话的默认套件时，双方互相提供的操作。 */
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { CapabilitySessionLayer } from '@deepseek-ai/dsh-capability-library'
+import type { CapabilityItemView, CapabilitySessionLayer } from '@deepseek-ai/dsh-capability-library'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type {
@@ -52,9 +52,12 @@ export interface DrivenKits {
    * 列出展开结果中缺失、关闭、没有获得信任和不可用的名称。
    * @param expansion - 展开结果。
    * @param workspaceId - 会话所在的工作区。
+   * @param resources - 代替能力库当前内容的技能和 MCP 服务器，用于预览尚未保存的开关；省略时读取能力库。
    * @returns 检查结果。
    */
-  inspect(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<ScenarioKitPreview>
+  inspect(
+    expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, resources?: readonly CapabilityItemView[],
+  ): Promise<ScenarioKitPreview>
   /**
    * 列出使套件不能应用的缺失名称。
    * @param expansion - 展开结果。
