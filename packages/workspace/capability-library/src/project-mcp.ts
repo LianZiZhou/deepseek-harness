@@ -193,8 +193,12 @@ function templatesValid(value: string): boolean {
   return [...value.matchAll(TEMPLATE_OCCURRENCE)].every(match => CREDENTIAL_TOKEN.test(match[0]))
 }
 
-/** JSON with object keys in code-point order at every depth. */
-function canonicalJson(value: unknown): string {
+/**
+ * JSON with object keys in code-point order at every depth.
+ * @param value - a JSON value.
+ * @returns the same text for equal values.
+ */
+export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
   if (typeof value === 'object' && value !== null) {
     const entries = Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)

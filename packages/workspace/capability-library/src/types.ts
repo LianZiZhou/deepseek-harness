@@ -8,7 +8,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { DraftProblem, ServerDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import type { McpManagedServerStatus } from '@deepseek-ai/dsh-mcp-manager/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 /** Kind of one library item: a Skill addressed by its skill name, or an MCP server addressed by its `serverName`. */
 export type CapabilityKind = 'skill' | 'mcp'
@@ -57,7 +57,7 @@ export type CapabilitySource =
   | { readonly kind: 'provider'; readonly provider: string }
   | { readonly kind: 'unknown' }
 
-/** One project's overrides as one layer stores them, by item name. */
+/** 一层保存的开关，按名称排列；没有列出的项沿用更低的层。 */
 export interface CapabilityOverrides {
   readonly skills: Readonly<Record<string, CapabilityOverride>>
   readonly mcp: Readonly<Record<string, CapabilityOverride>>
@@ -102,8 +102,8 @@ export interface CapabilityItemView extends CapabilityRef {
   readonly globalSwitch?: 'mcp-manager'
   /** The library-wide switch. */
   readonly globalEnabled: boolean
-  /** Overrides of the requested project by layer; empty without a project. */
-  readonly overrides: { readonly private?: CapabilityOverride; readonly shared?: CapabilityOverride }
+  /** Overrides of the requested project by layer, and of its workspace group; empty without a project. */
+  readonly overrides: { readonly private?: CapabilityOverride; readonly shared?: CapabilityOverride; readonly group?: CapabilityOverride }
   /** Whether a new Session of the requested project, or of no project, includes the item. */
   readonly effective: boolean
   /** Calls recorded over the last `days` days the listing request names. */
@@ -116,6 +116,8 @@ export interface CapabilityListValue {
   readonly workspaceId?: WorkspaceId
   /** The directory that holds the shared layer of that project. */
   readonly projectRoot?: string
+  /** 该项目所在的分组；不属于任何分组时缺省。`aboveProject` 表示分组的开关高于项目自己的两层。 */
+  readonly group?: { readonly id: WorkspaceGroupId; readonly title: string; readonly aboveProject: boolean }
   readonly items: readonly CapabilityItemView[]
   /** Folders an installation can write to, the default one first. */
   readonly installTargets: readonly SkillInstallFolder[]
@@ -149,6 +151,34 @@ export interface CapabilityOverrideRequest {
   readonly layer: CapabilityLayer
   /** Also change live Sessions of the project now and tell their models; otherwise only new Sessions see the change. */
   readonly applyNow?: boolean
+}
+
+/** 分组层的位置：低于项目自己的两层（本机和共享文件），或者高于它们。 */
+export type CapabilityLayerOrder = 'project-first' | 'group-first'
+
+/** 全部已保存的分组层和本机项目层的内容摘要；内容相同时相同，重启后不变。 */
+export type CapabilityLayersRevision = Branded<'CapabilityLayersRevision'>
+
+/** 各分组和各工作区的开关，键为分组或工作区的 id。没有列出的项沿用更低的层。 */
+export interface CapabilityLayerMaps {
+  readonly groups: Readonly<Record<string, CapabilityOverrides>>
+  /** 各工作区保存在 DSH home 的开关，不含共享文件。 */
+  readonly workspaces: Readonly<Record<string, CapabilityOverrides>>
+}
+
+/** 仍然存在的分组和工作区中不为空的层。 */
+export interface CapabilityLayersValue extends CapabilityLayerMaps {
+  /** 保存时作为 `expectedRevision`。 */
+  readonly revision: CapabilityLayersRevision
+}
+
+/** 一批改动：每个列出的层整层替换，空的层删除；没有列出的层不变。 */
+export type CapabilityLayerChanges = Partial<CapabilityLayerMaps>
+
+/** 一次保存多个分组和工作区的改动。 */
+export interface CapabilityLayersSaveRequest extends CapabilityLayerChanges {
+  /** 编辑所依据的版本。 */
+  readonly expectedRevision: CapabilityLayersRevision
 }
 
 /** 目录只用于核对本次发现结果，不提供文件操作的目标路径。 */
@@ -671,22 +701,29 @@ export interface CapabilityPreviewRequest {
   readonly workspaceId?: WorkspaceId
   /** 会话层，从低到高。 */
   readonly layers: readonly CapabilitySessionLayer[]
+  /** 尚未保存的改动，视为已经保存，并按保存时的规则校验。 */
+  readonly changes?: CapabilityLayerChanges
+  /** 代替正在使用的分组层位置。 */
+  readonly order?: CapabilityLayerOrder
 }
 
 /**
- * 决定一项能否使用的最高的一层：`default` 表示没有任何设置，因此可用；`project-file` 表示项目自己的文件提供了它，也没有其他设置；
- * `library` 是全局开关，包括 MCP 管理器里该服务器的 `enabled`；`private` 和 `shared` 是工作区的覆盖；
+ * 决定一项能否使用的一层：`default` 表示没有任何设置，因此可用；`project-file` 表示项目自己的文件提供了它，也没有其他设置；
+ * `library` 是全局开关，包括 MCP 管理器里该服务器的 `enabled`；`private` 和 `shared` 是工作区的覆盖；`group` 是工作区所在分组的开关；
  * `session-layer` 是请求中的第 `index` 个会话层。
  */
 export type CapabilityDecision =
   | { readonly by: 'default' | 'project-file' | 'library' | CapabilityLayer }
+  | { readonly by: 'group'; readonly groupId: WorkspaceGroupId }
   | { readonly by: 'session-layer'; readonly index: number }
 
-/** 一项在假设的新会话里的结果。 */
-export interface CapabilityPreviewItem
-  extends CapabilityRef, Pick<CapabilityItemView, 'scope' | 'present' | 'mcpStatus'> {
+/** 一项在假设的新会话里的结果。继承的字段不计会话层，但已计入请求中的改动。 */
+export interface CapabilityPreviewItem extends CapabilityItemView {
   readonly enabled: boolean
+  /** 给出这个结果的最高的一层。 */
   readonly decidedBy: CapabilityDecision
+  /** 给出了相反的结果、因此没有生效的层，从低到高。不含 `default` 和 `project-file`。 */
+  readonly overridden: readonly CapabilityDecision[]
 }
 
 /**
@@ -822,8 +859,23 @@ export interface ConfiguredMcpRemoveRequest {
   readonly revision: number
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * 全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。
+     * 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
+     * @mode emit
+     */
+    'capability-library/changed'(): void
+  }
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
+    /** 读取之后，分组层或项目层又被修改过；重新读取后再保存。 */
+    'capability-library/layers-conflict': { readonly revision: CapabilityLayersRevision }
+    /** 没有这个 id 的分组，或者当前没有组合提供分组的插件。 */
+    'capability-library/unknown-group': { readonly groupId: WorkspaceGroupId }
     /** A pasted text defines no MCP server. */
     'capability-library/invalid-mcp-config': Record<string, never>
     /** An address names neither a repository nor a folder, or carries a password. */

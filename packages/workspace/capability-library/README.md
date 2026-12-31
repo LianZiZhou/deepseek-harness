@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The capability library manages the Skills and MCP servers your Sessions can use. Switch each one for all projects, or per project in a private layer or in the project's committable `.dsh/capabilities.json`. Install and update Skills from git repositories, folders, and the skills.sh catalog, and copy Skills and MCP servers of other agents on this computer. A Session keeps the set it starts with until you apply a change immediately. A project can define its own MCP servers in `.dsh/mcp.json`; each starts only after you trust its exact definition. `ctx.capabilityLibrary` lists every item with its origin and call counts.
+The capability library manages the Skills and MCP servers your Sessions can use. Switch each one for all projects, for a workspace group, or per project in a private layer or in the committable `.dsh/capabilities.json`. Install and update Skills from git repositories, folders, and the skills.sh catalog, and copy Skills and MCP servers of other local agents. A Session keeps the set it starts with until you apply a change immediately. A project can define its own MCP servers in `.dsh/mcp.json`; each starts only after you trust its exact definition. `ctx.capabilityLibrary` lists every item with its origin and call counts.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ The capability library manages the Skills and MCP servers your Sessions can use.
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the library once per Host, beside the storage domain facility. The Web and Desktop profiles mount it as the `capability-library` row of [`dsh-web-app`](../../bundle/web-app/README.md). It reads the optional [Workspace registry](../workspace/README.md), [Skill registry](../../skill/skill/README.md), [MCP manager](../../mcp/mcp-manager/README.md), [approval service](../../interaction/user-approval/README.md), tool service, and Agent registry when they are mounted; without the Workspace registry every Session uses the library-wide switches alone. While the Skill registry is mounted, the library also mounts its own [filesystem Skill discovery](#skill-discovery-for-listings), so listings include user, custom, and project Skills where agent presets own Agent discovery.
+Mount the library once per Host, beside the storage domain facility. The Web and Desktop profiles mount it as the `capability-library` row of [`dsh-web-app`](../../bundle/web-app/README.md). It reads the optional [Workspace registry](../workspace/README.md) and its [groups](../../client/ui-workspace-grouping/README.md), [Skill registry](../../skill/skill/README.md), [MCP manager](../../mcp/mcp-manager/README.md), [approval service](../../interaction/user-approval/README.md), tool service, and Agent registry when they are mounted; without the Workspace registry every Session uses the library-wide switches alone. While the Skill registry is mounted, the library also mounts its own [filesystem Skill discovery](#skill-discovery-for-listings), so listings include user, custom, and project Skills where agent presets own Agent discovery.
 
 ### When to choose it
 
@@ -97,13 +97,14 @@ For MCP servers, `present` means discovered and `effective` describes the switch
 
 ### Layers and precedence
 
-An item is a Skill addressed by its skill name or an MCP server addressed by its `serverName`. The library resolves an item for a Session from the first layer that names it: the project's private override, the project's shared override, the library-wide switch; an item no layer names is enabled.
+An item is a Skill addressed by its skill name or an MCP server addressed by its `serverName`. The library resolves an item for a Session from the first layer that names it: the project's private override, the project's shared override, the override of the [workspace group](#group-layers) the project belongs to, the library-wide switch; an item no layer names is enabled.
 
 | Layer | Stored in | Keyed by |
 |---|---|---|
 | Library-wide switch | DSH home, `capability_library` storage domain; for a configured MCP manager server, the entry's `enabled` | item |
 | Private project override | DSH home, `capability_library` storage domain | Workspace id, then item |
 | Shared project override | `<projectRoot>/.dsh/capabilities.json` | item |
+| Group override | DSH home, `capability_library` storage domain | group id, then item |
 
 The project root is the nearest directory at or above the Workspace directory that holds `.git`, the rule project Skill discovery uses, or the Workspace directory itself. A Session belongs to the Workspace with the longest directory that contains its working directory. The shared file has this form; writing the last override away deletes it:
 
@@ -116,6 +117,17 @@ The project root is the nearest directory at or above the Workspace directory th
 ```
 
 A shared file that is not JSON, fails this form, or names an invalid item fails loud with `capability-library/invalid-shared-layer`, naming the file: listing the project, writing its shared layer, and starting a Session in it all reject until the file is fixed or deleted.
+
+<a id="group-layers"></a>
+### Group layers
+
+Groups and their members come from the optional `workspaceGroups` service, which [`ui-workspace-grouping`](../../client/ui-workspace-grouping/README.md) provides. Without it, or for a project in no group, no group layer applies. The layer of a deleted group stays stored and has no effect.
+
+The group layer is below both project layers. A plugin that lets the user rank layers calls `registerLayerOrder(read)`; while `read` answers `group-first`, the group layer is above both project layers. [Session defaults](../../preset/session-defaults/README.md) registers the order the user set there. Only one plugin can register it, and it calls `refreshLayers()` after its answer changes. A group layer grants no trust to a project MCP server and changes neither denied tools nor what a scenario kit lists.
+
+`layers()` reads the group layers and private project layers of every existing group and Workspace with a `revision`. `saveLayers({ expectedRevision, groups, workspaces })` replaces the layers of the ids it names in one storage operation; an empty layer is deleted. A save against another revision rejects with `capability-library/layers-conflict`, an unknown group with `capability-library/unknown-group`, and nothing is written when any part is refused or the storage fails.
+
+A changed group layer, membership, or order reaches new Sessions; open Sessions keep their set. The project MCP servers of projects with a live Agent start or stop at once.
 
 <a id="mcp-library-wide-switches"></a>
 ### MCP library-wide switches
@@ -160,7 +172,9 @@ For a checkout, only a Skill that `list` marks `removable` in `~/.dsh/skills` or
 
 The [skill tool](../../skill/tool-skill/README.md) omits a Skill the Session's set excludes from the catalog, named loads, and `/name` invocations. Each Agent of the Session gets a tool restriction that removes every tool in an excluded server's `mcp__<serverName>__` namespace, including tools the server registers later; the server keeps its one shared connection. A Session's set is fixed when it is first computed, at Agent creation or the first catalog step. A write changes only new Sessions unless it passes `applyNow: true`; then each live Session whose set changes switches at once, its Agents' restrictions are replaced, and its model receives one notice before its next request.
 
-A Session layer sits above the project overrides. `registerSessionLayer(provider)` adds a provider, such as [scenario kits](../../preset/scenario-kits/README.md), that returns one Session's Skill and MCP server lists when its set is computed; the returned disposer removes it. An `add` list includes every listed item; an `only` list includes the listed items, keeps its `keep` items and the items the project's own files provide where the lower layers include them, and excludes every other item, including MCP servers no layer names. `refreshSession(session, notify)` recomputes a fixed set after its layer changed, replaces its Agents' restrictions, and tells its model which of the `notify` items changed. `previewSession({ workspaceId, layers })` answers for a Session that does not exist: every item with its state under the given Session layers and the highest layer that decided it (`default`, `project-file`, `library`, `private`, `shared`, or the index of a Session layer).
+A Session layer sits above the project overrides. `registerSessionLayer(provider)` adds a provider, such as [scenario kits](../../preset/scenario-kits/README.md), that returns one Session's Skill and MCP server lists when its set is computed; the returned disposer removes it. An `add` list includes every listed item; an `only` list includes the listed items, keeps its `keep` items and the items the project's own files provide where the lower layers include them, and excludes every other item, including MCP servers no layer names. `refreshSession(session, notify)` recomputes a fixed set after its layer changed, replaces its Agents' restrictions, and tells its model which of the `notify` items changed. `previewSession({ workspaceId, layers, changes, order })` answers for a Session that does not exist: every listed item with its state under the given Session layers, the highest layer that decided it (`default`, `project-file`, `library`, `private`, `shared`, `group` with its id, or the index of a Session layer), and in `overridden` the lower layers that gave the opposite result. `changes` takes layers that are not saved yet, checked as `saveLayers` checks them, and `order` replaces the registered order.
+
+The event `capability-library/changed` reports that a switch in any layer, a group, its members, or the order changed; the Host forwards it to clients. Edits of `.dsh/capabilities.json` outside the library are not announced.
 
 <a id="project-mcp-servers"></a>
 ### Project MCP servers
@@ -187,9 +201,11 @@ A trusted server registers with the MCP manager under its name while the project
 
 | Method | Remote | Effect |
 |---|---|---|
-| `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, call counts, and icon; also the install folders and whether unattended updates are on |
+| `list({ workspaceId?, days? })` | yes | Every Skill the registry and the library's own discovery report for the project's directory, every MCP manager server, and every item only stored settings name, with origin, scope, `bundled`, `removable`, `present`, library-wide switch, overrides by layer, effective state, call counts, and icon; also the project's group, the install folders, and whether unattended updates are on |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | yes | Set the library-wide switch of several items; configured MCP servers through their manager entry |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | yes | Write `on`, `off`, or `inherit` for several items in the `private` or `shared` layer of one project |
+| `layers()` | yes | The stored [group and private project layers](#group-layers) with their revision |
+| `saveLayers({ expectedRevision, groups?, workspaces? })` | yes | Replace the layers of several groups and Workspaces at once, or write nothing |
 | `setSkillSwitch({ names, change, workspaceId?, directories?, applyNow? })` | yes | Set the global, private, or shared switch and report changed and skipped names with reasons |
 | `removeSkills({ names, workspaceId?, directories? })` | yes | Recycle removable Skill directories and report failures per name |
 | `listSkillTrash({ workspaceId? })` | yes | List recycled Skills in user roots and the selected project with their original directories and removal times |
@@ -220,7 +236,8 @@ A trusted server registers with the MCP manager under its name while the project
 | `effective(session)` | no | The Session's fixed set; `enabled({ kind, name })` answers per item |
 | `registerSessionLayer(provider)` | no | Add a Session layer provider; returns its disposer |
 | `refreshSession(session, notify)` | no | Recompute one Session's fixed set and notify its model about the named items that changed |
-| `previewSession(request)` | no | List every item with its state and deciding layer for a hypothetical Session |
+| `previewSession(request)` | no | List every item with its state, deciding layer, and overridden layers for a hypothetical Session |
+| `registerLayerOrder(read)`, `refreshLayers()` | no | Supply the position of the group layer and return the disposer; reread it with the groups |
 
 Origins group items by where they come from: a copied Skill reports the repository it was installed from; another Skill directory reports its enclosing `node_modules` package, else its enclosing repository and `origin` remote URL, else the directory; an MCP server reports the npm package an `npx`, `pnpx`, `bunx`, `pnpm dlx`, or `npm exec` launcher runs, else its executable, or the origin of its endpoint URL. Invalid names reject with `capability-library/invalid-name`, unknown Workspaces with `capability-library/unknown-workspace`, and a day count outside 1 to `usageRetentionDays` with `capability-library/invalid-days`, all before any write.
 
@@ -241,6 +258,7 @@ A call is one execution of a `skill` tool that names a Skill, or of a tool in a 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service: layer reads and writes, Session sets, Agent restrictions, the change notice, and call counting |
+| [`src/layers.ts`](src/layers.ts) | Resolves an item from the stored layers and the Session layers |
 | [`src/types.ts`](src/types.ts) | Request, view, and error vocabulary shared with Client programs |
 | [`src/spec.ts`](src/spec.ts) | Storage domain and shared file schemas |
 | [`src/shared-layer.ts`](src/shared-layer.ts) | Project root lookup and the atomic shared file write |
@@ -272,7 +290,7 @@ Layer writes run on one serialized tail, so a read-modify-write of the shared fi
 
 ### Project server lifecycle
 
-Project server reconciliation runs on its own serialized tail. Each pass rereads the project's file, layers, grants, and live Sessions' sets; it unregisters the servers no longer wanted, and before registering a server it records the server's name and refreshes every Agent's restriction, so Agents of other projects deny the name before the server's first tool exists. Agent creation, the end of the idle period, trust writes, and MCP override writes start a pass. The trust question is asked from `agent/pre-step` after the step is admitted, and its approval audit events are written to that Session's log.
+Project server reconciliation runs on its own serialized tail. Each pass rereads the project's file, layers, grants, and live Sessions' sets; it unregisters the servers no longer wanted, and before registering a server it records the server's name and refreshes every Agent's restriction, so Agents of other projects deny the name before the server's first tool exists. Agent creation, the end of the idle period, trust writes, MCP override writes, and changed groups or layer order start a pass. The trust question is asked from `agent/pre-step` after the step is admitted, and its approval audit events are written to that Session's log.
 
 </details>
 
@@ -354,6 +372,7 @@ A server that starts or stops mid-Session changes the tool list or appends a too
 - **User `/name` invocations are not counted** — only tool executions add to call counts.
 - **Project MCP files are reread, not watched** — an edit to `.dsh/mcp.json` takes effect at the next Agent creation, trust write, or override write of the project.
 - **One running server per name** — two projects that both define a server with one name cannot run it at once; the second lists `conflict: 'project'` until the first stops.
+- **`saveLayers` needs batch writes** — it rejects with `batch-unsupported` over a storage backend that cannot write several records in one operation; the JSON and SQLite backends can.
 - **Trust is per Workspace** — another Workspace over the same repository asks again.
 - **Skills inside a larger checkout are not updated** — a Skill that is a subdirectory of a checkout the user cloned reports `not-checkout`; update it with git, or install it from its repository.
 - **The Skill catalog has no published list interface** — the popular list is read from the skills.sh page, so a change of that page leaves the cached list, or none, until the reader is adapted; search uses the site's interface.

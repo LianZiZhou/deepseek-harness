@@ -13,6 +13,7 @@ import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import { dshCachePath, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
@@ -20,8 +21,8 @@ import { isSkillName } from '@deepseek-ai/dsh-skill'
 import * as skillFilesystem from '@deepseek-ai/dsh-skill-filesystem'
 import { SERVER_NAME_PATTERN } from '@deepseek-ai/dsh-mcp-client'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { realpathNormalize, type Workspace, type WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { Domain, DomainWrite, KvTable } from '@deepseek-ai/dsh-storage-domain'
+import { realpathNormalize, type Workspace, type WorkspaceGroupId, type WorkspaceGroupSummary, type WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import {
   agentMcpDraft, agentMcpView, findAgentMcp, freeServerName, McpConfigTextError, neededMcpValues, pastedMcpDraft, readMcpConfigText,
@@ -29,7 +30,7 @@ import {
 } from './agent-mcp.ts'
 import { findAgentSkills } from './agent-skills.ts'
 import type { SkillGitOptions } from './git-command.ts'
-import { installKey } from './install-key.ts'
+import { digestKey, installKey } from './install-key.ts'
 import { mapLimited } from './map-limited.ts'
 import { catalogServerKey, McpCatalog } from './mcp-catalog.ts'
 import { endpointLine, serverKey, type McpEndpoint } from './mcp-endpoint.ts'
@@ -38,11 +39,11 @@ import { checkSkillFiles } from './skill-check.ts'
 import { listSkillFiles, readSkillText, SkillFolderLimitError } from './skill-files.ts'
 import { SkillInstaller, type SkillCopy } from './skill-installer.ts'
 import { readSkillLock } from './skill-lock.ts'
-import { Effective, mapKey, resolveStored, storedRefs, type Layers, type SessionLayers } from './layers.ts'
+import { Effective, mapKey, overridesOf, storedEnabled, storedRefs, type Layers, type SessionLayers } from './layers.ts'
 import { capabilityLibraryDomainSpec, type StoredGlobalState, type StoredOverrides, type StoredProjectMcpTrust, type StoredUsageDay } from './spec.ts'
 import { findProjectRoot, readSharedLayer, sharedLayerPath, writeSharedLayer } from './shared-layer.ts'
 import {
-  claudeMcpPath, definitionSummary, managerEntry, projectMcpPath, readClaudeMcp, readProjectMcp, writeProjectMcp,
+  canonicalJson, claudeMcpPath, definitionSummary, managerEntry, projectMcpPath, readClaudeMcp, readProjectMcp, writeProjectMcp,
   type ProjectMcpServer,
 } from './project-mcp.ts'
 import { trustDisplayReason } from './locales.ts'
@@ -61,6 +62,11 @@ import type {
   CapabilityIconRequest,
   CapabilityItemView,
   CapabilityKind,
+  CapabilityLayerChanges,
+  CapabilityLayerOrder,
+  CapabilityLayersRevision,
+  CapabilityLayersSaveRequest,
+  CapabilityLayersValue,
   CapabilityListRequest,
   CapabilityListValue,
   CapabilityOverrideRequest,
@@ -254,6 +260,28 @@ export interface Config {
  */
 export type CapabilitySessionLayerProvider = (session: Session) => CapabilitySessionLayer | undefined
 
+/** 解析时代替已保存内容的部分。 */
+type LayerDraft = Pick<CapabilityPreviewRequest, 'changes' | 'order'>
+
+/** 一层的一次写入。 */
+interface LayerEdit {
+  readonly write: DomainWrite<typeof capabilityLibraryDomainSpec>
+  /** 这一层的 MCP 服务器有改动时，它影响的项目。 */
+  readonly mcpProjects: readonly WorkspaceId[]
+}
+
+/** 各层的内容摘要，用于判断是否有变化。 */
+interface LayerState {
+  readonly placement: string
+  readonly stored: string
+}
+
+/** 没有任何开关的一层。 */
+const NO_OVERRIDES: StoredOverrides = { skills: {}, mcp: {} }
+
+/** 保存各层的表；空字符串是存放全局开关的单例。 */
+const LAYER_TABLES: ReadonlySet<string> = new Set(['', 'projects', 'groups'])
+
 /** One project MCP server the library registered with the MCP manager. */
 interface ProjectMount {
   readonly workspaceId: WorkspaceId
@@ -372,6 +400,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private upkeepRun: Promise<void> | undefined
   /** Providers of per-Session layers, in registration order. */
   private readonly sessionLayers = new Set<CapabilitySessionLayerProvider>()
+  /** 登记的分组层位置。 */
+  private orderSource: (() => CapabilityLayerOrder) | undefined
+  /** 上次通知使用者时的内容；启动完成之前和开始停止之后没有值。 */
+  private published: LayerState | undefined
 
   /**
    * @param ctx - the owning plugin context.
@@ -397,6 +429,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     }, { installs: domain.table('skill_installs'), repositories: domain.table('skill_repositories') }, (error) => { this.ctx.logger.warn(error) })
     this.installer = installer
     this.ctx.effect(() => async () => {
+      this.published = undefined
       this.gitAbort.abort()
       await installer.dispose()
       for (const timer of this.idleTimers.values()) clearTimeout(timer)
@@ -439,11 +472,24 @@ export default class CapabilityLibrary extends TypertRemoteService {
       return { ...decision, messages: [...decision.messages, renderChangeNotice(changes)] }
     })
     this.ctx.on('tools/result', (exec) => { this.countCall(exec) })
+    this.watchLayers()
     if (this.config.skillDiscovery.enabled) this.mountSkillDiscovery()
     for (const agent of this.liveAgents()) {
       await this.refreshMask(agent)
       await this.trackAgent(agent)
     }
+  }
+
+  /** 各层、分组或它们的次序可能改变时重新读取。 */
+  private watchLayers(): void {
+    this.published = this.layerState()
+    const reread = (): void => { void this.refreshLayers() }
+    this.ctx.on('domain/changed', ({ domain, table }) => {
+      if (domain === capabilityLibraryDomainSpec.name && LAYER_TABLES.has(table)) reread()
+    })
+    // 分组和 MCP 服务器的开关是各自插件的配置。
+    this.ctx.on('settings/document-updated', reread)
+    this.ctx.on('internal/service', (name) => { if (name === 'workspaceGroups' || name === 'mcpManager') reread() })
   }
 
   /**
@@ -466,11 +512,16 @@ export default class CapabilityLibrary extends TypertRemoteService {
    * @throws RemoteError for an unknown Workspace, an invalid day count, or an invalid shared layer.
    */
   @Remote('list')
-  async list(request: CapabilityListRequest): Promise<CapabilityListValue> {
+  list(request: CapabilityListRequest): Promise<CapabilityListValue> {
+    return this.listWith(request, {})
+  }
+
+  /** 与 {@link list} 相同，但先计入尚未保存的改动。 */
+  private async listWith(request: CapabilityListRequest, draft: LayerDraft): Promise<CapabilityListValue> {
     const counts = this.sumCounts(request.days)
     const workspace = request.workspaceId === undefined ? undefined : this.requireWorkspace(request.workspaceId)
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
-    const layers = await this.layersFor(workspace, projectRoot)
+    const layers = await this.layersFor(workspace, projectRoot, draft)
     const items = new Map<string, Omit<CapabilityItemView, 'globalEnabled' | 'overrides' | 'effective' | 'calls'>>()
     const { skills, roots } = await this.skillCatalog(workspace, projectRoot)
     const origins = await this.skillOrigins()
@@ -526,25 +577,20 @@ export default class CapabilityLibrary extends TypertRemoteService {
       if (!items.has(itemKey(ref))) items.set(itemKey(ref), { ...ref, source: { kind: 'unknown' }, scope: 'global', bundled: false, removable: false, present: false })
     }
     const views = [...items.values()].map((item): CapabilityItemView => {
-      const key = mapKey(item.kind)
-      const privateOverride = layers.private?.[key][item.name]
-      const sharedOverride = layers.shared?.[key][item.name]
       const icon = icons.get(itemKey(item))
       return {
         ...item,
         ...icon === undefined ? {} : { icon: icon.image },
-        globalEnabled: layers.global[key][item.name]?.enabled ?? true,
-        overrides: {
-          ...privateOverride === undefined ? {} : { private: privateOverride },
-          ...sharedOverride === undefined ? {} : { shared: sharedOverride },
-        },
-        effective: resolveStored(layers, item).enabled,
+        globalEnabled: layers.global[mapKey(item.kind)][item.name]?.enabled ?? true,
+        overrides: overridesOf(layers, item),
+        effective: storedEnabled(layers, item),
         calls: counts.get(itemKey(item)) ?? 0,
       }
     }).sort((left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name))
     return {
       ...workspace === undefined ? {} : { workspaceId: workspace.id },
       ...projectRoot === undefined ? {} : { projectRoot },
+      ...layers.group === undefined ? {} : { group: layers.group },
       items: views,
       installTargets: this.installFolders(roots),
       remoteIcons: this.config.discover.remoteIcons,
@@ -613,14 +659,85 @@ export default class CapabilityLibrary extends TypertRemoteService {
     if (layer === 'shared') {
       const path = sharedLayerPath(await findProjectRoot(this.directoryOf(workspace)))
       const next = apply(await readSharedLayer(path, validName))
-      if (next !== undefined) await writeSharedLayer(path, next)
+      if (next === undefined) return
+      await writeSharedLayer(path, next)
+      this.ctx.emit('capability-library/changed')
       return
     }
     const projects = this.projects()
-    const next = apply(projects.get(workspace.id) ?? { skills: {}, mcp: {} })
+    const next = apply(projects.get(workspace.id) ?? NO_OVERRIDES)
     if (next === undefined) return
-    if (Object.keys(next.skills).length === 0 && Object.keys(next.mcp).length === 0) await projects.delete(workspace.id)
+    if (isEmptyLayer(next)) await projects.delete(workspace.id)
     else await projects.put(workspace.id, next)
+  }
+
+  /**
+   * 读取各分组和各工作区保存在本机的全部开关。已删除的分组和工作区不列出，它们保存的层也不生效。
+   * @returns 不为空的层，以及保存时需要的版本。
+   */
+  @Remote('layers')
+  layers(): Promise<CapabilityLayersValue> {
+    const groups = new Set<string>(this.workspaceGroups().map(({ id }) => id))
+    const registry = this.ctx.get('workspaceRegistry')
+    return Promise.resolve({
+      revision: this.layersRevision(),
+      groups: Object.fromEntries([...this.groups().entries()].filter(([id]) => groups.has(id))),
+      workspaces: Object.fromEntries([...this.projects().entries()].filter(([id]) => registry?.get(id) !== undefined)),
+    })
+  }
+
+  /**
+   * 一次保存多个分组和工作区的改动，要么全部写入，要么一项也不写入。新会话使用新的结果，已有的会话不变；
+   * 有会话在运行的项目随即启动或停止它自己的 MCP 服务器。
+   * @param request - 整层替换的改动，以及编辑所依据的版本。
+   * @returns 保存之后的内容。
+   * @throws RemoteError `capability-library/layers-conflict`、`capability-library/unknown-group`、
+   * `capability-library/unknown-workspace` 或 `capability-library/invalid-name`，均在写入之前。
+   */
+  @Remote('saveLayers')
+  async saveLayers(request: CapabilityLayersSaveRequest): Promise<CapabilityLayersValue> {
+    const { expectedRevision, ...changes } = request
+    const switched = await this.write(async () => {
+      const revision = this.layersRevision()
+      if (expectedRevision !== revision) {
+        throw new RemoteError('capability-library/layers-conflict', 'capability-library: the layers changed since they were read', { revision })
+      }
+      const edits = this.layerEdits(changes)
+      await this.requireDomain().batch(edits.map(({ write }) => write))
+      return new Set(edits.flatMap(({ mcpProjects }) => mcpProjects))
+    })
+    for (const id of switched) await this.reconcileProject(id)
+    return this.layers()
+  }
+
+  /**
+   * 校验一批改动，并得出需要的写入。
+   * @returns 内容有变化的层，以及其中改动了 MCP 服务器的层影响的项目。
+   */
+  private layerEdits(changes: CapabilityLayerChanges): readonly LayerEdit[] {
+    const known = new Map<string, WorkspaceGroupSummary>(this.workspaceGroups().map(group => [group.id, group]))
+    const edits = [
+      ...Object.entries(changes.groups ?? {}).map(([id, next]) => {
+        const group = known.get(id)
+        if (group === undefined) {
+          const groupId = brandString<WorkspaceGroupId>(id)
+          throw new RemoteError('capability-library/unknown-group', `capability-library: no workspace group has id "${id}"`, { groupId })
+        }
+        return { table: 'groups' as const, key: group.id, next, current: this.groups().get(group.id), projects: group.workspaceIds }
+      }),
+      ...Object.entries(changes.workspaces ?? {}).map(([id, next]) => {
+        const workspace = this.requireWorkspace(brandString<WorkspaceId>(id))
+        return { table: 'projects' as const, key: workspace.id, next, current: this.projects().get(workspace.id), projects: [workspace.id] }
+      }),
+    ]
+    return edits.flatMap(({ next, current = NO_OVERRIDES, projects, ...record }) => {
+      assertRefs([...Object.keys(next.skills).map(skillRef), ...Object.keys(next.mcp).map(mcpRef)])
+      if (canonicalJson(next) === canonicalJson(current)) return []
+      return [{
+        write: isEmptyLayer(next) ? { operation: 'delete' as const, ...record } : { operation: 'put' as const, ...record, value: next },
+        mcpProjects: canonicalJson(next.mcp) === canonicalJson(current.mcp) ? [] : projects,
+      }]
+    })
   }
 
   /**
@@ -1409,22 +1526,57 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   /**
+   * 提供分组层的位置。没有登记时，分组层低于项目自己的两层。登记和取消登记都会立即重新读取。
+   * @param read - 读取当前的位置；同步运行，不能抛出错误。它的结果改变之后，登记方调用 {@link refreshLayers}。
+   * @returns 取消登记的函数。
+   * @throws Error 已经有登记时。
+   */
+  registerLayerOrder(read: () => CapabilityLayerOrder): () => void {
+    if (this.orderSource !== undefined) {
+      throw /* plain-error: composition invariant; callers do not branch on a code */ new Error('capability-library: another plugin already supplies the layer order')
+    }
+    this.orderSource = read
+    void this.refreshLayers()
+    return () => {
+      this.orderSource = undefined
+      void this.refreshLayers()
+    }
+  }
+
+  /**
+   * 重新读取分组层的位置、分组和成员。有变化时发出 `capability-library/changed`，并让有会话在运行的项目启动或停止它自己的
+   * MCP 服务器；已有会话的技能和 MCP 服务器不变。
+   * @returns 全部项目处理完之后完成；失败只写日志。
+   */
+  async refreshLayers(): Promise<void> {
+    if (this.published === undefined) return
+    const { published } = this
+    const current = this.layerState()
+    if (current.placement === published.placement && current.stored === published.stored) return
+    this.published = current
+    this.ctx.emit('capability-library/changed')
+    if (current.placement === published.placement) return
+    for (const id of new Set(this.agentWorkspaces.values())) await this.reconcileProject(id)
+  }
+
+  /**
    * 列出一个假设的新会话会有的全部技能和 MCP 服务器，以及各自由哪一层决定。不读写任何会话，也不启动服务器。
-   * @param request - 会话所在的工作区，以及代替已登记的会话层使用的各层，从低到高。
+   * @param request - 会话所在的工作区，代替已登记的会话层使用的各层，以及尚未保存的改动。
    * @returns 每一项的结果，与 {@link list} 的次序相同。
-   * @throws RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。
+   * @throws RemoteError `capability-library/unknown-workspace`、`capability-library/unknown-group`、
+   * `capability-library/invalid-name` 或 `capability-library/invalid-shared-layer`。
    */
   async previewSession(request: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]> {
-    const { workspaceId, layers } = request
+    const { workspaceId, layers, ...draft } = request
+    this.layerEdits(draft.changes ?? {})
     const workspace = workspaceId === undefined ? undefined : this.requireWorkspace(workspaceId)
-    const { items } = await this.list(workspaceId === undefined ? {} : { workspaceId })
-    const effective = await this.computeWith(workspace, layers)
-    return items.map(({ kind, name, scope, present, mcpStatus }) => {
-      const { enabled, decidedBy } = effective.decide({ kind, name })
+    const { items } = await this.listWith(workspaceId === undefined ? {} : { workspaceId }, draft)
+    const effective = await this.computeWith(workspace, layers, draft)
+    return items.map((item) => {
+      const { enabled, decidedBy, overridden } = effective.decide(item)
       return {
-        kind, name, scope, present, enabled,
-        ...mcpStatus === undefined ? {} : { mcpStatus },
-        decidedBy: decidedBy.by === 'default' && scope === 'project' ? { by: 'project-file' } : decidedBy,
+        ...item, enabled, overridden,
+        decidedBy: decidedBy.by === 'default' && item.scope === 'project' ? { by: 'project-file' } : decidedBy,
       }
     })
   }
@@ -1468,9 +1620,11 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   /** The set of a Session in one Workspace under the given Session layers. */
-  private async computeWith(workspace: Workspace | undefined, sessionLayers: readonly CapabilitySessionLayer[]): Promise<Effective> {
+  private async computeWith(
+    workspace: Workspace | undefined, sessionLayers: readonly CapabilitySessionLayer[], draft: LayerDraft = {},
+  ): Promise<Effective> {
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
-    const layers = await this.layersFor(workspace, projectRoot)
+    const layers = await this.layersFor(workspace, projectRoot, draft)
     if (sessionLayers.length === 0) return new Effective(layers, workspace?.id)
     return new Effective(layers, workspace?.id, await this.sessionLayersFor(sessionLayers, workspace, projectRoot))
   }
@@ -1530,14 +1684,47 @@ export default class CapabilityLibrary extends TypertRemoteService {
     return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
   }
 
-  private async layersFor(workspace: Workspace | undefined, projectRoot: string | undefined): Promise<Layers> {
+  private async layersFor(workspace: Workspace | undefined, projectRoot: string | undefined, draft: LayerDraft = {}): Promise<Layers> {
     const global = this.globalLayer()
     const deniedTools = [...this.requireDomain().table('mcp_tool_switches').entries()]
       .flatMap(([server, { off }]) => off.map(tool => `mcp__${server}__${tool}`))
-    if (workspace === undefined || projectRoot === undefined) return { global, deniedTools }
-    const stored = this.projects().get(workspace.id)
+    if (workspace === undefined || projectRoot === undefined) return { global, overrides: [], deniedTools }
+    const { changes, order = this.layerOrder() } = draft
+    const group = this.workspaceGroups().find(({ workspaceIds }) => workspaceIds.includes(workspace.id))
+    const groupLayer = group === undefined ? [] : [{
+      decidedBy: { by: 'group' as const, groupId: group.id }, items: changes?.groups?.[group.id] ?? this.groups().get(group.id) ?? NO_OVERRIDES,
+    }]
+    const own = changes?.workspaces?.[workspace.id] ?? this.projects().get(workspace.id) ?? NO_OVERRIDES
     const shared = await readSharedLayer(sharedLayerPath(projectRoot), validName)
-    return { global, deniedTools, ...stored === undefined ? {} : { private: stored }, shared }
+    const project = [{ decidedBy: { by: 'shared' as const }, items: shared }, { decidedBy: { by: 'private' as const }, items: own }]
+    const aboveProject = order === 'group-first'
+    return {
+      global, deniedTools,
+      overrides: aboveProject ? [...project, ...groupLayer] : [...groupLayer, ...project],
+      ...group === undefined ? {} : { group: { id: group.id, title: group.title, aboveProject } },
+    }
+  }
+
+  private workspaceGroups(): readonly WorkspaceGroupSummary[] {
+    return this.ctx.get('workspaceGroups')?.list() ?? []
+  }
+
+  private layerOrder(): CapabilityLayerOrder {
+    return this.orderSource?.() ?? 'project-first'
+  }
+
+  /** 已保存的全部分组层和项目层的版本。已删除的分组和工作区也计入，因此删除它们不会使编辑过期。 */
+  private layersRevision(): CapabilityLayersRevision {
+    const stored = [this.groups(), this.projects()].map(table => Object.fromEntries(table.entries()))
+    return brandString<CapabilityLayersRevision>(digestKey(canonicalJson(stored)))
+  }
+
+  /** 使用者需要重新读取时会改变的内容；`placement` 是其中决定各层的位置、又不由本服务保存的部分。 */
+  private layerState(): LayerState {
+    return {
+      placement: JSON.stringify([this.layerOrder(), this.workspaceGroups()]),
+      stored: canonicalJson([this.layersRevision(), this.globalLayer()]),
+    }
   }
 
   /** Recompute matching live Sessions, record each changed item, and replace the masks of their Agents. */
@@ -1644,7 +1831,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         for (const [name, server] of servers) {
           if (grants[name]?.hash !== server.hash) continue
           const ref = { kind: 'mcp' as const, name }
-          if (!resolveStored(layers, ref).enabled && !sessions.some(effective => effective?.enabled(ref) === true)) continue
+          if (!storedEnabled(layers, ref) && !sessions.some(effective => effective?.enabled(ref) === true)) continue
           wanted.set(name, { server, projectRoot })
         }
       } catch (error) {
@@ -2051,6 +2238,10 @@ export default class CapabilityLibrary extends TypertRemoteService {
     return this.requireDomain().table('projects')
   }
 
+  private groups(): KvTable<WorkspaceGroupId, StoredOverrides> {
+    return this.requireDomain().table('groups')
+  }
+
   private usage(): KvTable<string, StoredUsageDay> {
     return this.requireDomain().table('usage')
   }
@@ -2067,6 +2258,18 @@ export default class CapabilityLibrary extends TypertRemoteService {
 /** Whether one name is acceptable for its kind: a skill name, or an MCP `serverName`. */
 function validName(kind: CapabilityKind, name: string): boolean {
   return kind === 'skill' ? isSkillName(name) : SERVER_NAME_PATTERN.test(name)
+}
+
+function skillRef(name: string): CapabilityRef {
+  return { kind: 'skill', name }
+}
+
+function mcpRef(name: string): CapabilityRef {
+  return { kind: 'mcp', name }
+}
+
+function isEmptyLayer({ skills, mcp }: StoredOverrides): boolean {
+  return Object.keys(skills).length === 0 && Object.keys(mcp).length === 0
 }
 
 function assertRefs(items: readonly CapabilityRef[]): void {
