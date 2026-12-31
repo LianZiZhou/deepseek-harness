@@ -211,7 +211,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
           reading.identity = {}
           if (await files.retry(detail)) continue
           reading.identity = identity
-          const failure = providerError(raw, response.status, response.headers)
+          const failure = providerError(raw, response.status, response.headers, options.model)
           const message = files.errorMessage(response.status, failure.message, detail)
           throw LlmError.fromFailure({ ...failure.failure, message }, { cause: new Error(text) })
         }

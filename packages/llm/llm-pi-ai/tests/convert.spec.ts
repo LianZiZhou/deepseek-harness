@@ -1042,6 +1042,17 @@ describe('mapStopReason / mapUsage', () => {
       })
     })
 
+    it('takes only explicit forwarded 429 delays, not prose, embedded status codes, or generic errors', () => {
+      const error = { type: 'rate_limit_error', headers: { 'Retry-After-Ms': '640' } }
+      expect(failure(JSON.stringify({ response: { error } }), { status: 429 }))
+        .toMatchObject({ failure: { code: 'RATE_LIMIT', providerRetryAfterMs: 640 } })
+      expect(failure(`Please wait 12s: ${JSON.stringify(error)}`, { status: 429 })).not.toHaveProperty('failure.providerRetryAfterMs')
+      expect(failure('429: rate limit exceeded', { status: 503, headers: { 'Retry-After': '45' } }))
+        .toMatchObject({ failure: { code: 'SERVER', providerRetryAfterMs: 45_000 } })
+      expect(failure('insufficient_quota', { status: 402, headers: { 'retry-after': '5' } }))
+        .toEqual({ kind: 'error', failure: { status: 402, message: 'insufficient_quota', code: 'QUOTA' } })
+    })
+
     it('keeps only the request identifier of a successful response whose stream then failed', () => {
       expect(failure('terminated: other side closed (UND_ERR_SOCKET)', {
         status: 200,

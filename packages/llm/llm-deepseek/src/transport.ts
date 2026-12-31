@@ -1,7 +1,7 @@
 /** Normalize HTTP and in-band Messages errors into provider-neutral failures. */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { isContextWindowExceededError, isQuotaExceededError, LlmError, type ProviderRequestId, type ProviderTraceId } from '@deepseek-ai/dsh-llm'
+import { httpRetryAfterMs, isContextWindowExceededError, isQuotaExceededError, LlmError, providerRateLimit, type ProviderRequestId, type ProviderTraceId } from '@deepseek-ai/dsh-llm'
 import type { BuiltinLlmFailureCode, LlmFailure } from '@deepseek-ai/dsh-llm'
 
 /** Read only provider error fields used by bounded Files recovery.
@@ -20,9 +20,7 @@ export function providerErrorDetail(raw: unknown): string {
  * @returns a positive delay for a numeric or HTTP-date Retry-After.
  */
 export function retryAfterMs(headers?: Headers): number | undefined {
-  const retry = headers?.get('retry-after')
-  const delay = retry == null ? NaN : /^\d+(?:\.\d+)?$/u.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()
-  return Number.isFinite(delay) && delay > 0 ? delay : undefined
+  return headers === undefined ? undefined : httpRetryAfterMs(headers)
 }
 
 /** Request and trace identifiers of one HTTP response; a response may carry either, both, or neither. */
@@ -55,23 +53,28 @@ export function responseIdentity(headers?: Headers): ResponseIdentity {
  * @param raw - decoded response or in-band error event.
  * @param status - HTTP status when the error preceded streaming.
  * @param headers - response headers for retry delay and request identity.
+ * @param model - 请求的完整模型标识。缺失时不接受模型专属冷却时间。
  * @returns a stable error consumed by LlmRuntime and llm-retry.
  */
-export function providerError(raw: unknown, status: number | undefined, headers?: Headers): LlmError {
+export function providerError(raw: unknown, status: number | undefined, headers?: Headers, model?: string): LlmError {
   const envelope = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
   const error = typeof envelope.error === 'object' && envelope.error !== null ? envelope.error as Record<string, unknown> : {}
   const message = typeof error.message === 'string' ? error.message : `DeepSeek Messages request failed (${status ?? 'stream error'})`
+  if (status === 429) {
+    const { code, ...retry } = providerRateLimit(headers ?? new Headers(), error, model)
+    return new LlmError(message, code, { status, ...responseIdentity(headers), ...retry })
+  }
   const type = typeof error.type === 'string' ? error.type : ''
   const detail = `${type} ${typeof error.code === 'string' ? error.code : ''} ${message}`
   let code: BuiltinLlmFailureCode
   if (status === 401 || status === 403 || ['authentication_error', 'permission_error'].includes(type)) code = 'AUTH'
   else if (isQuotaExceededError(detail) || status === 402) code = 'QUOTA'
-  else if (status === 429 || type === 'rate_limit_error') code = 'RATE_LIMIT'
+  else if (status === undefined && type === 'rate_limit_error') code = 'RATE_LIMIT'
   else if (isContextWindowExceededError(detail)) code = 'CONTEXT_WINDOW_EXCEEDED'
   else if (status === 400 || status === 413 || type === 'invalid_request_error') code = 'INVALID_REQUEST'
   else if ((status !== undefined && status >= 500) || ['api_error', 'overloaded_error'].includes(type)) code = 'SERVER'
   else code = status === undefined ? 'SERVER' : `HTTP_${status}`
-  const delay = retryAfterMs(headers)
+  const delay = code === 'QUOTA' ? undefined : retryAfterMs(headers)
   return new LlmError(message, code, {
     ...status === undefined ? {} : { status },
     ...responseIdentity(headers),

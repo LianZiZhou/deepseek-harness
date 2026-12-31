@@ -9,10 +9,11 @@
  */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmError, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, httpRetryAfterMs, isContextWindowExceededError, isQuotaExceededError, LlmError, providerRateLimit, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
-import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
+import type { AssistantMessage, AssistantMessageEvent, Usage as PiUsage } from '@earendil-works/pi-ai'
+import { piLimitError, type PiResponse } from './response.ts'
 import { toPiReplayState } from './replay.ts'
 
 /**
@@ -79,8 +80,8 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // JSON body alone, so a reported status replaces the scan of quoted bodies.
   const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
   if (/\b(?:401|403)\b/.test(statusSource)) return 'AUTH'
-  if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
-  if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return 'RATE_LIMIT'
+  if (status === 402 || isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
+  if (/\b429\b/.test(statusSource) || (status === undefined && /rate.?limit/i.test(message))) return 'RATE_LIMIT'
   // A rejected request body (gateway or provider size cap): resending the
   // same request cannot succeed, so it is invalid, not transient.
   if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return 'INVALID_REQUEST'
@@ -99,65 +100,29 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   return transportCode(message) ?? 'PI_AI_ERROR'
 }
 
-/**
- * The error response that failed the call, when the last reported response is one.
- *
- * pi-ai reports a response before it may send the request again inside the same
- * call (the Anthropic thread and strict-tool fallbacks). A resend that then
- * fails without any response leaves the earlier status as the last one
- * reported, so a transport or timeout wording that does not name that status
- * is read as the later failure.
- * @param message - pi-ai's rendered error text.
- * @param response - the last response pi-ai reported for the call.
- * @returns the response to classify by, or `undefined` to classify by text.
- */
-function failedResponse(message: string, response: ProviderResponse | undefined): ProviderResponse | undefined {
-  if (response === undefined || !(response.status >= 400)) return undefined
-  if (transportCode(message) !== undefined && !new RegExp(`\\b${String(response.status)}\\b`).test(message)) return undefined
-  return response
-}
-
-/**
- * Read the provider-requested retry delay the way pi-ai's own retry does:
- * `retry-after-ms` in milliseconds, then `retry-after` in seconds or as an HTTP date.
- * @param headers - response headers with lowercase names.
- * @returns a positive finite delay in milliseconds, when the response names one.
- */
-function retryAfterMs(headers: Readonly<Record<string, string>>): number | undefined {
-  const milliseconds = Number.parseFloat(headers['retry-after-ms'] ?? '')
-  if (Number.isFinite(milliseconds)) return milliseconds > 0 ? milliseconds : undefined
-  const retryAfter = headers['retry-after']
-  if (retryAfter === undefined) return undefined
-  const seconds = Number.parseFloat(retryAfter)
-  const delay = Number.isNaN(seconds) ? Date.parse(retryAfter) - Date.now() : seconds * 1000
-  return Number.isFinite(delay) && delay > 0 ? delay : undefined
-}
-
-/**
- * The HTTP facts of a failure, taken from the last response pi-ai reported.
- * A successful response whose stream then failed contributes its request
- * identifier only; an error response contributes its status and retry delay too.
- * @param message - pi-ai's rendered error text.
- * @param response - the last response pi-ai reported for the call.
- * @returns the `LlmFailure` fields the response supports.
- */
+/** 只保留最后一次 HTTP 响应；SDK 在内部重发后发生的传输错误不继承前次响应的重试时间。 */
 function responseFacts(
   message: string,
-  response: ProviderResponse | undefined,
-): Pick<LlmFailure, 'status' | 'providerRetryAfterMs' | 'requestId'> {
-  if (response === undefined) return {}
-  const failed = failedResponse(message, response)
-  // An error response the text contradicts belongs to an earlier request of this call.
-  if (failed === undefined && response.status >= 400) return {}
-  const headers = Object.fromEntries(Object.entries(response.headers).map(([name, value]) => [name.toLowerCase(), value]))
-  // Anthropic names the request `request-id`, OpenAI-compatible endpoints `x-request-id`, Bedrock `x-amzn-requestid`.
-  const requestId = headers['request-id'] ?? headers['x-request-id'] ?? headers['x-amzn-requestid']
-  const delay = failed === undefined ? undefined : retryAfterMs(headers)
-  return {
-    ...failed === undefined ? {} : { status: failed.status },
-    ...delay === undefined ? {} : { providerRetryAfterMs: delay },
-    ...requestId === undefined || requestId.length === 0 ? {} : { requestId: brandString<ProviderRequestId>(requestId) },
+  response: PiResponse | undefined,
+  model: string,
+  rawStopReason?: string,
+): Omit<LlmFailure, 'message'> {
+  if (response === undefined) return { code: classifyPiAiError(message, undefined, rawStopReason) }
+  const status = response.status !== undefined && response.status >= 400 ? response.status : undefined
+  if (status !== undefined && transportCode(message) !== undefined && !new RegExp(`\\b${String(status)}\\b`).test(message)) {
+    return { code: classifyPiAiError(message, undefined, rawStopReason) }
   }
+  const headers = new Headers(response.headers)
+  const requestId = headers.get('request-id') ?? headers.get('x-request-id') ?? headers.get('x-amzn-requestid')
+  const facts = {
+    ...status === undefined ? {} : { status },
+    ...requestId ? { requestId: brandString<ProviderRequestId>(requestId) } : {},
+  }
+  if (response.limit !== undefined) return { ...facts, ...response.limit }
+  if (status === 429) return { ...facts, ...providerRateLimit(headers, piLimitError(message), model) }
+  const code = classifyPiAiError(message, status, rawStopReason)
+  const delay = status === undefined || code === 'QUOTA' ? undefined : httpRetryAfterMs(headers)
+  return { code, ...facts, ...delay === undefined ? {} : { providerRetryAfterMs: delay } }
 }
 
 /**
@@ -167,13 +132,19 @@ function responseFacts(
  * @param response - the last HTTP response pi-ai reported for the call. An error
  *   response supplies the status the failure is classified by, with its retry
  *   delay and request identifier; without one the error text is classified.
+ * @param requestedModel - 请求的完整模型标识，未另行指定时使用消息中的模型。
  * @returns the mapped harness reason. Recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
-export function mapStopReason(message: AssistantMessage, contextWindow?: number, response?: ProviderResponse): FinishReason {
+export function mapStopReason(
+  message: AssistantMessage,
+  contextWindow?: number,
+  response?: PiResponse,
+  requestedModel = message.model,
+): FinishReason {
   const piAiOverflow = isContextOverflow(message, contextWindow)
   const harnessOverflow = message.stopReason === 'error'
     && message.errorMessage !== undefined
@@ -183,8 +154,8 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
       kind: 'error',
       failure: {
         message: message.errorMessage ?? `pi-ai detected context overflow for model "${message.model}"`,
+        ...message.errorMessage === undefined ? {} : responseFacts(message.errorMessage, response, requestedModel),
         code: CONTEXT_WINDOW_EXCEEDED_CODE,
-        ...message.errorMessage === undefined ? {} : responseFacts(message.errorMessage, response),
       },
     }
   }
@@ -223,8 +194,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
         kind: 'error',
         failure: {
           message: text,
-          code: classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason),
-          ...responseFacts(text, response),
+          ...responseFacts(text, response, requestedModel, message.rawStopReason),
         },
       }
     }
@@ -255,7 +225,7 @@ export async function* toStreamChunks(
   callerSignal?: AbortSignal,
   requestedModel?: string,
   prefixDigest?: string,
-  lastResponse?: () => ProviderResponse | undefined,
+  lastResponse?: () => PiResponse | undefined,
   account?: string,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
@@ -344,6 +314,7 @@ export async function* toStreamChunks(
             callerSignal?.aborted ? { ...event.error, stopReason: 'aborted' } : event.error,
             contextWindow,
             lastResponse?.(),
+            requestedModel,
           ),
         }
         return

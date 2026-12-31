@@ -6,8 +6,9 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { httpRetryAfterMs, rateLimitResetMs } from './retry-after.ts'
 
-export { HarnessError }
+export { HarnessError, httpRetryAfterMs }
 
 /**
  * Every failure code the built-in providers and the LLM runtime raise. An entry
@@ -153,17 +154,52 @@ export function isContextWindowExceededError(detail: string): boolean {
 }
 
 /**
- * Recognize provider wording that identifies an exhausted account quota rather
- * than a transient request-rate limit.
- * @param detail - provider error code/type/message text joined into one string.
- * @returns true only for terminal quota, balance, credit, budget, or usage-limit wording.
+ * 区分账户配额与请求频率限制。配额是否自动恢复取决于供应商提供的重置证据。
+ * @param detail - 供应商错误代码、类型和消息拼接的文本。
+ * @returns 文本明确指向配额、余额、预算或用量上限时返回 true。
  */
 export function isQuotaExceededError(detail: string): boolean {
-  return /\binsufficient[\s_-]+(?:quota|balance|credits?)\b/i.test(detail)
+  return isBalanceError(detail)
+    || /\binsufficient[\s_-]+quota\b/i.test(detail)
     || /\b(?:quota|usage[\s_-]+limit)[\s_-]+(?:exceeded|exhausted|reached)\b/i.test(detail)
     || /\bexceed(?:ed|s)?[\s_-]+(?:(?:your|the)[\s_-]+)?(?:current[\s_-]+)?quota\b/i.test(detail)
+}
+
+function isBalanceError(detail: string): boolean {
+  return /\binsufficient[\s_-]+(?:balance|credits?)\b/i.test(detail)
     || /\b(?:balance|credits?)[\s_-]+(?:exhausted|depleted)\b/i.test(detail)
     || /\bout[\s_-]+of[\s_-]+(?:credits?|budget)\b/i.test(detail)
+    || /\b(?:insufficient_user_quota|billing_hard_limit_reached|payment_required)\b/i.test(detail)
+    || /\b(?:(?:enforced_)?spend_limit_reached|credit balance is too low)\b/i.test(detail)
+}
+
+/**
+ * 归一化 HTTP 429 或供应商明确报告的用量上限。余额不足或模型不符时不提供重试期限。
+ * @param headers - 失败响应头。流内错误使用空响应头。
+ * @param error - 供应商的 error 对象，未提供结构化字段时为错误文本。
+ * @param model - 实际请求的完整模型标识；缺失时不接受模型专属冷却时间。
+ * @param now - 计算剩余时间的当前 Unix 毫秒，默认取系统时间。
+ * @returns 供账号切换和重试策略使用的分类与可验证的正毫秒数。
+ */
+export function providerRateLimit(headers: Headers, error: unknown, model?: string, now = Date.now()): {
+  code: BuiltinLlmFailureCode
+  providerRetryAfterMs?: number
+} {
+  const fields = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
+  const detail = [fields.code, fields.type, fields.message, error].filter(value => typeof value === 'string').join(' ')
+  if (fields.type === 'authentication_error' || fields.type === 'permission_error') return { code: 'AUTH' }
+  const businessCode = typeof fields.code === 'number' ? String(fields.code) : fields.code
+  if (typeof businessCode === 'string' && /^(?:1113|1309|1311|131[345])$/u.test(businessCode)) return { code: 'QUOTA' }
+  if (fields.type === 'exceeded_current_quota_error') return { code: 'QUOTA' }
+  const plan = typeof businessCode === 'string' && /^(?:1308|1310|131[6-9]|132[01])$/u.test(businessCode)
+  if (isBalanceError(detail) && !plan) return { code: 'QUOTA' }
+  if (isContextWindowExceededError(detail)) return { code: 'CONTEXT_WINDOW_EXCEEDED' }
+  const code = plan || isQuotaExceededError(detail) ? 'QUOTA' : 'RATE_LIMIT'
+  if (code !== 'QUOTA' && (fields.type === 'invalid_request_error' || fields.code === 'model_not_found')) return { code: 'INVALID_REQUEST' }
+  const cooldown = fields.code === 'model_cooldown' || fields.type === 'model_cooldown'
+  if ((cooldown || fields.model !== undefined) && (model === undefined || fields.model !== model)) return { code }
+  const wait = rateLimitResetMs(headers, fields, code, model, now, plan)
+  return wait === undefined ? { code } : { code, providerRetryAfterMs: wait }
 }
 
 /**
