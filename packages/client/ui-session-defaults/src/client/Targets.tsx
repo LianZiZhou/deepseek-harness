@@ -124,7 +124,7 @@ function Target({ use, name, locked, instead, onDrop, onStack, t }: Pick<Targets
           <span className={css.warn} role="img" tabIndex={0} aria-label={warning}><IconWarningOutlineRegular size={14} /></span>
         </Tooltip>
       )}
-      {mode !== undefined && <StackModeMenu value={mode} disabled={locked} onChange={stack} t={t} />}
+      {mode !== undefined && <StackModeMenu value={mode} append="stack.combine" disabled={locked} onChange={stack} t={t} />}
       {!locked && <RemoveButton name={name} disabled={false} onRemove={remove} t={t} />}
     </li>
   )

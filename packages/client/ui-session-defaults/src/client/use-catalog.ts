@@ -1,11 +1,13 @@
 /** 从注入的几份目录拼出 {@link DefaultsCatalog} 的 Hook；设置页和各个部件共用。 */
 import { useMemo } from 'react'
+import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PermissionCatalogState, PermissionDefaults, PermissionModeMap } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
-import type { HostObservable, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { CommonKeyOf, HostObservable, InjectFace, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { buildCatalog, type Copy, type DefaultsCatalog } from './catalog.ts'
+import { buildCatalog, type DefaultsCatalog } from './catalog.ts'
+import type { SessionDefaultsKey } from './locales.ts'
 import type { SessionModeRoster } from './slot-contract.ts'
 
 /** 工作区列表里用到的部分。 */
@@ -33,7 +35,7 @@ export interface CatalogInjected {
  * @returns 目录；来源不变时是同一个对象。
  */
 export function useCatalog(
-  sources: InjectFace<CatalogInjected> & { readonly t: Copy }, groups: SessionDefaultsView['groups'],
+  sources: InjectFace<CatalogInjected> & { readonly t: Translate<SessionDefaultsKey | CommonKeyOf> }, groups: SessionDefaultsView['groups'],
 ): DefaultsCatalog {
   const { modeName, permissionChoice, t, useModels, useModes, usePermissionModes, usePermissions, useWorkspaceTitles } = sources
   const modes = useModes(value => value)
@@ -42,7 +44,10 @@ export function useCatalog(
   const models = useModels(value => value)
   const workspaces = useWorkspaceTitles(value => value.items)
   return useMemo(
-    () => buildCatalog({ modes, modeName, permissions, permissionChoice, models, workspaces, groups }),
+    () => buildCatalog({
+      modes, modeName, permissions, permissionChoice, models, groups,
+      workspaces: workspaces.map(({ workspaceId, title }) => ({ workspaceId, title: workspaceDisplayTitle(title, t('workspace.defaultName')) })),
+    }),
     // permissionChoice 和 modeName 的结果随权限注册表和文案变化，所以依赖里有 permissionModes 和 t。
     [modes, modeName, permissions, permissionChoice, permissionModes, models, workspaces, groups, t],
   )

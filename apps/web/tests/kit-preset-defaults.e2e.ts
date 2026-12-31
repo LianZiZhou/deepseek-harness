@@ -101,7 +101,7 @@ describe('web e2e: defaults of kits and prompt presets', () => {
     await openPage('提示词预设')
     await library().getByRole('button', { name: '谨慎改动', exact: true }).click()
     await addTarget('review')
-    await targets().getByRole('button', { name: '叠加在下面几层之后', exact: true }).click()
+    await targets().getByRole('button', { name: '与下面几层叠加', exact: true }).click()
     await page.getByRole('menuitem', { name: '替换下面几层', exact: true }).click()
     await result().getByRole('img', { name: '来自全局、没有用上：被上面的一层替换', exact: true }).waitFor()
     await compareOrRefreshGolden(expected('prompt-result'), await captureStableAria(page, RESULT, scaffold.workspaceCwd), webSnapshotMode())
