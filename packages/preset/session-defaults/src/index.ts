@@ -47,7 +47,7 @@ import type {
 } from './types.ts'
 
 export type * from './types.ts'
-export { sessionDefaultsProjectionDefinition } from './session.ts'
+export type {} from './session.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
