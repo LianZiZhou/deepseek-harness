@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sitzungsvorgaben",
+    "description": "Legt Sitzungsmodus, Berechtigung, Modell, Denkaufwand und Starttext fest, mit denen neue Sitzungen beginnen."
+  }
+}

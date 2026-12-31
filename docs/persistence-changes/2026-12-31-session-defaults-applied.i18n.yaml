@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-31-session-defaults-applied.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-31-session-defaults-applied.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-31-session-defaults-applied:
+  en: f2a2909f3e7a374b
+  zh: c3a6890f457678d0
+/2026-12-31-session-defaults-applied/summary:
+  en: a4d69fc44fcc9173
+  zh: 0e2d885e3126bda0
+/2026-12-31-session-defaults-applied/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-31-session-defaults-applied/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-31-session-defaults-applied/compatibility:
+  en: 7bc78d39cb1a4534
+  zh: c1cc760d4c9cb8a6
+/2026-12-31-session-defaults-applied/verification:
+  en: 7e093312811519eb
+  zh: dce9a05aad0b9425
+/2026-12-31-session-defaults-applied/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

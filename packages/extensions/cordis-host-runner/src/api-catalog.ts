@@ -193,6 +193,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `agent-preset/no-default` when `id` is omitted and no default is configured.'],
       },
       {
+        signature: 'async resolveForNewSession(request: NewSessionPresetRequest): Promise<AgentPreset>',
+        description: '为没有指定预设的新会话选出预设：先询问 `agent-preset/new-session`，没有可用的回答时使用默认预设。',
+        parameters: [{ name: 'request', description: '新会话的目录，以及将被重新使用的空白会话。' }],
+        returns: '与 {@link resolve} 相同的结果。',
+        throws: ['RemoteError `agent-preset/no-default`，没有可用的回答且没有配置默认预设时。'],
+      },
+      {
         signature: '@Remote(\'read\') readDocument(agentPreset: string): Promise<AgentPresetDocument>',
         description: 'Read one declaration\'s child plugin list as YAML, for viewing only.',
         parameters: [{ name: 'agentPreset', description: 'Preset identity.' }],
@@ -5487,6 +5494,26 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'sessionDefaults',
+    summary: '保存分层默认值，并把它们应用到还没有开始第一轮的顶层会话。',
+    description: '保存分层默认值，并把它们应用到还没有开始第一轮的顶层会话。',
+    methods: [
+      {
+        signature: '@Remote(\'read\') read(): Promise<SessionDefaultsView>',
+        description: '读取设置页需要的全部 Host 数据。',
+        parameters: [],
+        returns: '当前设置、版本、基线值和分组。',
+      },
+      {
+        signature: '@Remote(\'save\') async save(request: SessionDefaultsSaveRequest): Promise<SessionDefaultsView>',
+        description: '用编辑后的内容替换全部层。',
+        parameters: [{ name: 'request', description: '新的设置，以及编辑所依据的版本。' }],
+        returns: '保存之后的内容。',
+        throws: ['RemoteError `session-defaults/invalid`、`session-defaults/conflict` 或 `session-defaults/read-only`。'],
+      },
+    ],
+  },
+  {
     key: 'sessionFeedback',
     summary: 'Host Remote through which a product surface records a Session-level remark.',
     description: 'Host Remote through which a product surface records a Session-level remark.',
@@ -7730,6 +7757,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: '可选的分组查询。每次操作都应重新读取，不能复用之前的授权。',
     methods: [
       {
+        signature: 'list(): readonly WorkspaceGroupSummary[]',
+        description: '列出全部分组。',
+        parameters: [],
+        returns: '按侧栏次序排列的分组；一个工作区最多出现在一个分组里。',
+      },
+      {
         signature: 'offersDelegation(sessionId: SessionId): boolean',
         description: '仅用于发现委派工具，不替代执行时的成员和目录核实。',
         parameters: [{ name: 'sessionId', description: '当前会话。' }],
@@ -8075,6 +8108,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
 
 /** Every harness event, sorted by name. */
 export const EVENT_API: readonly EventApiEntry[] = [
+  {
+    name: 'agent-preset/new-session',
+    mode: 'waterfall',
+    signature: '\'agent-preset/new-session\'(request: NewSessionPresetRequest, next: () => Promise<string | undefined>): Promise<string | undefined>',
+    summary: '为没有指定预设的新会话选择 Agent 预设；没有监听者回答时使用注册表的默认预设。 只在创建新会话或重新使用空白会话时询问，恢复和分叉会话沿用各自记录的预设。 回答的预设不存在或无法使用、或者监听者失败时，注册表写日志并使用默认预设。',
+    description: '为没有指定预设的新会话选择 Agent 预设；没有监听者回答时使用注册表的默认预设。 只在创建新会话或重新使用空白会话时询问，恢复和分叉会话沿用各自记录的预设。 回答的预设不存在或无法使用、或者监听者失败时，注册表写日志并使用默认预设。',
+    parameters: [{ name: 'request', description: '新会话的目录，以及将被重新使用的空白会话。' }, { name: 'next', description: '询问下一个监听者；最后得到 undefined。' }],
+  },
   {
     name: 'agent-preset/selected',
     mode: 'emit',
@@ -8905,6 +8946,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'schedule/start\'(next: () => Promise<void>): Promise<void>',
     summary: '决定 Schedule 加载后何时开始投递。监听器须在 Schedule 加载前注册，等到允许投递时调用 next()； 没有监听器时立即开始。等待不阻塞服务加载和任务管理。Schedule 每次重载都会再次触发。 拒绝或不调用 next() 会让投递保持暂停，拒绝原因写入错误日志。',
     description: '决定 Schedule 加载后何时开始投递。监听器须在 Schedule 加载前注册，等到允许投递时调用 next()； 没有监听器时立即开始。等待不阻塞服务加载和任务管理。Schedule 每次重载都会再次触发。 拒绝或不调用 next() 会让投递保持暂停，拒绝原因写入错误日志。',
+    parameters: [],
+  },
+  {
+    name: 'session-defaults/changed',
+    mode: 'emit',
+    signature: '\'session-defaults/changed\'(): void',
+    summary: 'SessionDefaultsView 中除 `revision` 以外的内容变了，使用者重新读取。',
+    description: 'SessionDefaultsView 中除 `revision` 以外的内容变了，使用者重新读取。',
     parameters: [],
   },
   {
@@ -10786,6 +10835,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekLlmApiJson',
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
+  },
+  {
+    name: 'DefaultsBaseline',
+    declaration: 'export interface DefaultsBaseline extends SessionDefaults {\n    readonly permission: string;\n    readonly model: ModelRoute;\n}',
+  },
+  {
+    name: 'DefaultsScopeKind',
+    declaration: 'export type DefaultsScopeKind = \'default\' | \'user\' | \'group\' | \'workspace\' | \'provider\' | \'model\';',
   },
   {
     name: 'DeleteWorkspaceOptions',
@@ -13272,6 +13329,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelReasoningEffort {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n}',
   },
   {
+    name: 'ModelRoute',
+    declaration: 'export interface ModelRoute {\n    readonly provider: string;\n    readonly model: string;\n}',
+  },
+  {
     name: 'ModEvents',
     declaration: 'export interface ModEvents {\n    \'session.start\': {\n        input: SessionStartInput;\n        result: SessionStartResult;\n    };\n    \'session.end\': {\n        input: SessionEndInput;\n        result: SessionEndResult;\n    };\n    \'prompt.submit\': {\n        input: PromptSubmitInput;\n        result: PromptSubmitResult;\n    };\n    \'turn.start\': {\n        input: TurnStartInput;\n        result: TurnStartResult;\n    };\n    \'turn.complete\': {\n        input: TurnCompleteInput;\n        result: TurnCompleteResult;\n    };\n    \'tool.call\': {\n        input: ToolCallInput;\n        result: ToolCallResult;\n    };\n    \'command.run\': {\n        input: CommandRunInput;\n        result: CommandRunResult;\n    };\n    \'ui.render\': {\n        input: UiRenderInput;\n        result: UiRenderResult;\n    };\n}',
   },
@@ -13302,6 +13363,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'NativePrepare',
     declaration: 'export type NativePrepare = Pick<z.infer<typeof Prepare>, \'pointer\'>;',
+  },
+  {
+    name: 'NewSessionPresetRequest',
+    declaration: 'export interface NewSessionPresetRequest {\n    readonly cwd: string;\n    readonly sessionId?: SessionId;\n}',
   },
   {
     name: 'NormalRetryPolicyConfig',
@@ -14020,6 +14085,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProviderAccountsConfig extends ProviderProxyConfig {\n    accounts?: ProviderAccountConfig[];\n    accountRouting?: AccountRouting;\n    accountRestMs?: number;\n    accountStickyMs?: number;\n}',
   },
   {
+    name: 'ProviderDefaults',
+    declaration: 'export interface ProviderDefaults {\n    readonly defaults?: RouteDefaults;\n    readonly models?: Readonly<Record<string, RouteDefaults>>;\n}',
+  },
+  {
     name: 'ProviderProxyConfig',
     declaration: 'export interface ProviderProxyConfig {\n    proxy?: string;\n    proxyPasswordEnv?: string;\n}',
   },
@@ -14426,6 +14495,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'Role',
     declaration: 'export type Role = \'control\' | \'stat\' | \'item\' | \'plugin\' | \'action\' | \'inline\' | \'text\' | \'rule\' | \'block\';',
+  },
+  {
+    name: 'RouteDefaults',
+    declaration: 'export type RouteDefaults = Omit<SessionDefaults, \'model\'>;',
   },
   {
     name: 'RpcId',
@@ -14898,6 +14971,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionDataWriteOptions',
     declaration: 'export interface SessionDataWriteOptions {\n    readonly mode: \'write\';\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'SessionDefaults',
+    declaration: 'export interface SessionDefaults {\n    readonly agentPreset?: string;\n    readonly permission?: string;\n    readonly model?: ModelRoute;\n    readonly reasoningEffort?: string;\n    readonly startText?: StartText;\n}',
+  },
+  {
+    name: 'SessionDefaultsSaveRequest',
+    declaration: 'export interface SessionDefaultsSaveRequest {\n    readonly settings: SessionDefaultsSettings;\n    readonly expectedRevision: number;\n}',
+  },
+  {
+    name: 'SessionDefaultsSettings',
+    declaration: 'export interface SessionDefaultsSettings {\n    readonly order: readonly DefaultsScopeKind[];\n    readonly user: SessionDefaults;\n    readonly groups: Readonly<Record<string, SessionDefaults>>;\n    readonly workspaces: Readonly<Record<string, SessionDefaults>>;\n    readonly providers: Readonly<Record<string, ProviderDefaults>>;\n}',
+  },
+  {
+    name: 'SessionDefaultsView',
+    declaration: 'export interface SessionDefaultsView {\n    readonly settings: SessionDefaultsSettings;\n    readonly revision: number;\n    readonly writable: boolean;\n    readonly baseline: DefaultsBaseline;\n    readonly groups: readonly WorkspaceGroupSummary[];\n}',
   },
   {
     name: 'SessionDeletionRequest',
@@ -16148,6 +16237,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SshStreamEndpoint = z.infer<typeof streamEndpointSchema>;',
   },
   {
+    name: 'StackMode',
+    declaration: 'export type StackMode = \'replace\' | \'append\';',
+  },
+  {
     name: 'StagedAttachment',
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
   },
@@ -16158,6 +16251,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StallProfileSummary',
     declaration: 'export interface StallProfileSummary {\n    readonly id: InspectorId<\'StallProfileId\'>;\n    readonly capturedAt: number;\n    readonly durationMs: number;\n}',
+  },
+  {
+    name: 'StartText',
+    declaration: 'export interface StartText {\n    readonly mode: StackMode;\n    readonly text: string;\n}',
   },
   {
     name: 'StatusLevel',
@@ -17578,6 +17675,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceGroupMembership',
     declaration: 'export interface WorkspaceGroupMembership {\n    readonly groupId: WorkspaceGroupId;\n    readonly collaboration: boolean;\n    readonly source: WorkspaceGroupWorkspace | {\n        readonly kind: \'session\';\n        readonly id: SessionId;\n    };\n    readonly workspaces: readonly WorkspaceGroupWorkspace[];\n}',
+  },
+  {
+    name: 'WorkspaceGroupSummary',
+    declaration: 'export interface WorkspaceGroupSummary {\n    readonly id: WorkspaceGroupId;\n    readonly title: string;\n    readonly workspaceIds: readonly WorkspaceId[];\n}',
   },
   {
     name: 'WorkspaceGroupWorkspace',

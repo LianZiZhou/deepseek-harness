@@ -483,6 +483,8 @@ describe('client bundle purity gate', () => {
     expect(() => resolveId('@deepseek-ai/dsh-command-continue')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-idle-context/plan')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-idle-context')).toThrow(/purity/)
+    expect(resolveId('@deepseek-ai/dsh-session-defaults/resolve')).toBeNull()
+    expect(() => resolveId('@deepseek-ai/dsh-session-defaults')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-prompt-presets/section-id')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-prompt-presets/auto-select')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-prompt-presets')).toThrow(/purity/)

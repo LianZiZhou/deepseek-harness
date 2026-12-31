@@ -34,6 +34,7 @@ import compactionControlRemote from '@deepseek-ai/dsh-compaction-control/remote'
 import compactionInsightsRemote from '@deepseek-ai/dsh-compaction-insights/remote'
 import idleContextRemote from '@deepseek-ai/dsh-idle-context/remote'
 import scenarioKitsRemote from '@deepseek-ai/dsh-scenario-kits/remote'
+import sessionDefaultsRemote from '@deepseek-ai/dsh-session-defaults/remote'
 import rateLimitResumeRemote from '@deepseek-ai/dsh-command-continue/remote'
 import sessionFeedbackRemote from '@deepseek-ai/dsh-command-feedback/remote'
 import fileUploadsRemote from '@deepseek-ai/dsh-client-file-upload/remote'
@@ -101,6 +102,8 @@ export type {} from '@deepseek-ai/dsh-prompt-presets/remote'
 export type * from '@deepseek-ai/dsh-prompt-presets/types'
 export type {} from '@deepseek-ai/dsh-scenario-kits/remote'
 export type * from '@deepseek-ai/dsh-scenario-kits/types'
+export type {} from '@deepseek-ai/dsh-session-defaults/remote'
+export type * from '@deepseek-ai/dsh-session-defaults/types'
 export type {} from '@deepseek-ai/dsh-command-continue/remote'
 export type {} from '@deepseek-ai/dsh-command-feedback/remote'
 export type {} from '@deepseek-ai/dsh-client-file-upload/remote'
@@ -133,6 +136,7 @@ export type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 export type {} from '@deepseek-ai/dsh-permission-presets/types'
 export type {} from '@deepseek-ai/dsh-prompt-presets/types'
 export type {} from '@deepseek-ai/dsh-scenario-kits/types'
+export type {} from '@deepseek-ai/dsh-session-defaults/types'
 export type {} from '@deepseek-ai/dsh-settings/types'
 export type {} from '@deepseek-ai/dsh-user-approval/types'
 export type {} from '@deepseek-ai/dsh-user-questions/types'
@@ -244,7 +248,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       messageFeedbackRemote, sessionFeedbackRemote, rateLimitResumeRemote,
       fileUploadsRemote, fileReferencesRemote, sessionReferencesRemote,
       permissionPresetsRemote, promptPresetsRemote, compactionControlRemote, compactionInsightsRemote, idleContextRemote,
-      scenarioKitsRemote,
+      scenarioKitsRemote, sessionDefaultsRemote,
       subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
       officeKitRemote, userQuestionsRemote, webRemote, actionCardsRemote, pluginRecommendationsRemote,

@@ -451,6 +451,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-persona` | yes | Composition-authored deployment persona section for the DeepSeek Harness |
 | `@deepseek-ai/dsh-prompt-presets` | yes | User-owned system-prompt override presets for the DeepSeek Harness |
 | `@deepseek-ai/dsh-scenario-kits` | yes | Scenario kits: an Agent preset, prompt templates, and Skill and MCP server lists that a Session starts with |
+| `@deepseek-ai/dsh-session-defaults` | yes | Layered starting values for the composer of a new DeepSeek Harness Session: session mode, permission, model, reasoning effort, and starting text by user, Workspace group, Workspace, provider, and model |
 
 ## ptc-runtime
 

@@ -697,6 +697,14 @@ async list(): Promise<AgentPreset[]>
  */
 async resolve(id?: string): Promise<AgentPreset>
 
+/**
+ * 为没有指定预设的新会话选出预设：先询问 `agent-preset/new-session`，没有可用的回答时使用默认预设。
+ * @param request - 新会话的目录，以及将被重新使用的空白会话。
+ * @returns 与 {@link resolve} 相同的结果。
+ * @throws RemoteError `agent-preset/no-default`，没有可用的回答且没有配置默认预设时。
+ */
+async resolveForNewSession(request: NewSessionPresetRequest): Promise<AgentPreset>
+
 /** Read one declaration's child plugin list as YAML, for viewing only.
  * @param agentPreset Preset identity.
  * @returns The declared composition beside its published metadata.
@@ -1360,6 +1368,27 @@ Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/s
 <a id="agent-preset-events"></a>
 
 ### `agent-preset/*` events
+
+<a id="agent-presetnew-session--waterfall"></a>
+
+#### `agent-preset/new-session` — waterfall
+
+为没有指定预设的新会话选择 Agent 预设；没有监听者回答时使用注册表的默认预设。 只在创建新会话或重新使用空白会话时询问，恢复和分叉会话沿用各自记录的预设。 回答的预设不存在或无法使用、或者监听者失败时，注册表写日志并使用默认预设。
+
+```ts cordis-catalog
+/**
+ * 为没有指定预设的新会话选择 Agent 预设；没有监听者回答时使用注册表的默认预设。
+ * 只在创建新会话或重新使用空白会话时询问，恢复和分叉会话沿用各自记录的预设。
+ * 回答的预设不存在或无法使用、或者监听者失败时，注册表写日志并使用默认预设。
+ * @mode waterfall
+ * @param request - 新会话的目录，以及将被重新使用的空白会话。
+ * @param next - 询问下一个监听者；最后得到 undefined。
+ * @returns 预设 id，或 undefined 表示不指定。
+ */
+'agent-preset/new-session'(request: NewSessionPresetRequest, next: () => Promise<string | undefined>): Promise<string | undefined>
+```
+
+Source: [`packages/preset/agent-preset-registry/src/types.ts`](../../packages/preset/agent-preset-registry/src/types.ts)
 
 <a id="agent-presetselected--emit"></a>
 

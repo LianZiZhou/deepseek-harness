@@ -982,6 +982,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Stores named kits of an Agent preset, prompt templates, and Skill and MCP server lists, and applies the selected kit when a Session starts.',
   },
   {
+    key: 'sessionDefaults',
+    pkg: 'session-defaults',
+    title: 'New session defaults',
+    mode: 'core',
+    note: 'Stores starting values by user, Workspace group, Workspace, provider, and model, and applies them to top-level Sessions until their first turn starts.',
+  },
+  {
     key: 'capabilityLibrary',
     pkg: 'capability-library',
     title: 'Skill and MCP server library',

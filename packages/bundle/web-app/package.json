@@ -192,6 +192,7 @@
     "@deepseek-ai/dsh-plugin-market": "workspace:*",
     "@deepseek-ai/dsh-progress-updates": "workspace:*",
     "@deepseek-ai/dsh-scenario-kits": "workspace:*",
+    "@deepseek-ai/dsh-session-defaults": "workspace:*",
     "@deepseek-ai/dsh-schedule": "workspace:*",
     "@deepseek-ai/dsh-session-log-export": "workspace:*",
     "@deepseek-ai/dsh-session-reference": "workspace:*",

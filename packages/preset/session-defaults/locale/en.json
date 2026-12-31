@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session defaults",
+    "description": "Choose the session mode, permission, model, reasoning effort, and starting text that new sessions begin with."
+  }
+}

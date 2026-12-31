@@ -58,6 +58,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'sandbox/mode',
   'scenario-kit/applied',
   'schedule/change',
+  'session-defaults/applied',
   'session-log-deepseek/delivery-accepted',
   'session/end-seed',
   'session/title',

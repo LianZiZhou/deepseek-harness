@@ -556,6 +556,30 @@ Types: [Agent](core.md) · [WorkspaceId](workspace.md)
 
 Source: [`packages/preset/scenario-kits/src/index.ts`](../../packages/preset/scenario-kits/src/index.ts)
 
+<a id="ctxsessiondefaults--sessiondefaultsservice"></a>
+
+### `ctx.sessionDefaults` — `SessionDefaultsService`
+
+保存分层默认值，并把它们应用到还没有开始第一轮的顶层会话。
+
+```ts cordis-catalog
+/**
+ * 读取设置页需要的全部 Host 数据。
+ * @returns 当前设置、版本、基线值和分组。
+ */
+@Remote('read') read(): Promise<SessionDefaultsView>
+
+/**
+ * 用编辑后的内容替换全部层。
+ * @param request - 新的设置，以及编辑所依据的版本。
+ * @returns 保存之后的内容。
+ * @throws RemoteError `session-defaults/invalid`、`session-defaults/conflict` 或 `session-defaults/read-only`。
+ */
+@Remote('save') async save(request: SessionDefaultsSaveRequest): Promise<SessionDefaultsView>
+```
+
+Source: [`packages/preset/session-defaults/src/index.ts`](../../packages/preset/session-defaults/src/index.ts)
+
 <a id="prompt-preset-events"></a>
 
 ### `prompt-preset/*` events
@@ -658,4 +682,24 @@ The stored kits or a project default changed. Payload-free because every consume
 ```
 
 Source: [`packages/preset/scenario-kits/src/types.ts`](../../packages/preset/scenario-kits/src/types.ts)
+
+<a id="session-defaults-events"></a>
+
+### `session-defaults/*` events
+
+<a id="session-defaultschanged--emit"></a>
+
+#### `session-defaults/changed` — emit
+
+SessionDefaultsView 中除 `revision` 以外的内容变了，使用者重新读取。
+
+```ts cordis-catalog
+/**
+ * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，使用者重新读取。
+ * @mode emit
+ */
+'session-defaults/changed'(): void
+```
+
+Source: [`packages/preset/session-defaults/src/types.ts`](../../packages/preset/session-defaults/src/types.ts)
 <!-- END GENERATED cordis-surface -->
