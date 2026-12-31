@@ -6,7 +6,7 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-c
  */
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import {
   EMPTY_INBOX_DISPLAY,
@@ -109,6 +109,7 @@ function kitFor(
   snapshot: SessionSnapshot,
   injected: Partial<Omit<QueueDockInjected, 'hooks'>> = {},
   recall = createSnapshotStore<ComposerRecall>({ revising: null, setAside: [] }),
+  confirmRemoval = true,
 ) {
   const renderText = createUserTextFixture()
   const renderFactorySlot: QueueDockProps['renderFactorySlot'] = (name, owner) => {
@@ -143,6 +144,7 @@ function kitFor(
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
     appendToDraft: vi.fn(() => true),
     useRecall: bindSnapshotSelector(recall),
+    useConfirmRemoval: bindSnapshotSelector(createSnapshotStore(confirmRemoval)),
     restoreSetAside: vi.fn(() => true),
     discardSetAside: vi.fn(),
     cancelRevision: vi.fn(),
@@ -231,7 +233,42 @@ describe('QueueDock', () => {
     fireEvent.click(view.getByRole('button', { name: zh['setAside.restore'] }))
     expect(restoreSetAside).toHaveBeenCalledExactlyOnceWith(7)
     fireEvent.click(view.getByRole('button', { name: zh['setAside.discard'] }))
+    expect(discardSetAside).not.toHaveBeenCalled()
+    fireEvent.click(within(view.getByRole('dialog', { name: zh['draft.discardSavedTitle'] })).getByRole('button', { name: commonZh.cancel }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: zh['setAside.discard'] }))
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: commonZh.delete }))
     expect(discardSetAside).toHaveBeenCalledExactlyOnceWith(7)
+    expect(view.queryByRole('dialog')).toBeNull()
+  })
+
+  it('withdraws the question once its set-aside draft is gone', () => {
+    const snap = snapshotWith([])
+    const source = liveSession(snap)
+    const entry = (id: number) => ({ id, draft: { text: `draft ${id}`, references: [] } })
+    const recall = createSnapshotStore<ComposerRecall>({ revising: null, setAside: [entry(1)] })
+    const view = render(<QueueDock {...kitFor(snap, {}, recall)} useSession={source.useSession} useProjection={source.useProjection} />)
+    fireEvent.click(view.getByRole('button', { name: zh['setAside.discard'] }))
+    expect(view.getByRole('dialog')).toBeTruthy()
+    act(() => { recall.set({ revising: null, setAside: [entry(2)] }) })
+    expect(view.queryByRole('dialog')).toBeNull()
+  })
+
+  it('clears and deletes at once while the confirmation is switched off', () => {
+    const snap = snapshotWith([])
+    const source = liveSession(snap)
+    const recall = createSnapshotStore<ComposerRecall>({
+      revising: { messageId: iid('sent'), original: 'sent text' }, setAside: [{ id: 7, draft: { text: 'idea', references: [] } }],
+    })
+    const discardSetAside = vi.fn()
+    const cancelRevision = vi.fn()
+    const view = render(<QueueDock {...kitFor(snap, { discardSetAside, cancelRevision }, recall, false)}
+      useSession={source.useSession} useProjection={source.useProjection} />)
+    fireEvent.click(view.getByRole('button', { name: zh['setAside.discard'] }))
+    fireEvent.click(view.getByRole('button', { name: zh['revision.cancel'] }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(discardSetAside).toHaveBeenCalledExactlyOnceWith(7)
+    expect(cancelRevision).toHaveBeenCalledOnce()
   })
 
   it('shows the revision in progress with a cancel action while the queue is empty', () => {
@@ -245,6 +282,9 @@ describe('QueueDock', () => {
       useSession={source.useSession} useProjection={source.useProjection} />)
     expect(view.getByText(zh['revision.banner'])).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: zh['revision.cancel'] }))
+    expect(cancelRevision).not.toHaveBeenCalled()
+    fireEvent.click(within(view.getByRole('dialog', { name: zh['draft.discardEditTitle'] }))
+      .getByRole('button', { name: zh['draft.discardEdit'] }))
     expect(cancelRevision).toHaveBeenCalledOnce()
     act(() => { recall.set({ revising: null, setAside: [] }) })
     expect(view.container.innerHTML).toBe('')
@@ -917,7 +957,7 @@ describe('QueueDock', () => {
     expect(queueDockEntry.inject).toEqual(['slots', 'conversation', 'sessions', 'uiConversation'])
     const register = vi.fn(() => () => undefined)
     const inject = vi.fn((_name: string, callback: () => () => void) => callback())
-    queueDockEntry.apply({ slots: { inject, register } } as never)
+    queueDockEntry.apply({ slots: { inject, register } } as never, { confirmRemoval: createSnapshotStore(true) })
     expect(inject).toHaveBeenCalledWith('conversation.input.dock', expect.any(Function))
     expect(register).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'conversation.input.dock', id: 'queue', order: 20 }),
@@ -935,7 +975,10 @@ describe('QueueDock', () => {
       binding: vi.fn((sessionId: SessionId) => sessionId === SID ? binding : undefined),
     }
     const register = vi.fn((_options: { inject: (sessionId: SessionId) => QueueDockInjected }, _component: unknown) => () => undefined)
-    queueDockEntry.apply({ slots: { inject: (_name: string, callback: () => unknown) => callback(), register }, sessions } as never)
+    queueDockEntry.apply(
+      { slots: { inject: (_name: string, callback: () => unknown) => callback(), register }, sessions } as never,
+      { confirmRemoval: createSnapshotStore(true) },
+    )
     const { appendToDraft } = register.mock.calls[0]![0].inject(SID)
 
     expect(appendToDraft('kept edit')).toBe(true)

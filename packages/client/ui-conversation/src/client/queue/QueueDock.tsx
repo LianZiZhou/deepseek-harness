@@ -15,6 +15,7 @@ import type { MessageId, UserMessage } from '@deepseek-ai/dsh-llm/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { UserTextFacts } from '../index.ts'
 import type { ComposerRecall } from '../contract/input.ts'
+import { DraftRemovalDialog } from '../DraftRemovalDialog.tsx'
 import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
@@ -46,6 +47,8 @@ export interface QueueDockInjected {
   hooks: {
     /** The Session composer's revision in progress and drafts set aside for a recalled message. */
     recall: ObservableSnapshot<ComposerRecall>
+    /** 清空或删除整份草稿前是否先确认。 */
+    confirmRemoval: ObservableSnapshot<boolean>
   }
   /** Move one set-aside draft back into the composer. @returns false while the composer is sending. */
   restoreSetAside: (id: number) => boolean
@@ -94,6 +97,9 @@ function QueueFile({ attachment, label }: { attachment: FileAttachmentRef; label
   )
 }
 
+/** 等待确认的操作；对应的编辑或暂存草稿不在了就作废。 */
+type DraftRemoval = { readonly edit: NonNullable<ComposerRecall['revising']> } | { readonly setAsideId: number }
+
 /** One durable queued image as a fixed-size thumbnail; a load failure keeps the empty placeholder. */
 function QueueThumb({ attachment, loadImage, label }: {
   attachment: ImageAttachmentRef
@@ -125,7 +131,7 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & InjectFac
  */
 export function QueueDock({
   useSession, updateQueue, notify, loadImage, appendToDraft, useRecall, restoreSetAside, discardSetAside,
-  cancelRevision, renderFactorySlot, t,
+  cancelRevision, useConfirmRemoval, renderFactorySlot, t,
 }: QueueDockProps) {
   const setAside = useRecall(state => state.setAside)
   const revising = useRecall(state => state.revising)
@@ -141,7 +147,16 @@ export function QueueDock({
   const [editing, setEditing] = useState<{ id: MessageId; text: string; original: string } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
+  const confirmRemoval = useConfirmRemoval(value => value)
+  const [removal, setRemoval] = useState<DraftRemoval | null>(null)
   const listId = useId()
+  const removeDraft = useCallback((target: DraftRemoval): void => {
+    setRemoval(null)
+    if ('edit' in target) cancelRevision()
+    else discardSetAside(target.setAsideId)
+  }, [cancelRevision, discardSetAside])
+  const requestRemoval = confirmRemoval ? setRemoval : removeDraft
+  const keepDraft = useCallback((): void => { setRemoval(null) }, [])
   const cancelEdit = useCallback((): void => { setEditing(null) }, [])
   const changeEdit = useCallback((text: string): void => {
     setEditing(current => current === null ? null : { ...current, text })
@@ -208,7 +223,7 @@ export function QueueDock({
                   type="button"
                   className={css.action}
                   aria-label={t('revision.cancel')}
-                  onClick={cancelRevision}
+                  onClick={() => { requestRemoval({ edit: revising }) }}
                 >
                   <IconCloseOutlineRegular size={14} />
                 </button>
@@ -457,7 +472,7 @@ export function QueueDock({
                     type="button"
                     className={css.action}
                     aria-label={t('setAside.discard')}
-                    onClick={() => { discardSetAside(entry.id) }}
+                    onClick={() => { requestRemoval({ setAsideId: entry.id }) }}
                   >
                     <IconTrashOutlineRegular size={14} />
                   </button>
@@ -467,6 +482,14 @@ export function QueueDock({
           ))}
         </ul>
       </div>
+      {removal !== null && 'edit' in removal && removal.edit === revising && (
+        <DraftRemovalDialog target={removal} title={t('draft.discardEditTitle')} description={t('draft.discardEditDescription')}
+          confirmLabel={t('draft.discardEdit')} onConfirm={removeDraft} onCancel={keepDraft} t={t} />
+      )}
+      {removal !== null && 'setAsideId' in removal && setAside.some(entry => entry.id === removal.setAsideId) && (
+        <DraftRemovalDialog target={removal} title={t('draft.discardSavedTitle')} description={t('draft.discardSavedDescription')}
+          confirmLabel={t('delete')} onConfirm={removeDraft} onCancel={keepDraft} t={t} />
+      )}
     </div>
   )
 }
@@ -475,7 +498,7 @@ export function QueueDock({
 export const queueDockEntry = {
   name: 'conversation-queue-dock',
   inject: ['slots', 'conversation', 'sessions', 'uiConversation'],
-  apply(ctx: Context): void {
+  apply(ctx: Context, { confirmRemoval }: { readonly confirmRemoval: ObservableSnapshot<boolean> }): void {
     ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
       name: 'conversation.input.dock',
       id: 'queue',
@@ -490,7 +513,7 @@ export const queueDockEntry = {
           updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
           notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),
-          hooks: { recall: conversation.input.for(actx).recall },
+          hooks: { recall: conversation.input.for(actx).recall, confirmRemoval },
           restoreSetAside: id => conversation.input.for(actx).restoreSetAside(id),
           discardSetAside: (id) => { conversation.input.for(actx).discardSetAside(id) },
           cancelRevision: () => { conversation.input.for(actx).cancelRevision() },
