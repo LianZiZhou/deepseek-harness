@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package is the browser half of prompt presets. Its Library page lists presets in the order they stack; each row switches on or off, drags to a new position, and opens a page with the preset's ordered rules, where it is a default, the models it matches, and what a new session gets. A switcher on the new-task screen and in the task header toggles presets for one task. Edits are staged until save. The Host answers every preview, against the task the main view shows. Without the Host's preset store, the page says so and the switcher does not appear.
+This package is the browser half of prompt presets. Its Library page lists presets in stacking order; each row switches on or off, drags to a new position, and opens a page with the preset's ordered rules, where it is a default, the models it matches, and what a new session gets. A switcher on the new-task screen and in the task header toggles presets for one task. Edits are staged until save. The Host answers every preview, against the task the main view shows. Without the Host's preset store, the page says so and the switcher does not appear.
 
 ## Table of Contents
 
