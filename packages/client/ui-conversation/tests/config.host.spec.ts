@@ -12,7 +12,7 @@ import {
 
 
 describe('ui-conversation host', () => {
-  it('registers, validates, and disposes the durable busy-Enter preference', async () => {
+  it('registers, validates, and disposes the durable composer preferences', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.use(SessionStore)
@@ -21,11 +21,14 @@ describe('ui-conversation host', () => {
     const configuration = await liveConfig(ctx, HostPlugin)
     const { fiber } = configuration
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, maxConcurrentFileUploads: 2,
+      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, separateWorkspaceDrafts: false, confirmDraftRemoval: true, maxConcurrentFileUploads: 2,
     })
-    await configuration.update({ busyEnter: 'steer' })
-    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', maxConcurrentFileUploads: 2 })
+    await configuration.update({ busyEnter: 'steer', separateWorkspaceDrafts: true, confirmDraftRemoval: false })
+    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
+      busyEnter: 'steer', separateWorkspaceDrafts: true, confirmDraftRemoval: false, maxConcurrentFileUploads: 2,
+    })
     await expect(configuration.update({ busyEnter: 'invalid' })).rejects.toThrow()
+    await expect(configuration.update({ separateWorkspaceDrafts: 'yes' })).rejects.toThrow()
     await fiber.dispose()
   })
 })

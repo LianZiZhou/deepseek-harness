@@ -6,6 +6,8 @@ import {
 } from '../src/client/input/submission-policy.ts'
 import type { ConversationSettings } from '../src/submission-settings.ts'
 
+const DEFAULTS: ConversationSettings = { busyEnter: 'queue', separateWorkspaceDrafts: false, confirmDraftRemoval: true }
+
 describe('resolveSubmitMode', () => {
   it('queues outside steer-capable busy state and applies the preference to the enter gesture', () => {
     expect(resolveSubmitMode('queue', false, 'enter', true)).toBe('queue')
@@ -57,17 +59,17 @@ describe('ComposerSubmissionPolicy', () => {
   it('adopts a Host preference without writing it back and leaves an identical write untouched', () => {
     const host = stubConfigForm<ConversationSettings>()
     const policy = new ComposerSubmissionPolicy(host.scope)
-    host.publish({ status: 'ready', value: { busyEnter: 'steer' }, revision: 1, writable: true })
+    host.publish({ status: 'ready', value: { ...DEFAULTS, busyEnter: 'steer' }, revision: 1, writable: true })
     expect(policy.busyEnter.getSnapshot()).toBe('steer')
     policy.setBusyEnter('steer')
     expect(host.set).not.toHaveBeenCalled()
-    host.publish({ value: { busyEnter: 'steer' }, revision: 2 })
+    host.publish({ value: { ...DEFAULTS, busyEnter: 'steer' }, revision: 2 })
     expect(policy.busyEnter.getSnapshot()).toBe('steer')
   })
 
   it('adopts a section already standing at construction', () => {
     const host = stubConfigForm<ConversationSettings>()
-    host.publish({ status: 'ready', value: { busyEnter: 'steer' }, revision: 1, writable: true })
+    host.publish({ status: 'ready', value: { ...DEFAULTS, busyEnter: 'steer' }, revision: 1, writable: true })
     const policy = new ComposerSubmissionPolicy(host.scope)
     expect(policy.busyEnter.getSnapshot()).toBe('steer')
   })
