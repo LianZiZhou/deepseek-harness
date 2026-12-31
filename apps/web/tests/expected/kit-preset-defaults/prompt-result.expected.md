@@ -13,8 +13,10 @@
   - button "模型：来自套装 · review"
   - button "推理强度：High" [disabled]: High
   - button "推理强度：来自套装 · review"
-  - text: 提示词预设 1 1 谨慎改动
-  - img "来自review"
-  - text: 基本要求
-  - img "来自全局、没有用上：被上面的一层替换"
-  - text: 技能 3 dsh-doc dsh-upgrade-plugin office MCP 服务器 0 无
+  - group "提示词预设":
+    - text: 提示词预设 1 1 谨慎改动
+    - img "来自review"
+    - text: 基本要求
+    - img "来自全局、没有用上：被上面的一层替换"
+  - group "技能": 技能 3 dsh-doc dsh-upgrade-plugin office
+  - group "MCP 服务器": MCP 服务器 0 无

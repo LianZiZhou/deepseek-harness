@@ -1,0 +1,30 @@
+- dialog "设置":
+  - text: 设置
+  - navigation:
+    - button "通用设置"
+    - button "会话模式"
+    - button "聊天框预设"
+    - button "上下文注入"
+    - button "上下文压缩"
+    - button "闲置上下文"
+    - button "限流恢复"
+    - button "草稿"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - banner:
+    - heading "聊天框预设" [level=2]
+  - button "会话模式：极简模式": 极简模式
+  - button "会话模式：来自全局"
+  - textbox "开场文字":
+    - /placeholder: 点这里写开场文字
+    - text: 先读 README
+  - img "开场文字：来自全局"
+  - button "权限：仅可查看": 仅可查看
+  - button "权限：来自全局"
+  - button "模型：Acme Large": Acme Large
+  - button "模型：来自全局"
+  - button "各层的默认"
+  - status: 4 处改动未保存
+  - button "还原"
+  - button "保存"

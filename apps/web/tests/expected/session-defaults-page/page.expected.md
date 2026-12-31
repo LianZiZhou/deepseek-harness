@@ -1,0 +1,97 @@
+- heading "新会话默认" [level=2]
+- button "更多操作"
+- radiogroup "编辑哪一层":
+  - radio "全局"
+  - radio "分组"
+  - radio "工作区" [checked]
+  - radio "供应商"
+  - radio "模型"
+- 'button "工作区: shop"': shop
+- button "会话模式：极简模式": 极简模式
+- button "会话模式：来自全局"
+- button "套装：前端评审": 前端评审
+- button "套装：来自前端"
+- text: 1 个预设
+- button "预览用的模型"
+- textbox "开场文字":
+  - /placeholder: 点这里写开场文字
+- text: 按严重程度列出问题
+- button "开场文字：来自套装 · 前端"
+- button "权限：仅可查看": 仅可查看
+- button "权限：来自套装 · 前端，盖住了全局"
+- button "模型：Origin Small": Origin Small
+- button "模型：来自shop"
+- button "推理强度：High": High
+- button "推理强度：来自shop"
+- status:
+  - text: 2 项没有用上，被上面的层盖住：
+  - button "前端 技能"
+  - button "套装 · 前端 技能"
+  - button "把这一层提到最上面"
+- text: 优先
+- button "层的次序"
+- text: 模式 权限 模型 强度 开场 套装 提示词 技能 MCP
+- list:
+  - listitem "Origin Small":
+    - button "移动「Origin Small」"
+    - button "Origin Small"
+  - listitem "Origin":
+    - button "移动「Origin」"
+    - button "Origin"
+  - listitem "前端":
+    - button "移动「前端」"
+    - button "前端"
+    - button "权限：仅可查看（来自套装）": 仅可查看
+    - button "开场文字：按严重程度列出问题（来自套装）": 按严重程度列出问题
+    - button "套装：前端评审": 前端评审
+    - button "提示词预设：谨慎改动（来自套装）": "+1"
+    - button "技能：−code-review、+web-design（来自套装）": −1
+    - button "MCP 服务器：−browser": −1
+  - listitem "shop":
+    - button "移动「shop」"
+    - button "shop" [pressed]
+    - button "模型：Origin Small": Origin Small
+    - button "推理强度：High": High
+    - button "技能：+code-review、−release-notes、−web-design": +1 −2
+    - button "MCP 服务器：−sentry": −1
+  - listitem "全局":
+    - button "移动「全局」"
+    - button "全局"
+    - button "会话模式：极简模式": 极简模式
+    - button "权限：完全权限（被套装 · 前端盖住）": 完全权限
+  - listitem "默认":
+    - button "移动「默认」"
+    - text: 默认
+    - button "默认值的来源"
+    - button "会话模式：标准模式（被全局盖住）" [disabled]: 标准模式
+    - button "权限：工作区内修改（被套装 · 前端盖住）" [disabled]: 工作区内修改
+    - button "模型：Origin Large（被shop盖住）" [disabled]: Origin Large
+- group "提示词预设":
+  - text: 提示词预设 1 1 谨慎改动
+  - button "来自套装 · 前端"
+  - button "添加提示词预设"
+- group "技能":
+  - text: 技能 4
+  - switch "web-design" [checked]
+  - button "由套装「前端评审」决定"
+  - button "web-design：沿用下面几层"
+  - switch "code-review"
+  - button "由分组「前端」决定"
+  - button "code-review：沿用下面几层"
+  - switch "dsh-doc" [checked]
+  - switch "dsh-upgrade-plugin" [checked]
+  - switch "office" [checked]
+  - switch "release-notes"
+  - button "由工作区的私有设置决定"
+  - button "release-notes：沿用下面几层"
+- group "MCP 服务器":
+  - text: MCP 服务器 0
+  - switch "browser"
+  - button "由分组「前端」决定"
+  - switch "sentry"
+  - button "由工作区的私有设置决定"
+  - button "sentry：沿用下面几层"
+- status: 「前端」移到第 3 位，共 6 层
+- status: 10 处改动未保存
+- button "还原"
+- button "保存"

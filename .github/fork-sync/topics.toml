@@ -433,8 +433,8 @@ title = "Composer presets: layered mode, permission, model, effort, starting tex
 paths = [
   "packages/preset/session-defaults/**",
   "packages/client/ui-session-defaults/**",
-  "apps/web/tests/{composer-presets,kit-preset-defaults}*",
-  "apps/web/tests/expected/{composer-presets,kit-preset-defaults}/**",
+  "apps/web/tests/{composer-presets,kit-preset-defaults,session-defaults-page}*",
+  "apps/web/tests/expected/{composer-presets,kit-preset-defaults,session-defaults-page}/**",
   "docs/persistence-changes/*-session-defaults-*",
 ]
 

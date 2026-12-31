@@ -1,4 +1,4 @@
-// 端到端场景：在设置里给各层填写新会话的聊天框，拖动次序看到预览变化，保存后新会话照此打开。
+// 端到端场景：在设置里填写全局的聊天框，接着在资源库里填写模型层，拖动次序看到预览变化，一起保存后新会话照此打开。
 // 用户删掉的开场文字在重新载入后不再出现；换用另一个模型时，模型那一层随之换掉。
 // 不调用模型：供应商由设置声明，只产生设置和会话的读写。
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,7 @@ import { connectFreshWorkspaceZh, openSettings, saveFailureShot, writeComposerDr
 
 /** 默认模型换成本场景声明的供应商。 */
 const OVERLAY = fileURLToPath(new URL('./default-model.overlay.yml', import.meta.url))
-const EXPECTED = fileURLToPath(new URL('./expected/composer-presets/page.expected.md', import.meta.url))
+const expected = (name: string): string => fileURLToPath(new URL(`./expected/composer-presets/${name}.expected.md`, import.meta.url))
 
 const provider = (displayName: string, models: readonly { id: string; name: string }[]) => ({
   displayName, api: 'openai-completions', baseURL: 'https://gateway.example/v1', models,
@@ -44,8 +44,11 @@ describe('web e2e: composer presets', () => {
   })
 
   const dialog = (): Locator => page.getByRole('dialog', { name: '设置' })
-  /** 预览里的控件；层列表中同名的单元格排在它后面。 */
-  const control = (field: string): Locator => dialog().getByRole('button', { name: new RegExp(`^${field}：`) }).first()
+  const library = (): Locator => page.getByRole('region', { name: '资源库', exact: true })
+  /** 正在编辑的页面：先是设置，然后是资源库。 */
+  let editor = dialog
+  /** 预览里的控件；层的表格中同名的单元格排在它后面。 */
+  const control = (field: string): Locator => editor().getByRole('button', { name: new RegExp(`^${field}：`) }).first()
   const choose = async (field: string, value: string): Promise<void> => {
     await control(field).click()
     await page.getByRole('menuitem', { name: value, exact: true }).click()
@@ -59,7 +62,7 @@ describe('web e2e: composer presets', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-presets'))
     await openSettings(page, 'zh')
     await dialog().getByRole('button', { name: '聊天框预设', exact: true }).click()
-    await dialog().getByText('点聊天框里的控件').waitFor()
+    await dialog().getByRole('button', { name: '各层的默认', exact: true }).waitFor()
 
     // 全局层。
     await choose('会话模式', '极简模式')
@@ -67,34 +70,39 @@ describe('web e2e: composer presets', () => {
     await choose('模型', 'Acme Large')
     await dialog().getByRole('textbox', { name: '开场文字' }).fill('先读 README')
 
+    // 改动带到资源库，那里可以编辑其余各层。
+    await compareOrRefreshGolden(expected('settings'), await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
+    await dialog().getByRole('button', { name: '各层的默认', exact: true }).click()
+    await dialog().waitFor({ state: 'hidden' })
+    editor = library
+    await expect.poll(() => control('模型').getAttribute('aria-label')).toBe('模型：Acme Large')
+
     // 两个模型各有自己的权限和开场文字。
-    await dialog().getByRole('radio', { name: '模型', exact: true }).click()
+    await library().getByRole('radio', { name: '模型', exact: true }).click()
     await choose('权限', '完全权限')
-    await dialog().getByRole('textbox', { name: '开场文字' }).fill('用大模型回答')
-    await dialog().getByRole('button', { name: /^模型.*Acme Large$/ }).first().click()
+    await library().getByRole('textbox', { name: '开场文字' }).fill('用大模型回答')
+    await library().getByRole('button', { name: /^模型.*Acme Large$/ }).first().click()
     await page.getByRole('menuitem', { name: 'Acme Small', exact: true }).click()
-    await dialog().getByRole('textbox', { name: '开场文字' }).fill('用小模型回答')
+    await library().getByRole('textbox', { name: '开场文字' }).fill('用小模型回答')
 
     // 把全局层拖到最上面：指着落点时预览已经换成全局的权限。
-    await dialog().getByRole('radio', { name: '全局', exact: true }).click()
+    await library().getByRole('radio', { name: '全局', exact: true }).click()
     await choose('预览用的模型', '跟随预设的模型')
     await expect.poll(() => control('权限').getAttribute('aria-label')).toBe('权限：完全权限')
-    const top = dialog().getByRole('listitem', { name: 'Acme Large' })
-    await dialog().getByLabel('移动「全局」').hover()
+    const top = library().getByRole('listitem', { name: 'Acme Large' })
+    await library().getByLabel('移动「全局」').hover()
     await page.mouse.down()
     // 第一次移动开始拖动，第二次才产生落点。
     await top.hover({ position: { x: 60, y: 4 } })
     await top.hover({ position: { x: 62, y: 5 } })
     await expect.poll(() => control('权限').getAttribute('aria-label')).toBe('权限：仅可查看')
     await page.mouse.up()
-    await expect.poll(() => dialog().getByRole('listitem').first().getAttribute('aria-label')).toBe('全局')
+    await expect.poll(() => library().locator('[data-library-page]').getByRole('listitem').first().getAttribute('aria-label')).toBe('全局')
     await page.mouse.move(0, 0)
-    await compareOrRefreshGolden(EXPECTED, await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
+    await compareOrRefreshGolden(expected('page'), await captureStableAria(page, '[data-library-page]', scaffold.workspaceCwd), webSnapshotMode())
 
-    await dialog().getByRole('button', { name: '保存', exact: true }).click()
-    await dialog().getByRole('button', { name: '保存', exact: true }).waitFor({ state: 'detached' })
-    await page.keyboard.press('Escape')
-    await dialog().waitFor({ state: 'hidden' })
+    await library().getByRole('button', { name: '保存', exact: true }).click()
+    await library().getByRole('button', { name: '保存', exact: true }).waitFor({ state: 'detached' })
 
     // 新工作区里的新会话。
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd, 'second')
