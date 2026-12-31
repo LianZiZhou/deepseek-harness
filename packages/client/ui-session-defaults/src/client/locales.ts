@@ -1,13 +1,15 @@
 /** 聊天框预设页的文案。 */
-import type { DefaultsField, DefaultsScopeKind } from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsScopeKind } from '@deepseek-ai/dsh-session-defaults/types'
+import type { ComposerField } from './layers.ts'
 
 /** 本页的文案键。 */
 export type SessionDefaultsKey =
-  | `layer.${DefaultsScopeKind}` | `field.${DefaultsField}` | `label.${DefaultsField}`
+  | `layer.${DefaultsScopeKind | 'session'}` | `field.${ComposerField}` | `label.${ComposerField}`
   | 'title' | 'scope' | 'field.named' | 'list.separator' | 'priority' | 'order.about' | 'order.rule' | 'order.drag'
   | 'order.move' | 'order.moved' | 'more' | 'order.restore' | 'default.about' | 'default.hint' | 'inherit'
   | 'preview.workspace' | 'preview.model' | 'preview.assume' | 'preview.follow' | 'composer.placeholder'
   | 'startText.placeholder' | 'startText.cleared' | 'stack.append' | 'stack.replace' | 'source.from' | 'source.over'
+  | 'source.kit' | 'value.kit'
   | 'value.overridden' | 'value.unusable' | 'unused' | 'unused.raise' | 'empty' | 'missing' | 'readOnly' | 'unsaved'
   | 'revert' | 'save' | 'saveFailed' | 'saveFailedReason' | 'conflict' | 'conflict.short' | 'reload' | 'loading'
   | 'loadFailed' | 'retry'
@@ -74,6 +76,9 @@ export const zh: Record<SessionDefaultsKey, string> = {
   loading: '正在载入',
   loadFailed: '没有读到设置',
   retry: '重试',
+  'layer.session': '会话',
+  'source.kit': '套装 · {layer}',
+  'value.kit': '{value}（来自套装）',
 }
 
 /** 英文。 */
@@ -138,6 +143,9 @@ export const en: Record<SessionDefaultsKey, string> = {
   loading: 'Loading',
   loadFailed: 'Couldn’t load these settings',
   retry: 'Try again',
+  'layer.session': 'This session',
+  'source.kit': 'Kit · {layer}',
+  'value.kit': '{value} (from a kit)',
 }
 
 /** 日文。 */
@@ -202,6 +210,9 @@ export const ja: Record<SessionDefaultsKey, string> = {
   loading: '読み込み中',
   loadFailed: '設定を読み込めませんでした',
   retry: '再試行',
+  'layer.session': 'このセッション',
+  'source.kit': 'キット · {layer}',
+  'value.kit': '{value}（キットから）',
 }
 
 /** 西班牙文。 */
@@ -266,6 +277,9 @@ export const es: Record<SessionDefaultsKey, string> = {
   loading: 'Cargando',
   loadFailed: 'No se pudieron cargar los ajustes',
   retry: 'Reintentar',
+  'layer.session': 'Esta sesión',
+  'source.kit': 'Kit · {layer}',
+  'value.kit': '{value} (de un kit)',
 }
 
 /** 法文。 */
@@ -330,6 +344,9 @@ export const fr: Record<SessionDefaultsKey, string> = {
   loading: 'Chargement',
   loadFailed: 'Impossible de charger les réglages',
   retry: 'Réessayer',
+  'layer.session': 'Cette session',
+  'source.kit': 'Kit · {layer}',
+  'value.kit': '{value} (depuis un kit)',
 }
 
 /** 德文。 */
@@ -394,6 +411,9 @@ export const de: Record<SessionDefaultsKey, string> = {
   loading: 'Wird geladen',
   loadFailed: 'Einstellungen konnten nicht geladen werden',
   retry: 'Erneut versuchen',
+  'layer.session': 'Diese Sitzung',
+  'source.kit': 'Kit · {layer}',
+  'value.kit': '{value} (aus einem Kit)',
 }
 
 /** 俄文。 */
@@ -458,6 +478,9 @@ export const ru: Record<SessionDefaultsKey, string> = {
   loading: 'Загрузка',
   loadFailed: 'Не удалось загрузить настройки',
   retry: 'Повторить',
+  'layer.session': 'Этот сеанс',
+  'source.kit': 'Набор · {layer}',
+  'value.kit': '{value} (из набора)',
 }
 
 /** 葡萄牙文。 */
@@ -522,4 +545,7 @@ export const pt: Record<SessionDefaultsKey, string> = {
   loading: 'Carregando',
   loadFailed: 'Não foi possível carregar as configurações',
   retry: 'Tentar novamente',
+  'layer.session': 'Esta sessão',
+  'source.kit': 'Kit · {layer}',
+  'value.kit': '{value} (de um kit)',
 }

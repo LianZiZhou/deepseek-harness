@@ -1,13 +1,13 @@
 /** 预览：按所选的工作区和模型算出聊天框会显示什么、每个值来自哪一层。合并规则全部来自 Host 使用的同一个解析函数。 */
-import { conflictsOf, DEFAULTS_FIELDS, planLayers, resolveDefaults, sameRoute } from '@deepseek-ai/dsh-session-defaults/resolve'
+import { conflictsOf, planLayers, resolveDefaults, sameRoute } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type {
-  ContributionEffect, DefaultsBaseline, DefaultsField, DefaultsScope, DefaultsScopeKind, ModelRoute, SessionDefaults,
-  SessionDefaultsSettings,
+  ContributionEffect, DefaultsBaseline, DefaultsData, DefaultsScope, DefaultsScopeKind, DefaultsSource, EditableScope, ModelRoute,
+  ResolvedDefaults,
 } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { layerName, layerShortName, modelAt, modelName, type Copy, type DefaultsCatalog, type ValueName } from './catalog.ts'
+import { layerShortName, modelAt, modelName, sourceName, type Copy, type DefaultsCatalog, type ValueName } from './catalog.ts'
 import { FIELDS } from './fields.ts'
-import { scopeKey } from './layers.ts'
+import { COMPOSER_FIELDS, scopeKey, sourceKey, type ComposerField } from './layers.ts'
 
 /** 预览的会话所在的位置；`route` 是假设会话换用的模型，不写入设置。 */
 export interface PreviewContext {
@@ -16,11 +16,12 @@ export interface PreviewContext {
   readonly route?: ModelRoute
 }
 
-/** 一层给出的一个值。 */
-export interface ValueSource extends ValueName {
-  readonly scope: DefaultsScope
+/** 一层或它选择的套装给出的一个值。 */
+export interface ValueSource extends ValueName, DefaultsSource {
   readonly key: string
-  /** 这一层的名称。 */
+  /** 给出值的层的标识；值由层自己填写时与 `key` 相同。 */
+  readonly layerKey: string
+  /** 来源的名称。 */
   readonly layer: string
   readonly effect: ContributionEffect
   /** 对应的菜单项 id。 */
@@ -35,57 +36,50 @@ export interface LayerRow {
   readonly name: string
 }
 
+/** 每个字段的来源，从最低到最高。 */
+export type ComposerSources = Readonly<Record<ComposerField, readonly ValueSource[]>>
+
 /** 聊天框预览的全部内容。 */
 export interface ComposerPreview {
   /** 从最高到最低。 */
   readonly rows: readonly LayerRow[]
-  /** 每个字段的来源，从最低到最高。 */
-  readonly sources: Readonly<Record<DefaultsField, readonly ValueSource[]>>
+  readonly sources: ComposerSources
   /** 会话使用的模型。 */
   readonly route: ModelRoute
-  /** 预览指定的模型的名称；没有指定时为 undefined。 */
-  readonly assumed?: ValueName
+  /** 会话实际使用、但不是由来源给出的值，例如假设会话换用的模型；没有时控件显示生效的来源。 */
+  readonly actual: Partial<Readonly<Record<ComposerField, ValueName>>>
   /** 各层选出的模型已不在目录里时，它的名称和改用的模型。 */
   readonly missing?: { readonly model: string; readonly fallback: string }
 }
 
-/** 没有用上的值，按盖住它的层归组。 */
+/** 没有用上的值，按盖住它的来源归组。 */
 export interface UnusedGroup {
-  readonly scope: DefaultsScope
-  readonly fields: readonly DefaultsField[]
+  readonly source: DefaultsSource
+  readonly fields: readonly ComposerField[]
 }
 
 /** 计算预览所需的数据。 */
 export interface PreviewInput {
-  readonly settings: SessionDefaultsSettings
-  readonly baseline: DefaultsBaseline
+  /** 各层、基线和套装的值。 */
+  readonly data: DefaultsData & { readonly baseline: DefaultsBaseline }
   readonly context: PreviewContext
   readonly catalog: DefaultsCatalog
 }
 
 /**
  * 算出聊天框预览。
- * @param input - 设置、基线、预览的位置和目录。
+ * @param input - 各层的数据、预览的位置和目录。
  * @param t - 文案。
  * @returns 预览内容。
  */
 export function previewOf(input: PreviewInput, t: Copy): ComposerPreview {
   const { context, catalog } = input
   const { layers, route, missing } = plan(input)
-  const given = new Map(layers.map(({ scope, values }) => [scopeKey(scope), values]))
-  const resolved = resolveDefaults(layers)
-  const sourcesOf = (field: DefaultsField): ValueSource[] => (resolved[field]?.contributions ?? []).flatMap(({ scope, effect }) => {
-    const key = scopeKey(scope)
-    const id = FIELDS[field].idOf(given.get(key) as SessionDefaults)
-    /* v8 ignore next -- 有贡献的层必然设了这个字段。 */
-    if (id === undefined) return []
-    return [{ ...FIELDS[field].nameOf(id, catalog, route), scope, key, effect, id, layer: layerName(scope, catalog, t) }]
-  })
   return {
     rows: rowsOf(input, route, t),
-    sources: Object.fromEntries(DEFAULTS_FIELDS.map(field => [field, sourcesOf(field)])) as Record<DefaultsField, ValueSource[]>,
+    sources: composerSources(resolveDefaults(layers), route, catalog, t),
     route,
-    ...context.route === undefined ? {} : { assumed: modelName(catalog, route) },
+    actual: context.route === undefined ? {} : { model: modelName(catalog, route) },
     ...missing === undefined ? {} : {
       missing: { model: modelName(catalog, missing).text, fallback: modelName(catalog, route).text },
     },
@@ -93,15 +87,37 @@ export function previewOf(input: PreviewInput, t: Copy): ComposerPreview {
 }
 
 /**
+ * 把解析结果里聊天框各字段的来源换成要显示的内容。
+ * @param resolved - 解析结果。
+ * @param route - 会话使用的模型。
+ * @param catalog - 页面目录。
+ * @param t - 文案。
+ * @returns 每个字段的来源。
+ */
+export function composerSources(resolved: ResolvedDefaults, route: ModelRoute, catalog: DefaultsCatalog, t: Copy): ComposerSources {
+  const sourcesOf = (field: ComposerField): readonly ValueSource[] => (resolved[field]?.contributions ?? []).flatMap((contribution) => {
+    const { effect, scope, value, via } = contribution
+    const id = FIELDS[field].idOf({ [field]: value })
+    /* v8 ignore next -- 来源总是带着这个字段的值。 */
+    if (id === undefined) return []
+    return [{
+      ...FIELDS[field].nameOf(id, catalog, route), effect, id, scope, ...via === undefined ? {} : { via },
+      key: sourceKey(contribution), layerKey: scopeKey(scope), layer: sourceName(contribution, catalog, t),
+    }]
+  })
+  return Object.fromEntries(COMPOSER_FIELDS.map(field => [field, sourcesOf(field)])) as Record<ComposerField, readonly ValueSource[]>
+}
+
+/**
  * 列出每一层在预览位置上的对象。
- * @param input - 设置、预览的位置和目录。
+ * @param input - 各层的数据、预览的位置和目录。
  * @param route - 会话使用的模型。
  * @param t - 文案。
  * @returns 从最高到最低的层。
  */
 export function rowsOf(input: PreviewInput, route: ModelRoute, t: Copy): readonly LayerRow[] {
-  const { settings, context, catalog } = input
-  return [...settings.order].reverse().map((kind) => {
+  const { data, context, catalog } = input
+  return [...data.settings.order].reverse().map((kind) => {
     const scope = scopeIn(kind, context, route)
     if (scope === undefined) return { kind, name: t(`layer.${kind}`) }
     return { kind, scope, key: scopeKey(scope), name: layerShortName(scope, catalog, t) }
@@ -118,7 +134,7 @@ export function appliedSource(sources: readonly ValueSource[]): ValueSource | un
 }
 
 /**
- * 找出被生效值盖住的层；默认层总是会被盖住，不计入。
+ * 找出被生效值盖住的来源；默认层总是会被盖住，不计入。
  * @param sources - 一个字段的来源。
  * @returns 被盖住的来源。
  */
@@ -128,16 +144,18 @@ export function overriddenSources(sources: readonly ValueSource[]): readonly Val
 
 /**
  * 列出一层设了却没有用上的字段。
- * @param input - 设置、基线、预览的位置和目录。
+ * @param input - 各层的数据、预览的位置和目录。
  * @param scope - 正在编辑的层。
  * @returns 按盖住它的层归组。
  */
 export function unusedOf(input: PreviewInput, scope: DefaultsScope): readonly UnusedGroup[] {
   const key = scopeKey(scope)
-  const lost = conflictsOf(resolveDefaults(plan(input).layers))
-    .filter(({ overridden }) => overridden.some(entry => scopeKey(entry) === key))
-  return Array.from(Map.groupBy(lost, ({ applied }) => scopeKey(applied)).values(), entries => ({
-    scope: (entries[0] as typeof entries[number]).applied,
+  const lost = conflictsOf(resolveDefaults(plan(input).layers)).flatMap(({ applied, field, overridden }) => {
+    const shown = COMPOSER_FIELDS.find(name => name === field)
+    return shown !== undefined && overridden.some(entry => sourceKey(entry) === key) ? [{ applied, field: shown }] : []
+  })
+  return Array.from(Map.groupBy(lost, ({ applied }) => sourceKey(applied)).values(), entries => ({
+    source: (entries[0] as typeof entries[number]).applied,
     fields: entries.map(({ field }) => field),
   }))
 }
@@ -156,16 +174,15 @@ export function placeOf(catalog: DefaultsCatalog, workspaceId: WorkspaceId | und
 
 /**
  * 选中一层后，把预览移到这一层会参与的位置。
- * @param input - 设置、基线、当前的位置和目录。
+ * @param input - 各层的数据、当前的位置和目录。
  * @param scope - 选中的层。
  * @returns 新的位置。
  */
-export function contextFor(input: PreviewInput, scope: DefaultsScope): PreviewContext {
+export function contextFor(input: PreviewInput, scope: EditableScope): PreviewContext {
   const { catalog, context } = input
   const { route: _route, ...place } = context
   const followed = (): ModelRoute => plan({ ...input, context: place }).route
   switch (scope.kind) {
-    case 'default':
     case 'user': return context
     case 'workspace': return placeOf(catalog, scope.workspaceId)
     case 'group': {
@@ -206,12 +223,13 @@ export function scopeIn(kind: DefaultsScopeKind, context: PreviewContext, route:
 
 /** 与 Host 相同：各层选出的模型不可用时，按默认模型重新排。 */
 function plan(
-  { settings, baseline, context, catalog }: PreviewInput,
+  { data, context, catalog }: PreviewInput,
 ): ReturnType<typeof planLayers> & { route: ModelRoute; missing?: ModelRoute } {
-  const planned = planLayers(settings, baseline, context)
+  const planned = planLayers(data, context)
   const { route } = planned
+  const { model: fallback } = data.baseline
   // 目录还没有读到时，不能断定模型已经不在了。
   const usable = catalog.providers === undefined || modelAt(catalog, route) !== undefined
-  if (context.route !== undefined || usable || sameRoute(route, baseline.model)) return planned
-  return { ...planLayers(settings, baseline, { ...context, route: baseline.model }), missing: route }
+  if (context.route !== undefined || usable || sameRoute(route, fallback)) return planned
+  return { ...planLayers(data, { ...context, route: fallback }), missing: route }
 }

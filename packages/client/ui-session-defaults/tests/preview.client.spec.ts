@@ -1,16 +1,16 @@
 /** 预览、层和目录的计算；合并规则来自 Host 的解析函数，这里只测换算和显示。 */
 import { describe, expect, it } from 'vitest'
-import type { DefaultsScope, SessionDefaultsSettings } from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsScope, EditableScope, KitDefaults, SessionDefaultsSettings } from '@deepseek-ai/dsh-session-defaults/types'
 import {
   layerName, layerShortName, modelChoices, modelName, providerName, routeId, routeOf, type DefaultsCatalog,
 } from '../src/client/catalog.ts'
 import { FIELDS } from '../src/client/fields.ts'
-import { scopeKey, valuesAt, withValuesAt } from '../src/client/layers.ts'
+import { scopeKey, sourceIcon, sourceKey } from '../src/client/layers.ts'
 import {
   appliedSource, contextFor, overriddenSources, placeOf, previewOf, rowsOf, unusedOf, type PreviewContext, type PreviewInput,
 } from '../src/client/preview.ts'
 import {
-  APP, BASELINE, BIG, catalogOf, copy, FLASH, FRONT, IDLE, NOTES, PERMISSIONS, PRO, READY_MODES, settingsOf, SITE,
+  APP, BASELINE, BIG, catalogOf, copy, FLASH, FRONT, IDLE, NOTES, PERMISSIONS, PRO, READY_MODES, SITE, viewOf,
 } from './fixture.client.tsx'
 
 const SCOPES: readonly DefaultsScope[] = [
@@ -26,33 +26,20 @@ function input(
   context: PreviewContext = { workspaceId: APP, groupId: FRONT },
   catalog: DefaultsCatalog = catalogOf(),
 ): PreviewInput {
-  return { settings: settingsOf(settings), baseline: BASELINE, context, catalog }
+  return { data: viewOf(settings), context, catalog }
 }
 
 describe('layers', () => {
-  it.each(SCOPES)('writes and reads the values of one $kind and leaves the others alone', (scope) => {
-    const others = SCOPES.filter(other => other !== scope)
-    const filled = others.reduce((settings, other) => withValuesAt(settings, other, { permission: other.kind }), settingsOf())
-    expect(valuesAt(filled, scope)).toEqual({})
-    const written = withValuesAt(filled, scope, { reasoningEffort: 'low' })
-    expect(valuesAt(written, scope)).toEqual({ reasoningEffort: 'low' })
-    for (const other of others) expect(valuesAt(written, other)).toEqual({ permission: other.kind })
-  })
-
-  it('drops a model from provider and model layers', () => {
-    const scope: DefaultsScope = { kind: 'provider', provider: 'other' }
-    expect(valuesAt(withValuesAt(settingsOf(), scope, { model: BIG, permission: 'ask' }), scope)).toEqual({ permission: 'ask' })
-  })
-
-  it('keeps the default layer out of the settings', () => {
-    const settings = settingsOf({ user: { permission: 'ask' } })
-    expect(valuesAt(settings, { kind: 'default' })).toEqual({})
-    expect(withValuesAt(settings, { kind: 'default' }, { permission: 'write' })).toBe(settings)
-  })
-
   it('gives every object of every layer its own key', () => {
-    const scopes: DefaultsScope[] = [{ kind: 'default' }, ...SCOPES, { kind: 'model', ...FLASH }, { kind: 'workspace', workspaceId: SITE }]
+    const scopes: DefaultsScope[] = [{ kind: 'session' }, { kind: 'default' }, ...SCOPES, { kind: 'model', ...FLASH }, { kind: 'workspace', workspaceId: SITE }]
     expect(new Set(scopes.map(scopeKey)).size).toBe(scopes.length)
+  })
+
+  it('tells the values of a layer from those of the kit it chose', () => {
+    const scope: DefaultsScope = { kind: 'user' }
+    expect(sourceKey({ scope })).toBe(scopeKey(scope))
+    expect(sourceKey({ scope, via: 'review' })).not.toBe(scopeKey(scope))
+    expect(sourceIcon({ scope })).not.toBe(sourceIcon({ scope, via: 'review' }))
   })
 })
 
@@ -60,7 +47,7 @@ describe('catalog', () => {
   it('names every layer, and falls back to ids for objects that are gone', () => {
     const catalog = catalogOf()
     const names = (scopes: readonly DefaultsScope[]) => scopes.map(scope => layerName(scope, catalog, copy))
-    expect(names([{ kind: 'default' }, ...SCOPES])).toEqual(['Default', 'Global', 'Front', 'App', 'DeepSeek', 'DeepSeek-Pro'])
+    expect(names([{ kind: 'session' }, { kind: 'default' }, ...SCOPES])).toEqual(['This session', 'Default', 'Global', 'Front', 'App', 'DeepSeek', 'DeepSeek-Pro'])
     expect(names([
       { kind: 'group', groupId: 'g' as typeof FRONT }, { kind: 'workspace', workspaceId: 'w' as typeof APP }, { kind: 'provider', provider: 'p' },
     ])).toEqual(['g', 'w', 'p'])
@@ -117,6 +104,9 @@ describe('fields', () => {
     expect(effort.nameOf('low', catalog, PRO)).toEqual({ text: 'Low', short: 'Low', usable: true })
     expect(effort.nameOf('low', catalog, BIG).usable).toBe(false)
     expect(effort.nameOf('low', catalog, { provider: 'x', model: 'x' })).toEqual({ text: 'low', short: 'low', usable: true })
+    expect(effort.choices(catalog, undefined)[0]?.choices.map(({ label }) => label)).toEqual(['High', 'Low'])
+    expect(effort.nameOf('low', catalog, undefined)).toEqual({ text: 'Low', short: 'Low', usable: true })
+    expect(effort.choices(catalogOf({ models: { value: null, status: 'loading', error: null } }), undefined)[0]?.choices).toEqual([])
   })
 })
 
@@ -144,7 +134,24 @@ describe('preview', () => {
     expect(preview.missing).toEqual({ model: 'gone', fallback: 'DeepSeek-Pro' })
     expect(preview.route).toEqual(PRO)
     expect(previewOf(input(settings, {}, catalogOf({ models: { value: null, status: 'loading', error: null } })), copy).missing).toBeUndefined()
-    expect(previewOf({ ...input(), baseline: { ...BASELINE, model: settings.user.model } }, copy).missing).toBeUndefined()
+    const baseline = { ...BASELINE, model: settings.user.model }
+    expect(previewOf({ ...input(), data: viewOf({}, { baseline }) }, copy).missing).toBeUndefined()
+  })
+
+  it('shows the values of a kit as coming from the layer that chose it', () => {
+    const review: KitDefaults = {
+      agentPreset: 'chat', permission: 'write', startText: { mode: 'append', text: 'List the problems' }, promptTemplates: [],
+    }
+    const data = viewOf({ user: { startText: { mode: 'append', text: 'Hi' } }, groups: { [FRONT]: { kit: 'review', permission: 'auto' } } }, { kits: { review } })
+    const { sources } = previewOf({ ...input(), data }, copy)
+    expect(appliedSource(sources.agentPreset)).toMatchObject({ layer: 'Kit · Front', text: 'Chat', via: 'review' })
+    expect(sources.startText.map(({ layer, text }) => [layer, text])).toEqual([['Global', 'Hi'], ['Kit · Front', 'List the problems']])
+    expect(appliedSource(sources.permission)).toMatchObject({ layer: 'Front', text: 'Auto' })
+    expect(overriddenSources(sources.permission).map(({ layer }) => layer)).toEqual(['Kit · Front'])
+    const unused = viewOf({ user: { agentPreset: 'standard' }, groups: { [FRONT]: { kit: 'review' } } }, { kits: { review } })
+    expect(unusedOf({ ...input(), data: unused }, { kind: 'user' })).toEqual([
+      { source: { scope: { kind: 'group', groupId: FRONT }, via: 'review' }, fields: ['agentPreset'] },
+    ])
   })
 
   it('groups the unused values of a layer by the layer that covers them', () => {
@@ -153,8 +160,8 @@ describe('preview', () => {
       workspaces: { [APP]: { permission: 'auto', agentPreset: 'standard' } }, providers: { deepseek: { defaults: { reasoningEffort: 'high' } } },
     }
     expect(unusedOf(input(settings), { kind: 'user' })).toEqual([
-      { scope: { kind: 'workspace', workspaceId: APP }, fields: ['agentPreset', 'permission'] },
-      { scope: { kind: 'provider', provider: 'deepseek' }, fields: ['reasoningEffort'] },
+      { source: { scope: { kind: 'workspace', workspaceId: APP } }, fields: ['agentPreset', 'permission'] },
+      { source: { scope: { kind: 'provider', provider: 'deepseek' } }, fields: ['reasoningEffort'] },
     ])
     expect(unusedOf(input(settings), { kind: 'workspace', workspaceId: APP })).toEqual([])
   })
@@ -168,10 +175,9 @@ describe('preview place', () => {
   })
 
   it('moves to a place where the picked layer takes part', () => {
-    const at = (scope: DefaultsScope, context: PreviewContext, settings = {}) => contextFor(input(settings, context), scope)
+    const at = (scope: EditableScope, context: PreviewContext, settings = {}) => contextFor(input(settings, context), scope)
     const notes = { workspaceId: NOTES }
     expect(at({ kind: 'user' }, notes)).toBe(notes)
-    expect(at({ kind: 'default' }, notes)).toBe(notes)
     expect(at({ kind: 'workspace', workspaceId: SITE }, { ...notes, route: BIG })).toEqual({ workspaceId: SITE, groupId: FRONT })
     expect(at({ kind: 'group', groupId: FRONT }, notes)).toEqual({ workspaceId: APP, groupId: FRONT })
     expect(at({ kind: 'group', groupId: IDLE }, notes)).toEqual({ groupId: IDLE })
@@ -180,7 +186,7 @@ describe('preview place', () => {
   })
 
   it('assumes a model only when the presets do not already lead to the picked provider or model', () => {
-    const at = (scope: DefaultsScope, context: PreviewContext) => contextFor(input({}, context), scope)
+    const at = (scope: EditableScope, context: PreviewContext) => contextFor(input({}, context), scope)
     const assumed = { workspaceId: NOTES, route: BIG }
     expect(at({ kind: 'provider', provider: 'other' }, assumed)).toBe(assumed)
     expect(at({ kind: 'provider', provider: 'deepseek' }, assumed)).toEqual({ workspaceId: NOTES })

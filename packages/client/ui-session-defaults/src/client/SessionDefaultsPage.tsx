@@ -8,15 +8,15 @@ import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selecti
 import type { AgentPresetSettingsState } from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import type { PermissionCatalogState, PermissionDefaults, PermissionModeMap } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { DEFAULT_ORDER, hasDefaults } from '@deepseek-ai/dsh-session-defaults/resolve'
+import { DEFAULT_ORDER, hasDefaults, valuesAt, withValuesAt } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type {
-  DefaultsField, DefaultsScope, DefaultsScopeKind, ModelRoute, SessionDefaults, SessionDefaultsSettings, SessionDefaultsView, StartText,
+  DefaultsScope, DefaultsScopeKind, EditableScope, ModelRoute, SessionDefaults, SessionDefaultsSettings, SessionDefaultsView, StartText,
 } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { buildCatalog } from './catalog.ts'
-import { Composer, type Highlight } from './Composer.tsx'
+import { Composer, type EditedLayer, type Highlight } from './Composer.tsx'
 import { FIELDS } from './fields.ts'
-import { scopeKey, valuesAt, withValuesAt } from './layers.ts'
+import { isEditable, scopeKey, type ComposerField } from './layers.ts'
 import { LayerStack } from './LayerStack.tsx'
 import type { SaveProblem, SessionDefaultsController, SessionDefaultsPageState } from './page-store.ts'
 import { contextFor, placeOf, previewOf, rowsOf, unusedOf, type LayerRow, type PreviewContext, type PreviewInput } from './preview.ts'
@@ -82,7 +82,7 @@ export function SessionDefaultsPage(props: SessionDefaultsPageProps): ReactNode 
 
 /** 正在编辑的层和预览的位置；关闭页面后不保留。 */
 interface Selection {
-  readonly scope: DefaultsScope
+  readonly scope: EditableScope
   /** 用户还没有换过位置时为 undefined。 */
   readonly context: PreviewContext | undefined
 }
@@ -100,7 +100,7 @@ function Editor({
   const permissionModes = usePermissionModes(value => value)
   const models = useModels(value => value)
   const workspaces = useWorkspaces(value => value.items)
-  const { baseline, groups, writable } = view
+  const { groups, writable } = view
   const catalog = useMemo(
     () => buildCatalog({ modes, modeName, permissions, permissionChoice, models, workspaces, groups }),
     // permissionChoice 和 modeName 的结果随权限注册表和文案变化，所以依赖里有 permissionModes 和 t。
@@ -114,10 +114,10 @@ function Editor({
   const editingKey = scopeKey(scope)
   const settled = useMemo((): PreviewInput => {
     const context = selection.context ?? placeOf(catalog, opened ?? catalog.workspaces[0]?.id)
-    const input = { settings, baseline, catalog, context }
+    const input = { data: { ...view, settings }, catalog, context }
     // 编辑供应商或模型时，次序和其他层的改动都可能换掉会话的模型；预览要始终停在正在编辑的这个模型上。
     return scope.kind === 'provider' || scope.kind === 'model' ? { ...input, context: contextFor(input, scope) } : input
-  }, [baseline, catalog, opened, scope, selection.context, settings])
+  }, [catalog, opened, scope, selection.context, settings, view])
   const { context } = settled
   const route = previewOf(settled, t).route
   const rows = useMemo(() => rowsOf(settled, route, t), [route, settled, t])
@@ -145,21 +145,26 @@ function Editor({
   }, [dragging])
   // 拖动时聊天框和各格先显示落在这里的结果；松手才改次序。
   const dropped = droppedOrder(kinds, order)
-  const shown = dropped === undefined ? settled : { ...settled, settings: { ...settings, order: [...dropped].reverse() } }
+  const shown = dropped === undefined ? settled : {
+    ...settled, data: { ...settled.data, settings: { ...settings, order: [...dropped].reverse() } },
+  }
   const preview = previewOf(shown, t)
 
   const pick = useCallback((next: DefaultsScope): void => {
+    // 默认层的来源不能点，这里只是把类型收窄。
+    /* v8 ignore next */
+    if (!isEditable(next)) return
     setHighlight({})
     setSelection({ scope: next, context: contextFor(settled, next) })
   }, [settled])
   const moveTo = useCallback((next: PreviewContext): void => { setSelection({ scope, context: next }) }, [scope])
-  const write = useCallback((field: DefaultsField, values: SessionDefaults): void => {
+  const write = useCallback((field: ComposerField, values: SessionDefaults): void => {
     edit((current) => {
       const { [field]: _previous, ...others } = valuesAt(current, scope)
       return withValuesAt(current, scope, { ...others, ...values })
     })
   }, [edit, scope])
-  const choose = useCallback((field: DefaultsField, id: string | undefined): void => {
+  const choose = useCallback((field: ComposerField, id: string | undefined): void => {
     const apply = (): void => {
       // 换了预设的模型，就让预览跟随它。
       if (field === 'model') {
@@ -187,6 +192,9 @@ function Editor({
   }, [place, scope.kind])
   const restoreOrder = useCallback((): void => { reorder([...DEFAULT_ORDER].reverse()) }, [reorder])
   const editable = writable && !state.saving
+  const editing: EditedLayer = {
+    scope, key: editingKey, own: valuesAt(settings, scope), writable: editable, onChoose: choose, onStartText: writeStartText,
+  }
   return (
     <div className={css.page}>
       <PageHeading title={t('title')}>
@@ -207,9 +215,8 @@ function Editor({
         )}
         {preview.missing !== undefined && <Strip tone="warning"><span className={css.stripText}>{t('missing', preview.missing)}</span></Strip>}
         {writable && !hasDefaults(settings) && !state.dirty && <Strip><span className={css.stripText}>{t('empty')}</span></Strip>}
-        <Composer preview={preview} catalog={catalog} context={context} editing={scope} editingKey={editingKey}
-          own={valuesAt(settings, scope)} writable={editable} highlight={highlight} onHighlight={setHighlight} onJump={pick}
-          onChoose={choose} onStartText={writeStartText}
+        <Composer preview={preview} catalog={catalog} context={context} editing={editing}
+          highlight={highlight} onHighlight={setHighlight} onJump={pick}
           onWorkspace={showWorkspace} onRoute={showRoute} t={t} />
         <Unused unused={unusedOf(shown, scope)} catalog={catalog} onPick={pick} t={t}
           onRaise={editable && kinds[0] !== scope.kind ? raise : undefined} />

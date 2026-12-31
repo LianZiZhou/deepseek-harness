@@ -1,16 +1,16 @@
 /** 范围条：选择编辑哪一层，以及这一层的哪个对象。 */
 import { useCallback, type ReactNode } from 'react'
 import { ChoiceMenu, SegmentedControl, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { DefaultsScope, ModelRoute } from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsScope, EditableScope, ModelRoute } from '@deepseek-ai/dsh-session-defaults/types'
 import { layerName, modelChoices, routeId, type Copy, type DefaultsCatalog } from './catalog.ts'
-import { menuEntries } from './Composer.tsx'
+import { menuEntries } from './ComposerParts.tsx'
 import { EDITABLE_KINDS, LAYERS, scopeKey, type EditableKind } from './layers.ts'
 import { scopeIn, type PreviewContext } from './preview.ts'
 import css from './SessionDefaultsPage.module.css'
 
 /** 范围条的属性。 */
 export interface ScopeBarProps {
-  readonly editing: DefaultsScope
+  readonly editing: EditableScope
   readonly catalog: DefaultsCatalog
   readonly context: PreviewContext
   readonly route: ModelRoute
@@ -44,7 +44,7 @@ export function ScopeBar({ editing, catalog, context, route, onPick, t }: ScopeB
   const Icon = LAYERS[editing.kind].icon
   return (
     <div className={css.scopeBar}>
-      <SegmentedControl id="session-defaults-scope" kind="radio" className={css.scope} label={t('scope')} value={editing.kind as EditableKind}
+      <SegmentedControl id="session-defaults-scope" kind="radio" className={css.scope} label={t('scope')} value={editing.kind}
         options={EDITABLE_KINDS.map(kind => ({
           value: kind, label: t(`layer.${kind}`), disabled: kind !== 'user' && targetsOf(kind, catalog).length === 0,
         }))}
@@ -58,10 +58,8 @@ export function ScopeBar({ editing, catalog, context, route, onPick, t }: ScopeB
   )
 }
 
-function targetsOf(kind: DefaultsScope['kind'], { groups, workspaces, providers = [] }: DefaultsCatalog): readonly ScopeTarget[] {
+function targetsOf(kind: EditableKind, { groups, workspaces, providers = [] }: DefaultsCatalog): readonly ScopeTarget[] {
   switch (kind) {
-    /* v8 ignore next -- 默认层不能编辑。 */
-    case 'default':
     case 'user': return []
     case 'group': return groups.map(({ id, name }) => target({ kind, groupId: id }, name))
     case 'workspace': return workspaces.map(({ id, name }) => target({ kind, workspaceId: id }, name))

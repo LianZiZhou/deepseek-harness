@@ -1,14 +1,13 @@
 /** 层的列表：从最高到最低，每一格是这一层给某个字段的值；拖动行改变优先次序。 */
 import type { ReactNode } from 'react'
 import {
-  HintMark, IconArrowBigUpOutlineRegular, OrderedRow, Tooltip, type RowOrder,
+  HintMark, IconArrowBigUpOutlineRegular, IconLayersOutlineRegular, OrderedRow, Tooltip, type RowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { DEFAULTS_FIELDS } from '@deepseek-ai/dsh-session-defaults/resolve'
-import type { DefaultsField, DefaultsScope } from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsScope } from '@deepseek-ai/dsh-session-defaults/types'
 import type { Copy } from './catalog.ts'
 import type { Highlight } from './Composer.tsx'
 import { FIELDS } from './fields.ts'
-import { LAYERS } from './layers.ts'
+import { COMPOSER_FIELDS, LAYERS, type ComposerField } from './layers.ts'
 import { appliedSource, overriddenSources, type ComposerPreview, type LayerRow } from './preview.ts'
 import css from './LayerStack.module.css'
 
@@ -39,7 +38,7 @@ export function LayerStack({ rows, preview, order, editingKey, highlight, onHigh
           {t('priority')}
           <HintMark label={t('order.about')} text={t('order.rule')} />
         </span>
-        {DEFAULTS_FIELDS.map((field) => {
+        {COMPOSER_FIELDS.map((field) => {
           const Icon = FIELDS[field].icon
           return (
             <Tooltip key={field} label={t(`label.${field}`)} side="top" delayMs={300} portal>
@@ -59,7 +58,7 @@ export function LayerStack({ rows, preview, order, editingKey, highlight, onHigh
               onPointerEnter={() => { onHighlight(row.key === undefined ? {} : { key: row.key }) }}
               onPointerLeave={() => { onHighlight({}) }}>
               <LayerButton row={row} current={row.key === editingKey} onPick={onPick} t={t} />
-              {DEFAULTS_FIELDS.map(field => <LayerCell key={field} field={field} row={row} preview={preview} onPick={onPick} t={t} />)}
+              {COMPOSER_FIELDS.map(field => <LayerCell key={field} field={field} row={row} preview={preview} onPick={onPick} t={t} />)}
             </div>
           </OrderedRow>
         ))}
@@ -92,14 +91,15 @@ function LayerButton({ row: { kind, scope, name }, current, onPick, t }: {
 }
 
 function LayerCell({ field, row, preview, onPick, t }: {
-  readonly field: DefaultsField
+  readonly field: ComposerField
   readonly row: LayerRow
   readonly preview: ComposerPreview
   readonly onPick: (scope: DefaultsScope) => void
   readonly t: Copy
 }): ReactNode {
   const sources = preview.sources[field]
-  const source = sources.find(({ key }) => key === row.key)
+  // 层自己的值盖住它所选套装的值，所以优先显示层自己的。
+  const source = sources.find(({ key }) => key === row.key) ?? sources.find(({ layerKey }) => layerKey === row.key)
   const readOnly = row.kind === 'default'
   if (source === undefined) {
     const unavailable = !readOnly && !LAYERS[row.kind].fields.includes(field)
@@ -107,7 +107,8 @@ function LayerCell({ field, row, preview, onPick, t }: {
   }
   const covering = source.effect === 'overridden' ? appliedSource(sources) : undefined
   const value = source.text === '' ? t('startText.cleared') : source.text
-  const label = describe(value, source.usable, covering?.layer, t)
+  const described = describe(value, source.usable, covering?.layer, t)
+  const label = source.via === undefined ? described : t('value.kit', { value: described })
   // 默认层的值只有盖住别的层时才按生效的值显示，否则保持不起眼。
   const plain = readOnly && (source.effect === 'overridden' || overriddenSources(sources).length === 0)
   const Icon = source.icon ?? FIELDS[field].icon
@@ -116,6 +117,7 @@ function LayerCell({ field, row, preview, onPick, t }: {
       <Tooltip label={label} side="top" delayMs={300} portal>
         <button type="button" className={css.value} data-effect={plain ? 'plain' : source.effect} data-gone={!source.usable || undefined} aria-disabled={readOnly || undefined}
           aria-label={t('field.named', { field: t(`label.${field}`), value: label })} onClick={() => { if (!readOnly) onPick(source.scope) }}>
+          {source.via !== undefined && <span className={css.kit}><IconLayersOutlineRegular size={12} /></span>}
           <span className={css.wide}>{source.text === '' ? value : source.short}</span>
           <span className={css.compact}><Icon size={14} /></span>
         </button>

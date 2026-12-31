@@ -1,20 +1,22 @@
 /** 来源标记：值来自哪一层、盖住了哪些层；点开可以看到每一层的值，并转到那一层。 */
 import type { ReactNode } from 'react'
 import { Menu, Tooltip, useMenuState, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { DefaultsField, DefaultsScope } from '@deepseek-ai/dsh-session-defaults/types'
+import type { DefaultsScope } from '@deepseek-ai/dsh-session-defaults/types'
 import type { Copy } from './catalog.ts'
-import { LAYERS } from './layers.ts'
+import { sourceIcon } from './layers.ts'
 import { appliedSource, overriddenSources, type ValueSource } from './preview.ts'
 import css from './Composer.module.css'
 
 /** 来源标记的属性。 */
 export interface SourceMarkProps {
-  readonly field: DefaultsField
+  /** 字段的名称。 */
+  readonly label: string
   /** 这个字段的来源，从最低到最高。 */
   readonly sources: readonly ValueSource[]
   /** 正在编辑的层。 */
-  readonly editing: string
-  readonly onJump: (scope: DefaultsScope) => void
+  readonly editing?: string | undefined
+  /** 没有时来源只能查看。 */
+  readonly onJump?: ((scope: DefaultsScope) => void) | undefined
   readonly t: Copy
 }
 
@@ -23,21 +25,21 @@ export interface SourceMarkProps {
  * @param props - 字段、来源和跳转回调。
  * @returns 标记和它的菜单。
  */
-export function SourceMark({ field, sources, editing, onJump, t }: SourceMarkProps): ReactNode {
+export function SourceMark({ label, sources, editing, onJump, t }: SourceMarkProps): ReactNode {
   const menu = useMenuState((key) => {
     const source = sources.find(entry => entry.key === key)
     /* v8 ignore next -- 菜单只列出这些来源。 */
-    if (source !== undefined) onJump(source.scope)
+    if (source !== undefined) onJump?.(source.scope)
   })
   const top = appliedSource(sources)
   const covered = overriddenSources(sources)
   if (top === undefined || (top.scope.kind === 'default' && covered.length === 0)) return null
-  const Icon = LAYERS[top.scope.kind].icon
+  const Icon = sourceIcon(top)
   const origin = covered.length === 0
     ? t('source.from', { layer: top.layer })
     : t('source.over', { layer: top.layer, layers: covered.map(({ layer }) => layer).join(t('list.separator')) })
   const items = sources.toReversed().map((source): MenuEntry => {
-    const LayerIcon = LAYERS[source.scope.kind].icon
+    const LayerIcon = sourceIcon(source)
     return {
       id: source.key,
       icon: <LayerIcon size={16} />,
@@ -50,7 +52,7 @@ export function SourceMark({ field, sources, editing, onJump, t }: SourceMarkPro
       anchor={(
         <Tooltip label={origin} side="top" delayMs={300} portal disabled={menu.open}>
           <button type="button" className={css.mark} data-own={top.key === editing || undefined} aria-haspopup="menu" aria-expanded={menu.open}
-            aria-label={t('field.named', { field: t(`label.${field}`), value: origin })} onClick={menu.toggle}>
+            aria-label={t('field.named', { field: label, value: origin })} onClick={menu.toggle}>
             <Icon size={14} />
             {covered.length > 0 && <span className={css.over} />}
           </button>
