@@ -1,73 +1,14 @@
 /** 设置的读取、保存和校验，经过真实的 profile、Loader 和设置服务。 */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { boot, initProfile, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
-import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import SessionDefaultsService from '@deepseek-ai/dsh-session-defaults'
 import { DEFAULT_ORDER, hasDefaults, orderProblem, tidySettings } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { SessionDefaultsSettings } from '@deepseek-ai/dsh-session-defaults'
-import Settings from '@deepseek-ai/dsh-settings'
-import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 import { settled } from './harness.ts'
+import { profile, provideHost, refusal } from './profile.ts'
 
 const EMPTY: SessionDefaultsSettings = { order: DEFAULT_ORDER, user: {}, groups: {}, workspaces: {}, providers: {} }
-
-/** 提供服务所依赖的、与设置无关的部分。 */
-function provideHost(ctx: Context, defaults: { mode?: string; effort?: string } = {}): void {
-  ctx.provide('agentDefaultModel', {
-    currentSelection: () => ({ provider: 'acme', model: 'small', ...defaults.effort === undefined ? {} : { reasoningEffort: defaults.effort } }),
-  } as never)
-  ctx.provide('agentPresets', { get defaultId() { return defaults.mode } } as never)
-  ctx.provide('agents', { list: () => [], get: () => undefined } as never)
-  ctx.provide('llm', {} as never)
-  ctx.provide('permissionPresets', { defaultPreset: 'ask' } as never)
-  ctx.provide('sessionProjections', { register: () => Promise.resolve({ stateOf: () => null }) } as never)
-  ctx.provide('workspaceRegistry', { list: () => [] } as never)
-}
-
-async function profile(options: { config?: object; settings?: boolean; overlayPatch?: object[] } = {}) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-defaults-settings-')))
-  const dir = join(home, 'profiles', 'test')
-  initProfile(dir, ['test-bundle'])
-  const bundle = join(dir, 'node_modules', 'test-bundle')
-  mkdirSync(bundle, { recursive: true })
-  writeFileSync(join(home, 'package.json'), '{"name":"test-installation"}\n')
-  writeFileSync(join(bundle, 'package.json'), JSON.stringify({ name: 'test-bundle', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-  writeFileSync(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [
-    ...options.settings === false ? [] : [{ id: 'config-editor', name: 'cordis:editor' }, { id: 'settings', name: 'cordis:settings' }],
-    { id: 'session-defaults', name: 'cordis:defaults', config: options.config ?? {} },
-  ] }]))
-  writeFileSync(join(dir, 'cordis.yml'), '[]\n')
-  const overlayPaths = options.overlayPatch === undefined ? [] : [join(home, 'overlay.patch.yml')]
-  for (const path of overlayPaths) writeFileSync(path, JSON.stringify(options.overlayPatch))
-  const context: ProfileContext = {
-    name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
-    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths, telemetryDisabledEnv: undefined,
-  }
-  const defaults: { mode?: string; effort?: string } = {}
-  const ctx = await boot('test', join(dir, 'cordis.yml'), readProfilePatches('test', context), (root) => {
-    root.provide('profileContext', context)
-    provideHost(root, defaults)
-    Object.assign(root.loader.builtins, { editor: ConfigEditor, settings: Settings, defaults: SessionDefaultsService })
-  })
-  onTestFinished(async () => {
-    await ctx.fiber.dispose()
-    rmSync(home, { recursive: true, force: true })
-  })
-  const changed = vi.fn()
-  ctx.on('session-defaults/changed', changed)
-  await settled()
-  changed.mockClear()
-  return { ctx, changed, defaults, patch: () => readFileSync(context.patchPath, 'utf8') }
-}
-
-async function refusal(call: Promise<unknown>) {
-  return remoteErrorOf(await call.catch((error: unknown) => error))
-}
 
 describe('the settings', () => {
   it('are saved without empty layers and read back with the values below them', async () => {
@@ -76,7 +17,7 @@ describe('the settings', () => {
     defaults.effort = 'low'
     const before = await ctx.sessionDefaults.read()
     expect(before).toEqual({
-      settings: EMPTY, revision: before.revision, writable: true, groups: [],
+      settings: EMPTY, revision: before.revision, writable: true, groups: [], kits: {}, sharedKits: {},
       baseline: { agentPreset: 'agent', permission: 'ask', model: { provider: 'acme', model: 'small' }, reasoningEffort: 'low' },
     })
     const settings: SessionDefaultsSettings = {

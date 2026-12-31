@@ -2,7 +2,9 @@
  * 对整份设置的检查和整理。纯函数，Host 保存和客户端编辑共用。
  * @module @deepseek-ai/dsh-session-defaults/settings
  */
-import type { DefaultsScopeKind, ProviderDefaults, RouteDefaults, SessionDefaults, SessionDefaultsSettings } from './types.ts'
+import type {
+  DefaultsScopeKind, EditableScope, ProviderDefaults, RouteDefaults, SessionDefaults, SessionDefaultsSettings,
+} from './types.ts'
 
 /** 用户没有拖动过时的次序，从最低到最高。 */
 export const DEFAULT_ORDER: readonly DefaultsScopeKind[] = ['default', 'user', 'group', 'workspace', 'provider', 'model']
@@ -61,6 +63,46 @@ export function tidySettings(settings: SessionDefaultsSettings): SessionDefaults
 export function hasDefaults(settings: SessionDefaultsSettings): boolean {
   const { user, groups, workspaces, providers } = tidySettings(settings)
   return !isEmptyLayer(user) || [groups, workspaces, providers].some(layers => Object.keys(layers).length > 0)
+}
+
+/**
+ * 读出一层保存的值。
+ * @param settings - 用户保存的全部层。
+ * @param scope - 要读的层。
+ * @returns 这一层的值；没有填写时为空对象。
+ */
+export function valuesAt(settings: SessionDefaultsSettings, scope: EditableScope): SessionDefaults {
+  switch (scope.kind) {
+    case 'user': return settings.user
+    case 'group': return settings.groups[scope.groupId] ?? {}
+    case 'workspace': return settings.workspaces[scope.workspaceId] ?? {}
+    case 'provider': return settings.providers[scope.provider]?.defaults ?? {}
+    case 'model': return settings.providers[scope.provider]?.models?.[scope.model] ?? {}
+  }
+}
+
+/**
+ * 换掉一层的值。
+ * @param settings - 用户保存的全部层。
+ * @param scope - 要写的层。
+ * @param values - 这一层的新值；供应商层和模型层忽略其中的 `model`。
+ * @returns 整理后的新设置。
+ */
+export function withValuesAt(settings: SessionDefaultsSettings, scope: EditableScope, values: SessionDefaults): SessionDefaultsSettings {
+  switch (scope.kind) {
+    case 'user': return tidySettings({ ...settings, user: values })
+    case 'group': return tidySettings({ ...settings, groups: { ...settings.groups, [scope.groupId]: values } })
+    case 'workspace': return tidySettings({ ...settings, workspaces: { ...settings.workspaces, [scope.workspaceId]: values } })
+    case 'provider':
+    case 'model': {
+      const { model: _model, ...route } = values
+      const previous = settings.providers[scope.provider]
+      const provider: ProviderDefaults = scope.kind === 'provider'
+        ? { ...previous, defaults: route }
+        : { ...previous, models: { ...previous?.models, [scope.model]: route } }
+      return tidySettings({ ...settings, providers: { ...settings.providers, [scope.provider]: provider } })
+    }
+  }
 }
 
 function tidyLayer<Layer extends SessionDefaults>(values: Layer): Layer {
