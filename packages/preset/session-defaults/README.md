@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-defaults` decides what a new Session starts with: its scenario kit, session mode, permission preset, model, reasoning effort, prompt presets, and the text already in the message box. A user fills in any of these in five layers: for every Session, a workspace group, a workspace, a provider, or a model. The deployment's own defaults form a sixth layer. The order of the layers decides which value wins, and the user can change that order. A Session follows the layers until its first turn starts; a value that the user changes in the Session stays as it is. A preview shows everything a new Session would get, and which layer gives it.
+`dsh-session-defaults` decides what a new Session starts with: its scenario kit, session mode, permission preset, model, reasoning effort, prompt presets, and the text already in the message box. A user fills in any of these for every Session, a workspace group, a workspace, a provider, or a model. The deployment's own defaults form a sixth layer. The order of the layers, which the user can change, decides which value wins. A Session follows the layers until its first turn; a value the user changes in it stays. A preview shows everything a new Session would get, and from which layer.
 
 ## Table of Contents
 

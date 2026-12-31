@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-scenario-kits` stores scenario kits and applies them to Sessions. A kit names an Agent preset, a permission, a model with its reasoning effort, the text a new Session starts with, ordered prompt templates, a Skill list, and an MCP server list for one kind of work, such as Office, Coding · Frontend, or Coding · Backend. Each part is optional. A kit can include several kits in order, and a project can set a default kit. The package owns no capability itself: applying a kit records the kit in the Session log and hands each part to the service that owns it.
+`dsh-scenario-kits` stores scenario kits and applies them to Sessions. A kit names an Agent preset, a permission, a model with its reasoning effort, the text a new Session starts with, ordered prompt templates, a Skill list, and an MCP server list for one kind of work, such as Office or Coding · Frontend. Each part is optional. A kit can include several kits in order, and a project can set a default kit. The package owns no capability itself: applying a kit records the kit in the Session log and hands each part to the service that owns it.
 
 ## Table of Contents
 
