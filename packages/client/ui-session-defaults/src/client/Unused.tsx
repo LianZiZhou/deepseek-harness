@@ -41,7 +41,7 @@ export function Unused({ unused, catalog, onPick, onRaise, t }: {
           )
         })}
       </div>
-      {onRaise !== undefined && <GlyphButton label={t('unused.raise')} onClick={onRaise}><IconArrowBigUpOutlineRegular size={16} /></GlyphButton>}
+      {onRaise !== undefined && !unused.every(({ fixed }) => fixed === true) && <GlyphButton label={t('unused.raise')} onClick={onRaise}><IconArrowBigUpOutlineRegular size={16} /></GlyphButton>}
     </PageNotice>
   )
 }

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web 和桌面端以 `session-defaults` 装配本包，所有层都为空。可以在 **设置 → 聊天框预设** 中编辑各层，该页面由 [`dsh-client-ui-session-defaults`](../../client/ui-session-defaults/README.zh.md) 提供；也可以在该条目的配置里编辑，或者使用 [Remote 方法](#combine-the-layers)。各层都为空时，会话的开始方式与没有本包时完全相同。
+Web 和桌面端以 `session-defaults` 装配本包，所有层都为空。可以在 **资源库 → 新会话默认** 中编辑各层，该页面由 [`dsh-client-ui-session-defaults`](../../client/ui-session-defaults/README.zh.md) 提供；也可以在该条目的配置里编辑，或者使用 [Remote 方法](#combine-the-layers)。各层都为空时，会话的开始方式与没有本包时完全相同。
 
 ### 配置
 

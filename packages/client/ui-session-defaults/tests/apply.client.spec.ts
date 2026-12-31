@@ -14,13 +14,14 @@ import { ComposerPresetsIcon } from '../src/client/ComposerPresetsIcon.tsx'
 import { FinalResult } from '../src/client/FinalResult.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { KitComposer } from '../src/client/KitComposer.tsx'
+import { LibraryDefaultsPage } from '../src/client/LibraryDefaultsPage.tsx'
 import type { FinalResultState, PreviewRequest } from '../src/client/result-store.ts'
 import { SessionDefaultsPage, type SessionDefaultsPageInjected } from '../src/client/SessionDefaultsPage.tsx'
 import { Targets } from '../src/client/Targets.tsx'
 import { UsedBy } from '../src/client/UsedBy.tsx'
 import { apply as hostApply } from '../src/index.ts'
 import {
-  APP, hostOf, MODELS, modeName, PERMISSIONS, permissionChoice, READY_MODES, SITE, viewOf, WORKSPACES,
+  APP, capability, FRONT, hostOf, MODELS, modeName, PERMISSIONS, permissionChoice, READY_MODES, SITE, viewOf, WORKSPACES, type HostExtras,
 } from './fixture.client.tsx'
 
 interface SessionRow {
@@ -29,8 +30,8 @@ interface SessionRow {
   readonly retainedBy: { readonly mainView?: number }
 }
 
-async function bench() {
-  const host = hostOf(viewOf())
+async function bench(extras?: HostExtras) {
+  const host = hostOf(viewOf(), extras)
   const { ctx } = host
   await ctx.use(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
@@ -48,7 +49,10 @@ async function bench() {
   ctx.provide('sessionModes', { roster: createSnapshotStore(READY_MODES), nameOf: modeName, load: loadModes } as never)
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
-    name: 'root', children: { 'settings.section': { kind: 'list', scope: 'root' }, 'settings.section.icon': { kind: 'list', scope: 'root' } },
+    name: 'root', children: {
+      'settings.section': { kind: 'list', scope: 'root' }, 'settings.section.icon': { kind: 'list', scope: 'root' },
+      'library.page': { kind: 'list', scope: 'root' },
+    },
   } as never, () => null)
   const registerFactory = vi.spyOn(slots, 'registerFactory')
   const fiber = ctx.use({ inject: [...inject], apply })
@@ -133,6 +137,60 @@ describe('ui-session-defaults apply', () => {
     expect(confirm).toHaveBeenCalledWith('auto')
   })
 
+  it('registers the Library page first in its group, and opens it from Settings', async () => {
+    const { ctx, slots, face } = await bench()
+    const { libraryPage } = face.hooks
+    const changed = vi.fn()
+    const stop = libraryPage.subscribe(changed)
+    expect(libraryPage.getSnapshot()).toBe(false)
+    const [options, component] = [...slots.entries('library.page')].map(entry => [entry.options, entry.component] as const)[0] ?? []
+    expect(options).toMatchObject({ id: 'session-defaults', order: 15 })
+    expect(resolveSlotLabel(options?.label)).toBe('新会话默认')
+    expect(component).toBe(LibraryDefaultsPage)
+    const open = vi.fn(() => true)
+    ctx.provide('libraryPages', { open })
+    expect(libraryPage.getSnapshot()).toBe(true)
+    face.openLibrary()
+    expect(open).toHaveBeenCalledWith('session-defaults')
+    stop()
+  })
+
+  it('wires the preview, the switches and the edited layer, and follows changes made elsewhere', async () => {
+    const { ctx, face, host, layers, preview, projectMcp, remote } = await bench({ items: [capability('docs')], kits: [{ kit: 'review', name: 'Review' }] })
+    const { editor, names, preview: shown, servers, switches } = face.hooks
+    face.load()
+    await vi.waitFor(() => { expect(switches.getSnapshot().status).toBe('ready') })
+    face.select({ kind: 'group', groupId: FRONT }, { workspaceId: APP, groupId: FRONT })
+    expect(editor.getSnapshot().scope).toEqual({ kind: 'group', groupId: FRONT })
+    face.loadNames(APP)
+    face.loadServers(APP)
+    face.showPreview({ workspaceId: APP })
+    await vi.waitFor(() => { expect(shown.getSnapshot().status).toBe('ready') })
+    await vi.waitFor(() => { expect(names.getSnapshot().kits.get('review')).toBe('Review') })
+    expect(servers.getSnapshot().size).toBe(0)
+    remote.emit('capability-library/changed', [])
+    await vi.waitFor(() => { expect(layers).toHaveBeenCalledTimes(2) })
+    expect(projectMcp).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => { expect(preview).toHaveBeenCalledTimes(2) })
+    ctx.emit('connection/reset', { id: 2 } as never)
+    await vi.waitFor(() => { expect(layers).toHaveBeenCalledTimes(3) })
+    await vi.waitFor(() => { expect(shown.getSnapshot().status).toBe('ready') })
+    face.editSwitches({ kind: 'group', groupId: FRONT }, () => ({ skills: { docs: 'off' }, mcp: {} }))
+    face.revertSwitches()
+    expect(switches.getSnapshot().dirty).toBe(false)
+    face.edit(settings => ({ ...settings, user: { permission: 'write' } }))
+    face.revertSettings()
+    expect(face.hooks.page.getSnapshot().dirty).toBe(false)
+    face.editSwitches({ kind: 'group', groupId: FRONT }, () => ({ skills: { docs: 'off' }, mcp: {} }))
+    face.save()
+    await vi.waitFor(() => { expect(host.layers.groups).toEqual({ [FRONT]: { skills: { docs: 'off' }, mcp: {} } }) })
+    const asked = preview.mock.calls.length
+    face.retryPreview()
+    await vi.waitFor(() => { expect(preview.mock.calls.length).toBeGreaterThan(asked) })
+    face.closePreview()
+    expect(shown.getSnapshot().value).toBeNull()
+  })
+
   it('finds the workspace of the main view', async () => {
     const { face, sessions } = await bench()
     expect(face.currentWorkspace()).toBeUndefined()
@@ -173,10 +231,11 @@ describe('ui-session-defaults apply', () => {
 
     face.show({ workspaceId: APP })
     await vi.waitFor(() => { expect(face.hooks.result.getSnapshot().status).toBe('ready') })
-    // 每一种变化都重新请求；技能的开关没有通知，所以回到窗口时也请求。
+    // 每一种变化都重新请求；项目文件可能在别的程序里改过，所以回到窗口时也请求。
     const changes = [
       () => { face.retry() }, () => { remote.emit('session-defaults/changed', []) }, () => { remote.emit('scenario-kit/changed', []) },
-      () => { remote.emit('prompt-preset/changed', []) }, () => { window.dispatchEvent(new Event('focus')) },
+      () => { remote.emit('prompt-preset/changed', []) }, () => { remote.emit('capability-library/changed', []) },
+      () => { window.dispatchEvent(new Event('focus')) },
     ]
     for (const [index, change] of changes.entries()) {
       change()

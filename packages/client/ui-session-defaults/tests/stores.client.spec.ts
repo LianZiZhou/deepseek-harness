@@ -5,7 +5,7 @@ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { withTarget, type DefaultsTarget } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { SessionDefaultsPreview } from '@deepseek-ai/dsh-session-defaults/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import { NamesController } from '../src/client/names.ts'
+import { NamesController, NO_NAMES } from '../src/client/names.ts'
 import { FinalResultController } from '../src/client/result-store.ts'
 import { createDefaultTargets, dropTarget, renameTarget } from '../src/client/targets-store.ts'
 import { answerOf, APP, FRONT, hostOf, settingsOf, SITE, viewOf } from './fixture.client.tsx'
@@ -170,7 +170,7 @@ describe('final result', () => {
     await answer(0, 'ask')
     controller.refresh()
     await vi.advanceTimersByTimeAsync(300)
-    expect(state()).toEqual({ status: 'loading', value: null, error: null })
+    expect(state()).toEqual({ status: 'loading', value: null, answered: null, error: null })
     expect(preview).toHaveBeenCalledOnce()
   })
 })
@@ -178,19 +178,29 @@ describe('final result', () => {
 describe('names', () => {
   it('reads both lists, and keeps the names of a list that fails', async () => {
     const ctx = new Context()
-    const list = vi.fn(() => Promise.resolve({ ok: true, value: { presets: [{ promptPreset: 'a11y', name: 'Accessibility' }] } }))
-    ctx.provide('remote:scenarioKits', { list: () => Promise.resolve({ ok: true, value: { kits: [{ kit: 'review', document: { name: 'Review' } }] } }) } as never)
+    const list = vi.fn(() => Promise.resolve({ ok: true, value: { presets: [
+      { promptPreset: 'tone', name: 'Tone', order: 2, enabled: false }, { promptPreset: 'a11y', name: 'Accessibility', order: 1, enabled: true },
+    ] } }))
+    ctx.provide('remote:scenarioKits', { list: () => Promise.resolve({ ok: true, value: { kits: [
+      { kit: 'review', document: { name: 'Review' }, missing: [] }, { kit: 'old', document: { name: 'Old' }, missing: [{ name: 'pdf' }] },
+    ] } }) } as never)
     ctx.provide('remote:promptPresets', { list } as never)
     const names = new NamesController(ctx)
     await names.load()
     list.mockResolvedValueOnce({ ok: false } as never)
     await names.load()
-    expect(names.store.getSnapshot()).toEqual({ kits: new Map([['review', 'Review']]), promptPresets: new Map([['a11y', 'Accessibility']]) })
+    expect(names.store.getSnapshot()).toEqual({
+      kits: new Map([['review', 'Review'], ['old', 'Old']]),
+      promptPresets: new Map([['a11y', 'Accessibility'], ['tone', 'Tone']]),
+      kitMissing: new Map([['old', ['pdf']]]),
+      disabledPresets: new Set(['tone']),
+      served: { kits: 'read', promptPresets: 'read' },
+    })
   })
 
   it('works without either service, and ignores an older read', async () => {
     const names = new NamesController(new Context())
     await Promise.all([names.load(), names.load()])
-    expect(names.store.getSnapshot()).toEqual({ kits: new Map(), promptPresets: new Map() })
+    expect(names.store.getSnapshot()).toEqual(NO_NAMES)
   })
 })

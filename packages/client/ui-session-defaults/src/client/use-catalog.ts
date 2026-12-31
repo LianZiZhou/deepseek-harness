@@ -8,6 +8,7 @@ import type { SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/type
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { buildCatalog, type DefaultsCatalog } from './catalog.ts'
 import type { SessionDefaultsKey } from './locales.ts'
+import type { ItemNames } from './names.ts'
 import type { SessionModeRoster } from './slot-contract.ts'
 
 /** 工作区列表里用到的部分。 */
@@ -32,10 +33,12 @@ export interface CatalogInjected {
  * 拼出目录，并在任何一份来源变化后更新。
  * @param sources - 注入的数据来源和文案。
  * @param groups - 工作区分组。
+ * @param names - 套装和提示词预设的名单；只编辑聊天框字段的部件不传。
  * @returns 目录；来源不变时是同一个对象。
  */
 export function useCatalog(
   sources: InjectFace<CatalogInjected> & { readonly t: Translate<SessionDefaultsKey | CommonKeyOf> }, groups: SessionDefaultsView['groups'],
+  names?: ItemNames,
 ): DefaultsCatalog {
   const { modeName, permissionChoice, t, useModels, useModes, usePermissionModes, usePermissions, useWorkspaceTitles } = sources
   const modes = useModes(value => value)
@@ -47,8 +50,9 @@ export function useCatalog(
     () => buildCatalog({
       modes, modeName, permissions, permissionChoice, models, groups,
       workspaces: workspaces.map(({ workspaceId, title }) => ({ workspaceId, title: workspaceDisplayTitle(title, t('workspace.defaultName')) })),
+      ...names === undefined ? {} : { items: { names, t } },
     }),
     // permissionChoice 和 modeName 的结果随权限注册表和文案变化，所以依赖里有 permissionModes 和 t。
-    [modes, modeName, permissions, permissionChoice, permissionModes, models, workspaces, groups, t],
+    [modes, modeName, permissions, permissionChoice, permissionModes, models, workspaces, groups, names, t],
   )
 }

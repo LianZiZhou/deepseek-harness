@@ -9,7 +9,7 @@ import { withTarget, type DefaultsTarget } from '@deepseek-ai/dsh-session-defaul
 import type { SessionDefaultsPreview, SessionDefaultsSettings, SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import { FinalResult, type FinalResultProps } from '../src/client/FinalResult.tsx'
 import { KitComposer, type KitComposerProps } from '../src/client/KitComposer.tsx'
-import type { ItemNames } from '../src/client/names.ts'
+import { NO_NAMES, type ItemNames } from '../src/client/names.ts'
 import { FinalResultController } from '../src/client/result-store.ts'
 import type { FinalResultInput, KitComposerValues } from '../src/client/slot-contract.ts'
 import { createDefaultTargets } from '../src/client/targets-store.ts'
@@ -21,6 +21,7 @@ import { answerOf, APP, BIG, catalogProps, copy, FLASH, FRONT, hostOf, IDLE, MOD
 afterEach(cleanup)
 
 const NAMES: ItemNames = {
+  ...NO_NAMES,
   kits: new Map([['deploy', 'Deploy'], ['review', 'Review']]),
   promptPresets: new Map([['a11y', 'Accessibility'], ['tone', 'Tone']]),
 }
@@ -479,9 +480,9 @@ describe('final result', () => {
     expect(value('permission', 'Write')).toBeTruthy()
     fireEvent.click(button(copy('retry')))
     await waitFor(() => { expect(screen.queryByText(copy('result.failed', { reason: 'offline' }))).toBeNull() })
-    act(() => { controller.store.set({ status: 'loading', value: null, error: null }) })
+    act(() => { controller.store.set({ status: 'loading', value: null, answered: null, error: null }) })
     expect(screen.getByRole('status', { name: copy('loading') })).toBeTruthy()
-    act(() => { controller.store.set({ status: 'error', value: null, error: null }) })
+    act(() => { controller.store.set({ status: 'error', value: null, answered: null, error: null }) })
     expect(screen.queryByRole('status', { name: copy('loading') })).toBeNull()
   })
 })

@@ -3,13 +3,14 @@
  * 聊天框、来源标记和层的列表都按这张表画，加一个字段只加一行。
  */
 import {
-  IconAgentPresetOutlineRegular, IconCubeOutlineRegular, IconEnhanceOutlineRegular, IconGaugeOutlineRegular, IconShieldOutlineRegular,
+  IconAgentPresetOutlineRegular, IconCubeOutlineRegular, IconEnhanceOutlineRegular, IconGaugeOutlineRegular, IconHubOutlineRegular,
+  IconLayersOutlineRegular, IconPersonalizationOutlineRegular, IconShieldOutlineRegular, IconSkillOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelRoute, SessionDefaults } from '@deepseek-ai/dsh-session-defaults/types'
 import {
-  modelAt, modelChoices, modelName, routeId, routeOf, type ChoiceGroup, type DefaultsCatalog, type ProviderEntry, type ValueName,
+  NO_KIT, modelAt, modelChoices, modelName, routeId, routeOf, type ChoiceGroup, type DefaultsCatalog, type ProviderEntry, type ValueName,
 } from './catalog.ts'
-import type { ComposerField, Glyph } from './layers.ts'
+import type { Glyph, LayerField, MenuField } from './layers.ts'
 
 /** 字段在聊天框里的位置：输入框上方、工具行左侧、工具行右侧，或输入框里的文字。 */
 export type FieldPlace = 'above' | 'start' | 'end' | 'text'
@@ -21,6 +22,8 @@ export interface FieldSpec {
   /** 控件里是否显示图标和展开箭头。 */
   readonly glyph: boolean
   readonly chevron: boolean
+  /** 选项很多时菜单里有搜索框。 */
+  readonly searchable?: true
   /**
    * 列出可选的值。
    * @param catalog - 页面目录。
@@ -36,7 +39,7 @@ export interface FieldSpec {
 }
 
 /** 每个字段的表项。 */
-export const FIELDS: Readonly<Record<ComposerField, FieldSpec>> = {
+export const FIELDS: Readonly<Record<MenuField, FieldSpec>> = {
   agentPreset: {
     icon: IconAgentPresetOutlineRegular,
     place: 'above',
@@ -93,6 +96,31 @@ export const FIELDS: Readonly<Record<ComposerField, FieldSpec>> = {
     valuesOf: text => ({ startText: { mode: 'append', text } }),
     nameOf: text => ({ text, short: text, usable: true }),
   },
+  kit: {
+    icon: IconLayersOutlineRegular,
+    place: 'above',
+    glyph: true,
+    chevron: true,
+    searchable: true,
+    choices: ({ kits }) => kits?.choices ?? [],
+    // 层里用空字符串表示不使用套装，菜单项需要不为空的 id。
+    idOf: ({ kit }) => kit === '' ? NO_KIT : kit,
+    valuesOf: id => ({ kit: id === NO_KIT ? '' : id }),
+    nameOf: (id, { kits }) => kits?.nameOf(id) ?? { text: id, short: id, usable: true },
+  },
+}
+
+/** 每一列的图标。 */
+export const FIELD_ICONS: Readonly<Record<LayerField, Glyph>> = {
+  agentPreset: FIELDS.agentPreset.icon,
+  permission: FIELDS.permission.icon,
+  model: FIELDS.model.icon,
+  reasoningEffort: FIELDS.reasoningEffort.icon,
+  startText: FIELDS.startText.icon,
+  kit: FIELDS.kit.icon,
+  promptPresets: IconPersonalizationOutlineRegular,
+  skills: IconSkillOutlineRegular,
+  mcp: IconHubOutlineRegular,
 }
 
 /** 列出一个模型的推理强度；还不知道模型时，列出全部模型有的强度，每个一次。 */

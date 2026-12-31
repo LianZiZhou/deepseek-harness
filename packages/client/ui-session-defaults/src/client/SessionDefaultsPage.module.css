@@ -80,7 +80,77 @@
   white-space: nowrap;
 }
 
+/* 打开资源库的一行。 */
+.layers {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.layers:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.layers > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.layersName {
+  flex: 1;
+  min-width: 0;
+}
+
+.layerCounts {
+  display: inline-flex;
+  flex: none;
+  gap: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.layerCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.layerCount[data-unset] {
+  color: var(--dsw-alias-label-caption);
+}
+
+.dialogText {
+  margin: 0;
+}
+
+.danger:not(:disabled) {
+  --dsh-button-outline-color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
 @media (hover: hover) {
+  .layers:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .danger:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger);
+  }
+
   .jump:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }

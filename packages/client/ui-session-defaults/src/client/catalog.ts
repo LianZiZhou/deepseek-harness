@@ -4,17 +4,23 @@ import type { PermissionCatalogState, PermissionDefaultChoice, PermissionModeOpt
 import type { DefaultsScope, DefaultsSource, ModelRoute, SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Glyph } from './layers.ts'
+import type { ItemNames } from './names.ts'
 import type { SessionDefaultsKey } from './locales.ts'
 import type { SessionModeRoster } from './slot-contract.ts'
 
 /** 本页的文案函数。 */
 export type Copy = (key: SessionDefaultsKey, params?: Record<string, string | number>) => string
 
+/** “不使用套装”的菜单项 id；套装的 id 不含冒号。 */
+export const NO_KIT = ':none'
+
 /** 菜单里的一项。 */
 export interface Choice {
   readonly id: string
   readonly label: string
   readonly badge?: string
+  /** 名称右侧的说明，例如不能使用的原因。 */
+  readonly note?: string
   readonly icon?: Glyph
   readonly disabled?: boolean
 }
@@ -62,6 +68,15 @@ export interface DefaultsCatalog {
   readonly providers: readonly ProviderEntry[] | undefined
   readonly workspaces: readonly PlaceEntry<WorkspaceId>[]
   readonly groups: readonly (PlaceEntry<WorkspaceGroupId> & { readonly workspaceIds: readonly WorkspaceId[] })[]
+  /** 场景套装；没有这项功能，或者没有要求显示它时为 undefined。 */
+  readonly kits?: {
+    readonly choices: readonly ChoiceGroup[]
+    readonly nameOf: (id: string) => ValueName
+    /** 在预览的位置不能使用的套装。 */
+    readonly unusable: readonly string[]
+  }
+  /** 提示词预设，按应用次序；没有这项功能，或者没有要求显示它时为 undefined。 */
+  readonly prompts?: { readonly choices: readonly Choice[]; readonly nameOf: (id: string) => ValueName }
 }
 
 /** 拼出 {@link DefaultsCatalog} 所需的各份目录。 */
@@ -73,6 +88,8 @@ export interface CatalogSources {
   readonly models: ModelCatalogState
   readonly workspaces: readonly { readonly workspaceId: WorkspaceId; readonly title: string }[]
   readonly groups: SessionDefaultsView['groups']
+  /** 套装和提示词预设的名单；只编辑聊天框字段的部件不需要。 */
+  readonly items?: { readonly names: ItemNames; readonly t: Copy }
 }
 
 /**
@@ -105,6 +122,38 @@ export function buildCatalog(sources: CatalogSources): DefaultsCatalog {
     })),
     workspaces: workspaces.map(({ workspaceId, title }) => ({ id: workspaceId, name: title })),
     groups: groups.map(({ id, title, workspaceIds }) => ({ id, name: title, workspaceIds })),
+    ...sources.items === undefined ? {} : itemsOf(sources.items),
+  }
+}
+
+function itemsOf({ names, t }: NonNullable<CatalogSources['items']>): Pick<DefaultsCatalog, 'kits' | 'prompts'> {
+  const { disabledPresets, kitMissing, kits, promptPresets, served } = names
+  const none = t('kit.none')
+  const missingOf = (id: string): string | undefined => {
+    const missing = kitMissing.get(id)
+    return missing === undefined ? undefined : t('kit.missing', { names: missing.join(t('list.separator')) })
+  }
+  return {
+    ...served.kits === 'absent' ? {} : {
+      kits: {
+        choices: [
+          { id: 'none', choices: [{ id: NO_KIT, label: none }] },
+          { id: 'kits', choices: [...kits].map(([id, label]) => {
+            const note = missingOf(id)
+            return { id, label, ...note === undefined ? {} : { note } }
+          }) },
+        ],
+        nameOf: id => id === NO_KIT ? named(none, true)
+          : named(kits.get(id) ?? id, served.kits === 'reading' || (kits.has(id) && !kitMissing.has(id))),
+        unusable: [...kitMissing.keys()],
+      },
+    },
+    ...served.promptPresets === 'absent' ? {} : {
+      prompts: {
+        choices: [...promptPresets].map(([id, label]) => ({ id, label, disabled: disabledPresets.has(id) })),
+        nameOf: id => named(promptPresets.get(id) ?? id, served.promptPresets === 'reading' || promptPresets.has(id)),
+      },
+    },
   }
 }
 

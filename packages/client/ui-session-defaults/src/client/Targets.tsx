@@ -9,7 +9,7 @@ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { layersUsing, valuesAt, withTarget, type TargetUse } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { EditableScope, SessionDefaultsSettings, SessionDefaultsView, StackMode } from '@deepseek-ai/dsh-session-defaults/types'
 import { layerName, providerName, type DefaultsCatalog } from './catalog.ts'
-import { StackModeMenu } from './ComposerParts.tsx'
+import { MENU_ROWS, StackModeMenu } from './ComposerParts.tsx'
 import { LAYERS, scopeKey } from './layers.ts'
 import { TraceLabel } from './SourceMark.tsx'
 import { dropTarget } from './targets-store.ts'
@@ -18,9 +18,6 @@ import css from './Parts.module.css'
 
 /** “默认用于”的完整属性。 */
 export type TargetsProps = FactoryComponentPropsOf<'sessionDefaults.targets'>
-
-/** 多于这么多层时，菜单带搜索框，并且最多显示这么多行。 */
-const MENU_ROWS = 10
 
 const NO_GROUPS: SessionDefaultsView['groups'] = []
 
