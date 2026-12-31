@@ -12,6 +12,7 @@ import {
 } from './desktop-release-environment.mjs'
 import { desktopUpdateMetadataFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { resolveDesktopPackageFeed } from './desktop-package-feed.mjs'
+import { declareDesktopHandoff, readHandoffFormats } from './handoff-metadata.ts'
 import { verifyMacOSAppUpdateConfig } from './macos-app-update-config.mjs'
 import { verifyMacOSNotarizedApplication, verifyMacOSSignature } from './verify-macos-signature.mjs'
 
@@ -60,6 +61,7 @@ async function timed(label: string, action: () => Promise<void>, secrets: readon
  * Notarize independent App/DMG copies concurrently, then promote their completed artifacts.
  * Both lanes settle before cleanup or rejection. The ZIP contains a stapled App; the DMG
  * carries its own ticket and encloses the signed App without an individually stapled ticket.
+ * The ZIP metadata declares the handoff formats recorded in the packaged Host, if it has any.
  * @param request - Signed directory build, release version, architecture, and credentials.
  * @param build - Runs electron-builder with publishing disabled; resolves only after its DMG
  * notarization and verification hook succeeds, and rejects on build or hook failure.
@@ -109,11 +111,12 @@ export async function packageMacOSArtifacts(
     apple.verifySignature(zipApp, expected)
     apple.verifySignature(dmgApp, expected)
     const base = `deepseek-harness-${version}-mac-${arch}`
+    const metadata = desktopUpdateMetadataFilename(version, 'darwin', update.channel)
     const artifacts = [
       [dmgOutput, `${base}.dmg`],
       [zipOutput, `${base}.zip`],
       [zipOutput, `${base}.zip.blockmap`],
-      [zipOutput, desktopUpdateMetadataFilename(version, 'darwin', update.channel)],
+      [zipOutput, metadata],
     ] as const
     for (const [output, filename] of artifacts) {
       const file = join(output, filename)
@@ -122,6 +125,8 @@ export async function packageMacOSArtifacts(
         throw new Error(`desktop macOS packaging: missing or empty artifact ${file}`)
       }
     }
+    await declareDesktopHandoff(join(zipOutput, metadata), join(zipOutput, `${base}.zip`), version,
+      await readHandoffFormats(zipApp, version))
     for (const [output, filename] of artifacts) {
       await rename(join(output, filename), join(artifactsRoot, filename))
     }

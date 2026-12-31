@@ -1,6 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DesktopHostKeepers } from '../src/host-keepers.ts'
 import type { DesktopHostChild } from '../src/host-process.ts'
+import { KeeperRecords } from '../src/keeper-bridge.ts'
 
 /** One Host process as Main sees it. */
 class FakeHost {
@@ -23,9 +27,9 @@ class FakeHost {
   }
 
   /** Stop the application but stay behind with some work. */
-  keep(units: unknown): this {
+  keep(units: unknown, independent = false): this {
     this.stopping = true
-    this.keepers.keep({ child: this.child, exited: this.exit.promise }, units)
+    this.keepers.keep({ child: this.child, exited: this.exit.promise }, units, independent)
     return this
   }
 
@@ -113,5 +117,86 @@ describe('Host processes kept across restarts', () => {
     await stubborn.end()
     await stopped
     expect(new FakeHost(keepers).sent).toEqual([])
+  })
+})
+
+describe('handing keepers over to a replaced application', () => {
+  it('refuses when a keeper depends on the installation or no record directory exists', async () => {
+    expect(keepers.canPrepareInstall).toBe(false)
+    await expect(keepers.prepareInstall()).rejects.toThrow('cannot outlive')
+    keepers = new DesktopHostKeepers({ directory: '/unused', leaseMs: 1_000 })
+    expect(keepers.canPrepareInstall).toBe(true)
+    const dependent = new FakeHost(keepers).keep('units')
+    expect(keepers.canPrepareInstall).toBe(false)
+    await expect(keepers.prepareInstall()).rejects.toThrow('cannot outlive')
+    expect(dependent.sent).toEqual([])
+  })
+
+  it('passes the formats on without a keeper', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-keepers-'))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const bridge = { directory, leaseMs: 1_000 }
+    expect(await new DesktopHostKeepers(bridge).prepareInstall({ sessions: 2 })).toEqual({ keepers: 0 })
+    expect(await new DesktopHostKeepers(bridge).restoreAfterInstall()).toEqual({ restored: 0, lost: 0, formats: { sessions: 2 } })
+    expect(await new DesktopHostKeepers(bridge).restoreAfterInstall()).toEqual({ restored: 0, lost: 0 })
+  })
+
+  it.each(['stop', 'abortInstall'] as const)('leaves no handoff when %s interrupts the record write', async (action) => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-keepers-'))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const bridge = { directory, leaseMs: 1_000 }
+    keepers = new DesktopHostKeepers(bridge)
+    const host = new FakeHost(keepers).keep('units', true)
+    const saving = Promise.withResolvers<undefined>()
+    const resume = Promise.withResolvers<undefined>()
+    const save = KeeperRecords.prototype.save
+    const spy = vi.spyOn(KeeperRecords.prototype, 'save').mockImplementationOnce(async function (this: KeeperRecords, record) {
+      saving.resolve(undefined)
+      await resume.promise
+      await save.call(this, record)
+    })
+    onTestFinished(() => { spy.mockRestore() })
+
+    const prepared = Promise.allSettled([keepers.prepareInstall()])
+    await vi.advanceTimersByTimeAsync(0)
+    const { request } = host.sent.at(-1) as { request: string }
+    host.receive({ type: 'keeper-detach-ready', request, id: 'a'.repeat(32), token: 'b'.repeat(64) })
+    await saving.promise
+    const withdrawn = keepers[action]()
+    await host.end()
+    resume.resolve(undefined)
+    const [result] = await prepared
+    await withdrawn
+    expect(await new DesktopHostKeepers(bridge).restoreAfterInstall()).toEqual({ restored: 0, lost: 0 })
+    expect(result).toMatchObject({ status: 'rejected', reason: { code: 'KEEPER_HANDOFF_ABORTED' } })
+    expect(host.sent).not.toContainEqual(expect.objectContaining({ type: 'keeper-detach-commit' }))
+  })
+
+  it('withdraws every keeper when one refuses or does not answer, and still owns them', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-keepers-'))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    keepers = new DesktopHostKeepers({ directory, leaseMs: 1_000 })
+    const [willing, other] = [new FakeHost(keepers).keep('a', true), new FakeHost(keepers).keep('b', true)]
+    const answer = (host: FakeHost, reply: object): void => {
+      const { request } = host.sent.at(-1) as { request: string }
+      expect(host.receive({ request, ...reply })).toBe(true)
+    }
+    const ready = { type: 'keeper-detach-ready', id: 'a'.repeat(32), token: 'b'.repeat(64) }
+
+    const refused = expect(keepers.prepareInstall()).rejects.toThrow('no endpoint')
+    await vi.advanceTimersByTimeAsync(0)
+    answer(willing, ready)
+    answer(other, { type: 'keeper-detach-failed', error: 'no endpoint' })
+    await refused
+    expect([willing, other].map(host => host.sent.at(-1))).toEqual([{ type: 'keeper-detach-abort' }, { type: 'keeper-detach-abort' }])
+
+    // 旧版 Host 忽略未知请求。
+    const silent = expect(keepers.prepareInstall()).rejects.toThrow('did not answer')
+    await vi.advanceTimersByTimeAsync(0)
+    answer(willing, ready)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await silent
+    expect(await readdir(directory)).toEqual([])
+    expect(keepers.active).toBe(2)
   })
 })

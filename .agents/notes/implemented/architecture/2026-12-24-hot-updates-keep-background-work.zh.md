@@ -12,7 +12,7 @@ Desktop 热更新会替换 Host 进程，过去其下的所有命令和终端随
 
 启动命令的 Host 进程继续持有该命令。热更新时，以及 `/restart` 只重启 Host 时，Host 把能够继续的任务和终端移出注册表，释放其 Cordis 树，然后作为只持有这些工作的进程保留下来。下一个 Host 以原有 id 列出相同的工作，并通过双方与 Electron 已有的子进程 IPC 跟随它们。Electron 转发消息帧而不读取内容。哪些工作会继续、哪些不会，见 [Desktop README](../../../../apps/desktop/README.zh.md#work-kept-by-hot-updates)。
 
-每项能力自行提供移交，消费方不需要了解进程细节：subprocess、shell 和 job 句柄上的 `outliveProvider` 把工作从提供方的释放中排除，`ConfinedArgv.retain` 保留沙箱资源，`JobRegistry` 和 `TerminalController` 提供 `handOver()` 与 `adopt()`。只有 `desktop-host` 应用跨进程连接它们。
+每项能力自行提供移交，消费方不需要了解进程细节：subprocess、shell 和 job 句柄上的 `outliveProvider` 把工作从提供方的释放中排除，`ConfinedArgv.retain` 保留沙箱资源，`JobRegistry` 和 `TerminalController` 提供 `handOver()` 与 `adopt()`。[核心热更新路线图](../../proposed/architecture/2026-12-31-core-host-handoff.zh.md)将此机制扩展到受监督的 Web Host 和有独立保留进程的整包更新。
 
 子代理不需要保留进程，因为两个步骤之间的 agent 完整存在于其 Session 日志中。Host 暂停下一个 Host 能够继续的每个 agent，记录其在子代理树中的位置，再由 `continueChild()` 在其在线的根之下恢复它。`agent/step-end-requested` 会结束 `wait_agent` 这类等待，否则它们最长可让一个步骤持续一小时。
 
@@ -23,7 +23,7 @@ Desktop 热更新会替换 Host 进程，过去其下的所有命令和终端随
 - **工作只有一个持有者。** 下一次热更新时归还的工作回到启动它的进程。进程之间不逐级转发，因此更新次数不会加长一次按键或一行输出的路径。
 - **Host 拒绝其未跟随的任务的报告。** Host 确认任务结束后，保留进程就不再记录该任务。如果 Host 已经归还任务却仍确认其结束，它无法记录这个结果，任务会一直显示为运行中。
 - **双方运行不同的版本。** 每条消息都经过校验，`KEPT_WORK_VERSION` 标识消息集。无法读取列表的 Host 会要求该进程结束工作，并把任务报告为失败，绝不猜测。任务记录、终端元数据或消息的改动需要新版本号，除非旧版本也能接受该改动；提高版本号会让从上一版本更新时中断一次这些工作。
-- **Electron 管理生命周期。** 退出应用时和核心更新前，它结束所有保留进程。保留进程的 IPC 通道关闭时，它也会结束自己的工作，因此应用被强制终止后不会留下任何进程。
+- **Electron 管理生命周期。** 退出应用时结束保留的工作。保留进程在 IPC 断开时结束工作，除非符合条件的整包更新已明确安排限时重连。详见 [Desktop 更新](../../../../apps/desktop/README.zh.md#work-kept-by-hot-updates)。
 - **丢失的工作会得到报告。** Electron 保存每个进程所持有工作的清单。如果该进程意外结束，当前或下一个 Host 会将其任务按失败结算，并告知所属 agent。
 
 ## 考虑过的替代方案

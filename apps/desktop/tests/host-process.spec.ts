@@ -3,7 +3,7 @@ import * as childProcess from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel, type DesktopOwnedChild } from '../src/host-process.ts'
+import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError, probeDesktopHost, QUIT_INSPECTION_DEADLINE_MS, type DesktopHostChannel, type DesktopOwnedChild } from '../src/host-process.ts'
 import { OperationJournal } from '../src/operation-journal.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
@@ -118,6 +118,59 @@ afterEach(async () => {
 })
 
 describe('desktop host process', () => {
+  it('probes a real candidate without credentials or a profile and rejects a different Host before activation', async () => {
+    const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
+    const runtime = projectWithHost([
+      "process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8', formats: " + JSON.stringify(formats) + ' })',
+      "process.on('message', message => {",
+      "  if (message.type !== 'shutdown' || process.argv.length !== 2) process.exit(1)",
+      "  process.send({ type: 'shutdown-complete' }, () => process.disconnect())",
+      '})',
+    ].join('\n'))
+    await expect(probeDesktopHost(process.execPath, runtime)).resolves.toEqual(formats)
+    const beforeActivate = vi.fn(async () => {})
+    const attach = vi.fn(() => () => false)
+    const child = new DesktopHostProcess(process.execPath, runtime, runtime, {
+      expectedFormats: { ...formats, keptWork: 2 }, independent: true, beforeActivate, keeperChannel: { attach },
+    })
+    hosts.push(child)
+    await expect(child.start()).rejects.toThrow('cannot accept retained work')
+    expect(beforeActivate).not.toHaveBeenCalled()
+    expect(attach).not.toHaveBeenCalled()
+    expect(vi.mocked(childProcess.spawn).mock.lastCall?.[2]).toMatchObject({ detached: true })
+  })
+
+  it('offers retained work only after commit and before authenticating the replacement', async () => {
+    const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
+    const runtime = projectWithHost([
+      "process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8', formats: " + JSON.stringify(formats) + ' })',
+      "const order = ['keepers', 'desktop-auth', 'shutdown']",
+      "process.on('message', message => {",
+      '  if (message.type !== order.shift()) process.exit(1)',
+      "  if (message.type === 'desktop-auth') process.send({ type: 'ready', url: 'http://127.0.0.1:3060/' })",
+      "  if (message.type === 'shutdown') process.send({ type: 'shutdown-complete' }, () => process.disconnect())",
+      '})',
+    ].join('\n'))
+    const commit = Promise.withResolvers<undefined>()
+    const started = Promise.withResolvers<undefined>()
+    const attach = vi.fn<DesktopHostChannel['attach']>((child) => {
+      child.send({ type: 'keepers', keepers: [] })
+      return () => false
+    })
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, {
+      independent: true, expectedFormats: formats, keeperChannel: { attach },
+      beforeActivate: async () => { started.resolve(undefined); await commit.promise },
+    })
+    hosts.push(host)
+    const ready = host.start()
+    await Promise.race([started.promise, ready])
+    expect(attach).not.toHaveBeenCalled()
+    commit.resolve(undefined)
+    await expect(ready).resolves.toMatchObject({ url: 'http://127.0.0.1:3060/' })
+    expect(attach).toHaveBeenCalledOnce()
+    await host.stop(true)
+  })
+
   it('retains the announced run identity when startup fails before readiness', async () => {
     const runtime = projectWithHost(`
 process.once('message', message => {

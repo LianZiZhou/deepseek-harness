@@ -75,6 +75,27 @@ function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version 
 }
 
 describe('desktop update coordinator', () => {
+  it.each(['same', 'legacy', 'other-zip', 'changed-formats', 'unknown-field', 'uncertified'])('checks both ZIP declarations before retaining work: %s', async (kind) => {
+    const f = fixture()
+    const version = '1.1.0-rc.2'
+    const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
+    const archive = (name: string) => ({ url: 'signed.zip', sha512: name.repeat(86) + '==' })
+    const info = { version, desktopHandoff: 1, desktopHandoffFormats: formats, files: [archive('A')] }
+    f.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: kind === 'uncertified' ? { version } : info })
+    f.downloadUpdate.mockImplementationOnce(async () => {
+      f.events.emit('update-downloaded', { ...info, ...kind === 'legacy' ? { desktopHandoff: undefined } : {},
+        ...kind === 'other-zip' ? { files: [archive('B')] } : {},
+        ...kind === 'changed-formats' ? { desktopHandoffFormats: { ...formats, sessionFormat: 5 } } : {},
+        ...kind === 'unknown-field' ? { desktopHandoffFormats: { ...formats, other: 1 } } : {},
+      })
+      return ['verified-package']
+    })
+    await f.coordinator.check()
+    expect(f.coordinator.installerHandoff).toBeUndefined()
+    await f.coordinator.download('core', version)
+    expect(f.coordinator.installerHandoff).toEqual(kind === 'same' ? formats : undefined)
+  })
+
   it.each(['stop-failed', 'fullscreen-timeout'] as const)('keeps safe %s diagnostics separate and clears them on an explicit retry', async (kind) => {
     const f = fixture()
     await f.coordinator.check()
@@ -515,6 +536,23 @@ describe('runtime delivery without automatic updates', () => {
     expect(f.quitAndInstall).toHaveBeenCalledWith(true, true)
     expect(f.runtime.apply).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it('reports failed resume without offering to reinstall an already committed patch', async () => {
+    const version = '1.1.0-rc.2'
+    const f = fixture()
+    const runtime = runtimePath(async () => {}, version)
+    let current = '1.1.0-alpha.1'
+    const coordinator = new DesktopUpdateCoordinator(
+      () => {}, f.beforeRestart, f.updater, () => true, () => current, f.downloadResult, 'nightly', undefined, undefined, runtime,
+    )
+    coordinators.push(coordinator)
+    runtime.apply.mockImplementationOnce(async () => { current = version; throw new Error('resume timed out') })
+    await coordinator.check()
+    await coordinator.download('core', version)
+    expect(await coordinator.install('core', version)).toMatchObject({ phase: 'error', failedOperation: 'install' })
+    await expect(coordinator.install('core', version)).rejects.toThrow('not ready')
+    expect(runtime.apply).toHaveBeenCalledOnce()
   })
 
   it('reports a failed runtime activation as a retryable installation failure', async () => {

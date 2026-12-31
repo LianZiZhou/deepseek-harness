@@ -1,6 +1,7 @@
-/** Electron Node-mode child lifecycle for the shared Web application. */
+/** Electron Node 模式或独立 Node 下 Desktop Host 的启动、认证和退出。 */
 
 import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { DesktopParentAuthentication } from './parent-authentication.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -9,6 +10,7 @@ import type {
 } from '@deepseek-ai/dsh-desktop-host/types'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
+import { compatibleDesktopHandoff, desktopHandoffFormats, type DesktopHandoffFormats } from './host-handoff.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import { invalidCredentialsDocument, parseCredentialsDocumentFailure } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 
@@ -22,7 +24,7 @@ export interface DesktopHostChild {
 
 /**
  * An additional message exchange over one Host process's IPC channel, owned by a Main feature.
- * `attach` runs once per spawned Host before any message arrives.
+ * 启动时接入常规通道；传送待接管工作的通道延迟到启动公告通过校验。
  */
 export interface DesktopHostChannel {
   /**
@@ -55,6 +57,7 @@ interface PlatformSessionEvent {
 
 type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly type: 'starting'
+  readonly formats?: unknown
   readonly runId: PluginOperationRunId
 } | DesktopHostShutdownComplete | {
   readonly type: 'file-drag-resource'
@@ -234,8 +237,48 @@ export class DesktopHostFatalError extends Error {
   get diagnostic(): string | undefined { return this.#diagnostic }
 }
 
+function desktopHostEntry(runtimeDir: string): string {
+  return join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
+}
+
+/**
+ * 只启动候选 Host 的认证握手，不提供密钥、项目目录或 keeper 通道。
+ * @param node - 实际用于启动候选 Host 的可执行文件。
+ * @param runtimeDir - 已校验的候选运行目录。
+ * @returns 候选声明的工作格式；未声明时不保留工作，启动或退出失败则拒绝更新。
+ */
+export async function probeDesktopHost(node: string, runtimeDir: string): Promise<DesktopHandoffFormats | undefined> {
+  const child = spawn(node, ['--expose-internals', desktopHostEntry(runtimeDir)], {
+    env: desktopNodeEnvironment(node, undefined, process.env), stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  })
+  let started = false
+  const result = { stopped: false }
+  let formats: DesktopHandoffFormats | undefined
+  let failure: Error | undefined
+  child.on('error', (error) => { failure = error })
+  child.on('message', (message: unknown) => {
+    if (isDesktopHostEvent(message) && message.type === 'starting' && !started) {
+      started = true
+      formats = desktopHandoffFormats(message.formats)
+      child.send({ type: 'shutdown' }, (error) => { if (error !== null) failure = error })
+    } else if (isDesktopHostEvent(message) && message.type === 'shutdown-complete' && started) result.stopped = true
+    else child.kill('SIGTERM')
+  })
+  const exited = new Promise<void>((resolve) => { child.once('close', () => { resolve() }) })
+  const graceful = await awaitHostExit({ child, exited })
+  if (failure !== undefined) throw failure
+  if (!graceful || !result.stopped || child.exitCode !== 0) throw new HarnessError('desktop update: candidate Host did not complete preflight', 'DESKTOP_UPDATE_PROBE_FAILED')
+  return formats
+}
+
 /** Launch configuration and Main-process listeners for one Desktop Host. */
 export interface DesktopHostProcessOptions {
+  /** 独立运行时不能依赖主进程的进程组或日志管道。 */
+  readonly independent?: boolean
+  /** 有待接管的工作时，校验通过后才能发送认证密钥。 */
+  readonly expectedFormats?: DesktopHandoffFormats | undefined
+  /** 授权启动应用前的持久化提交；拒绝时不向子进程发送密钥。 */
+  readonly beforeActivate?: (() => Promise<void>) | undefined
   /** Loopback inspector port for workspace development. */
   readonly inspectPort?: number | undefined
   /** Environment inherited by the Host and its plugin subprocesses. Defaults to the current process environment. */
@@ -252,15 +295,22 @@ export interface DesktopHostProcessOptions {
   readonly onPlatformSession?: (session: PlatformSession | null) => void
   /** Diagnostic sink; malformed records are ignored without failing the Host. */
   readonly onPluginOperation?: (record: PluginOperationRecord) => void
+  /** 在启动公告校验通过后才把待接管工作告知候选。 */
+  readonly keeperChannel?: DesktopHostChannel
   /** Feature exchanges attached before the spawned Host sends its first message. */
   readonly channels?: readonly DesktopHostChannel[]
 }
 
-/** One Web backend running under the Electron executable in Node mode. */
+/** 一个独立 Node 或 Electron Node 模式下的 Web 后端进程。 */
 export class DesktopHostProcess {
   readonly #authentication = new DesktopParentAuthentication()
   private runId: PluginOperationRunId | undefined
   private child: ChildProcess | undefined
+  private announced: DesktopHandoffFormats | undefined
+  private authorizing: Promise<void> | undefined
+
+  /** 当前 Host 实际声明的工作格式；旧版 Host 没有声明。 */
+  get formats(): DesktopHandoffFormats | undefined { return this.announced }
   private readyResolve!: (ready: DesktopHostReady) => void
   private readyReject!: (error: Error) => void
   private readonly readyPromise = new Promise<DesktopHostReady>((resolve, reject) => {
@@ -283,7 +333,7 @@ export class DesktopHostProcess {
   }>()
 
   /**
-   * @param node - Absolute Electron executable in Node mode.
+   * @param node - 独立 Node 或 Electron 可执行文件的绝对路径。
    * @param runtimeDir - Immutable packages carried by the current application.
    * @param projectDir - Desktop plugin profile and child working directory.
    * @param options - Launch configuration and listeners for this child.
@@ -301,7 +351,7 @@ export class DesktopHostProcess {
    */
   async start(): Promise<DesktopHostReady> {
     if (this.child !== undefined) return this.readyPromise
-    const entry = join(this.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
+    const entry = desktopHostEntry(this.runtimeDir)
     const { inspectPort, primaryRuntime, packageManager, frameReceiverPath, environment = process.env, channels = [] } = this.options
     const child = spawn(this.node, [
       '--expose-internals',
@@ -316,17 +366,19 @@ export class DesktopHostProcess {
       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
     ], {
       cwd: this.projectDir,
-      env: desktopNodeEnvironment(this.node, undefined, environment),
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      env: { ...desktopNodeEnvironment(this.node, undefined, environment), DSH_DESKTOP_RESUME_SCHEDULE: '1' },
+      detached: this.options.independent === true,
+      stdio: this.options.independent === true ? ['ignore', 'ignore', 'ignore', 'ipc'] : ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = child
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
     child.stdout?.pipe(process.stdout)
-    const receivers = channels.map(channel => channel.attach(child, {
+    const attach = (channel: DesktopHostChannel) => channel.attach(child, {
       fail: (error) => { this.fail(error) },
       stopping: () => this.stopping,
-    }))
+    })
+    const receivers = channels.map(attach)
     child.on('message', (message: unknown) => {
       if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'plugin-operation') {
         const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
@@ -348,7 +400,10 @@ export class DesktopHostProcess {
       if (message.type === 'starting') {
         if (this.runId === undefined && !this.failureReported && !this.stopping) {
           this.runId = message.runId
-          void this.#authentication.deliver(child).catch((error: unknown) => {
+          this.announced = desktopHandoffFormats(message.formats)
+          this.authorizing = this.authorize(child, () => {
+            if (this.options.keeperChannel !== undefined) receivers.push(attach(this.options.keeperChannel))
+          }).catch((error: unknown) => {
             this.fail(error instanceof Error ? error : new Error(String(error)))
             child.kill('SIGTERM')
           })
@@ -398,6 +453,17 @@ export class DesktopHostProcess {
       })
     })
     return this.readyPromise
+  }
+
+  private async authorize(child: ChildProcess, attachKeepers: () => void): Promise<void> {
+    const { expectedFormats, beforeActivate } = this.options
+    if (expectedFormats !== undefined && !compatibleDesktopHandoff(expectedFormats, this.announced)) {
+      throw new HarnessError('desktop update: Host cannot accept retained work', 'DESKTOP_UPDATE_INCOMPATIBLE')
+    }
+    await beforeActivate?.()
+    if (this.stopping || this.failureReported) return
+    attachKeepers()
+    await this.#authentication.deliver(child)
   }
 
   /**
@@ -490,6 +556,7 @@ export class DesktopHostProcess {
     const request: DesktopHostShutdownRequest = { type: 'shutdown', ...keep === undefined ? {} : { keepWork: true } }
     if (child.connected) child.send(request, (error) => { if (error !== null) this.fail(error) })
     const graceful = await awaitHostExit({ child, exited: Promise.race([this.exitPromise, this.released.promise]) })
+    await this.authorizing
     this.child = undefined
     if (this.kept) return
     if (requireGraceful && (!graceful || child.exitCode !== 0 || !this.shutdownCompleted)) {

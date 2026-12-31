@@ -2,10 +2,13 @@
 import { execFileSync } from 'node:child_process'
 import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { desktopUpdateMetadataFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { build, Platform, Arch, type Configuration } from 'electron-builder'
+import { load } from 'js-yaml'
 import { createElectronBuilderConfig } from './electron-builder-config.mjs'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
+import { resolveDesktopPackageFeed } from './desktop-package-feed.mjs'
 import { loadDesktopPackageEnvironment, validateDesktopPackageEnvironment } from './desktop-package-environment.mjs'
 import { resolveDesktopAppId, resolveMacOSSigningEnvironment } from './desktop-release-environment.mjs'
 import { signForkCuaApplications, verifyForkCuaApplications } from './fork-macos-cua.ts'
@@ -17,6 +20,7 @@ import { verifyMacOSNotarizedApplication } from './verify-macos-signature.mjs'
 import { packagingErrorDetails } from './packaging-step.mjs'
 import { verifyRuntimeArchive } from './verify-runtime-archive.ts'
 import { verifyDesktopRuntime, writeDesktopRuntimeAsync, type DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
+import { recordKeeperNativeInputs, recordKeeperNode } from '../src/keeper-runtime.ts'
 
 const appRoot = resolve(import.meta.dirname, '..')
 const target = { platform: 'darwin', arch: 'arm64' } as const
@@ -170,9 +174,11 @@ async function signForkMacOS(output: string, environment: NodeJS.ProcessEnv): Pr
     const previous = process.env.CSC_KEYCHAIN
     process.env.CSC_KEYCHAIN = selected.CSC_KEYCHAIN
     try {
+      await recordKeeperNativeInputs(paths.dsh, descriptor.files)
       if (shipsCua) await signForkCuaApplications(join(paths.dsh, cuaProvider), selected)
       await signMacOSRuntime(paths.dsh, appId, identity, target.arch)
       await signMacOSRuntime(join(paths.runtime, 'primary-runtime'), appId, identity, target.arch, undefined, 'primary')
+      await recordKeeperNode(paths.dsh, paths.runtime)
       const sharedNames = descriptor.sharedPackages.map(entry => entry.name)
       const sealed = await writeDesktopRuntimeAsync(paths.dsh, descriptor.release, sharedNames, target)
       const builderEnv = {
@@ -196,6 +202,10 @@ async function signForkMacOS(output: string, environment: NodeJS.ProcessEnv): Pr
         await rename(join(paths.artifacts, `deepseek-harness-${version}-mac-arm64.${extension}`),
           join(output, `dsh-desktop-mac-arm64.${extension}`))
       }
+      // 发布任务只用 Python 标准库，因此以 JSON 交付已核对的 ZIP 元数据。
+      const metadata = desktopUpdateMetadataFilename(version, 'darwin', resolveDesktopPackageFeed(builderEnv, 'darwin', target.arch).channel)
+      await writeFile(join(output, 'dsh-desktop-mac-arm64-update.json'),
+        `${JSON.stringify(load(await readFile(join(paths.artifacts, metadata), 'utf8')), undefined, 2)}\n`, { flag: 'wx' })
     } finally {
       if (previous === undefined) delete process.env.CSC_KEYCHAIN
       else process.env.CSC_KEYCHAIN = previous

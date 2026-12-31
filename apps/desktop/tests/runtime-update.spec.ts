@@ -152,7 +152,7 @@ describe('runtime update staging', () => {
 })
 
 describe('active runtime selection', () => {
-  it('keeps a runtime only after its Host started and only for the shell that staged it', async () => {
+  it('keeps a runtime only after activation was committed and only for the shell that staged it', async () => {
     const { current, next } = runtimes()
     const files = pack(next, '1.0.1')
     const state = temporary()
@@ -165,7 +165,8 @@ describe('active runtime selection', () => {
 
     const again = await updates.prepare(offer(files), current, () => {}, new AbortController().signal)
     await updates.activate(again)
-    await updates.confirm()
+    await expect(updates.confirm('1.0.2')).rejects.toThrow('active candidate changed')
+    await updates.confirm(again.version)
     expect(await updates.resolveActive()).toEqual({ version: '1.0.1', root: again.root })
     expect(await new DesktopRuntimeUpdates(state, '1.0.2', server(files).fetch, target).resolveActive()).toBeUndefined()
     expect(existsSync(again.root)).toBe(false)

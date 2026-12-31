@@ -15,6 +15,7 @@ import { desktopUpdateFailure, DesktopUpdateTrack, type DesktopUpdateCandidate, 
 import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 import type { DesktopRuntimeOffer } from './runtime-update.ts'
+import { compatibleDesktopHandoff, desktopInstallerHandoff, type DesktopHandoffFormats } from './host-handoff.ts'
 
 const { autoUpdater } = electronUpdater
 
@@ -43,7 +44,7 @@ export interface DesktopRuntimeUpdatePath {
   prepare(offer: DesktopRuntimeOffer, onProgress: (percent: number) => void, signal: AbortSignal): Promise<void>
   /**
    * Activate the staged runtime after `beforeRestart` stopped the Host, and start the Host from it.
-   * On failure the previous runtime stays selected and the Host stays stopped for the caller's recovery.
+   * 写入授权前失败可恢复旧版本；授权之后保留新版本并报告失败。
    * @param version - Staged release version.
    */
   apply(version: string): Promise<void>
@@ -116,7 +117,9 @@ export class DesktopUpdateCoordinator {
   private configurationError: 'startup' | 'cleanup' | undefined
   private checkOperation: Promise<FailedCheck | undefined> | undefined
   private restart: { readonly kind: DesktopUpdateKind | 'host'; readonly operation: Promise<unknown> } | undefined
+  private checkedHandoff: ReturnType<typeof desktopInstallerHandoff>
   private installer: { readonly version: string; readonly onProgress: (percent: number) => void; prepared: boolean } | undefined
+  private verifiedHandoff: DesktopHandoffFormats | undefined
   private idleOperation: Promise<void> | undefined
   private idleAttempt: AbortController | undefined
   private idleRetry: ReturnType<typeof setTimeout> | undefined
@@ -126,12 +129,19 @@ export class DesktopUpdateCoordinator {
   }
 
   private readonly onDownloaded = (info: UpdateInfo): void => {
-    if (info.version === this.installer?.version) this.installer.prepared = true
+    if (info.version !== this.installer?.version || this.installer.prepared) return
+    this.installer.prepared = true
+    const checked = this.checkedHandoff
+    const downloaded = desktopInstallerHandoff(info)
+    if (checked !== undefined && downloaded !== undefined && checked.version === downloaded.version
+      && checked.sha512 === downloaded.sha512 && compatibleDesktopHandoff(checked.formats, downloaded.formats)) {
+      this.verifiedHandoff = downloaded.formats
+    }
   }
 
   private readonly onError = (error: Error): void => {
     // Check/download promises own their failures. Installation can fail after quitAndInstall returns.
-    if (this.tracks.core.state.phase !== 'installing') return
+    if (this.tracks.core.state.phase !== 'installing' || !this.tracks.core.handedOff) return
     this.tracks.core.fail(error, 'install')
     this.waitForIdle()
   }
@@ -217,6 +227,11 @@ export class DesktopUpdateCoordinator {
 
   /** 热更新是否作为单独的更新提供。 */
   get separate(): boolean { return this.runtime !== undefined && this.automation !== undefined }
+
+  /** 仅当前已就绪安装包的交接能力，运行时补丁由候选进程独立预检。 */
+  get installerHandoff(): DesktopHandoffFormats | undefined {
+    return this.tracks.core.prepared === 'installer' ? this.verifiedHandoff : undefined
+  }
 
   /** Whether a restart is being prepared or an installer has taken over. */
   get restarting(): boolean { return this.restart !== undefined || this.active.some(track => track.state.phase === 'installing') }
@@ -505,6 +520,8 @@ export class DesktopUpdateCoordinator {
     } catch (error) {
       track.armed = false
       if (track.state.phase === 'error' && track.state.failedOperation === 'install') return track.state
+      // 已提交的补丁不能再次安装；继续工作失败仍须单独报告。
+      if (request.mode === 'runtime' && this.currentVersion(request.kind) === request.version) track.complete()
       return track.fail(error, 'install', automatic)
     }
   }
@@ -558,6 +575,7 @@ export class DesktopUpdateCoordinator {
     const installer = { version, onProgress, prepared: false }
     const cancellation = this.cancellation
     const cancel = (): void => { cancellation?.cancel() }
+    this.verifiedHandoff = undefined
     this.installer = installer
     signal.addEventListener('abort', cancel, { once: true })
     try {
@@ -615,6 +633,7 @@ export class DesktopUpdateCoordinator {
       for (const track of this.active) {
         const release = releases[track.kind]
         if (track.pinned || (this.keepsFailure(track) && release?.version === track.version)) continue
+        if (track.kind === 'core') this.checkedHandoff = desktopInstallerHandoff(result.updateInfo)
         track.select(release)
       }
       return undefined

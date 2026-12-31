@@ -86,11 +86,13 @@ describe('idle evaluation against the Host', () => {
   function fixture(preferences: Partial<DesktopUpdatePreferences> = { idle: 'safe-point' }) {
     const host = { activity: reported({ agents: 2 }) }
     const tasks = vi.fn(async (_action: 'inspect' | 'hold' | 'release') => ({ ...host.activity }))
-    const guard = { allowed: true }
+    const guard = { allowed: true, keepCore: false }
     const changed = vi.fn()
     const systemIdleSeconds = vi.fn(() => 0)
     const idle = new DesktopUpdateIdle({
       preferences: () => ({ ...DEFAULT_DESKTOP_UPDATE_PREFERENCES, ...preferences }),
+      canKeepWork: kind => kind === 'runtime' || guard.keepCore,
+      canParkSessions: () => true,
       allowed: () => guard.allowed, tasks, systemIdleSeconds, changed,
     }, { renewMs: 2_000, timeoutMs: 10_000, retryMs: 60_000, typingPauseMs: 1_000 })
     const actions = () => tasks.mock.calls.map(([action]) => action)
@@ -207,7 +209,14 @@ describe('idle evaluation against the Host', () => {
     expect(await f.idle.inspect(kind)).toBe(readiness)
     expect(f.idle.activity).toEqual({ ...IDLE, agents: 1, ...counted ? { tasks: 3, terminals: true } : {} })
     f.host.activity = { ...f.host.activity, agents: 0 }
-    expect(await f.idle.inspect(kind)).toBe(counted && idle !== 'agents' ? 'busy' : 'ready')
+    expect(await f.idle.inspect(kind)).toBe(counted ? 'busy' : 'ready')
+    if (kind === 'core') {
+      f.guard.keepCore = true
+      expect(await f.idle.inspect(kind)).toBe('ready')
+      expect(f.idle.activity).toEqual(IDLE)
+      f.guard.keepCore = false
+      expect(f.idle.confirm(kind, f.host.activity)).toBe(false)
+    }
   })
 
   it('waits at a safe point for the work that ends with the Host', async () => {

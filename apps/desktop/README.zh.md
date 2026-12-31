@@ -303,13 +303,15 @@ Fork 版把更新分为两类。**热更新**替换 dsh 运行时，重启 Host 
 
 **设置 → 通用**分别控制两类更新的自动化，以及自动应用所等待的[空闲条件](../../packages/client/ui-settings-general/README.zh.md#the-general-section)。默认情况下，热更新自动下载并自动应用，核心更新两者都不自动执行。已校验但尚未空闲的更新保持就绪，并显示正在等待什么。更新弹窗打开、强更策略生效或工作区未就绪时也会推迟自动应用；重新加载会打断输入，因此最近 `DSH_DESKTOP_UPDATE_TYPING_PAUSE_MS`（默认 `5000`）内在主窗口按过键时同样推迟。Host 拒绝新请求后，Desktop 会再次评估空闲条件；如果已有工作开始，则恢复正常运行。
 
-使用默认的 `safe-point` 条件时，Desktop 先等待更新会中断的后台任务和终端结束：核心更新等待全部，热更新只等待[不能继续运行](#work-kept-by-hot-updates)的部分。随后它要求 Host 让每个 agent 在下一步开始前暂停，并每两秒续期一次。子代理同样暂停；调用方正在工具调用中等待其结果的子代理除外，它会先运行完。Host 暂停 agent 期间，`wait_agent` 和正在等待的 `job_output` 提前返回，让所属 agent 完成当前步骤。如果未能在 `DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS` 内全部暂停，agent 会继续运行，Desktop 等待 `DSH_DESKTOP_UPDATE_HOLD_RETRY_MS` 后才再次暂停。默认值分别为 `120000` 和 `300000`；它们和 `DSH_DESKTOP_UPDATE_TYPING_PAUSE_MS` 均接受 1000 至 2147483647 的整数毫秒数。Host 停止前记录已暂停的 Session，下一个 Host 在工作区就绪后继续它们，父级先于其子代理。准备失败时，正在运行的 Host 立即继续它们。
+使用默认的 `safe-point` 条件时，Desktop 先等待更新会中断的后台任务和终端结束：无法接管工作的更新等待全部，支持交接的更新只等待[不能继续运行](#work-kept-by-hot-updates)的部分。随后它要求 Host 让每个 agent 在下一步开始前暂停，并每两秒续期一次。子代理同样暂停；调用方正在工具调用中等待其结果的子代理除外，它会先运行完。Host 暂停 agent 期间，`wait_agent` 和正在等待的 `job_output` 提前返回，让所属 agent 完成当前步骤。如果未能在 `DSH_DESKTOP_UPDATE_HOLD_TIMEOUT_MS` 内全部暂停，agent 会继续运行，Desktop 等待 `DSH_DESKTOP_UPDATE_HOLD_RETRY_MS` 后才再次暂停。默认值分别为 `120000` 和 `300000`；它们和 `DSH_DESKTOP_UPDATE_TYPING_PAUSE_MS` 均接受 1000 至 2147483647 的整数毫秒数。Host 停止前记录已暂停的 Session，下一个 Host 在工作区就绪后继续它们，父级先于其子代理。准备失败时，正在运行的 Host 立即继续它们。
 
 <a id="work-kept-by-hot-updates"></a>
 
 热更新，以及只重启 Host 的 `/restart`，会让后台命令和侧栏终端继续运行。Host 释放其插件，但它的进程为这些工作保留，不再为工作区提供服务。下一个 Host 以原有 id 列出相同的命令和终端，保留已有输出和屏幕，并通过 Electron 把输入、尺寸调整和停止请求交给先前的进程。所有命令结束且所有终端的标签页关闭后，先前的进程退出；在此之前占用 120 至 130 MB 内存（在 Linux 上测得）。到下一次热更新时仍在运行的工作留在启动它的进程中，因此可以同时存在多个先前的进程。
 
-以下工作不能继续运行：agent 仍在等待的命令、由 agent 控制的终端、在外部程序中运行的子代理，以及调用方正在等待结果的子代理所拥有的命令。`safe-point` 条件会等待它们，**立即重启**会中断它们。`quiet`、`away` 和 `night` 等待全部任务，不论其能否继续运行。核心更新和退出应用会结束所有这些工作，包括先前的进程。先前的进程意外退出时，其命令按失败结算，其终端结束。[设计记录](../../.agents/notes/implemented/architecture/2026-12-24-hot-updates-keep-background-work.zh.md)说明了其他方案。
+macOS 核心更新可以保留符合条件的工作。当前 Host 必须使用安装目录外的随包 Node 运行时私有副本，下载的更新也必须声明 `desktopHandoff: 1`，且 `desktopHandoffFormats` 与当前版本匹配。安装前，桌面应用为每个保留进程安排限时的本机连接。新应用启动时重新连接，超时未连接的保留进程会结束工作。前台命令和由 Agent 控制的终端不在移交范围内。
+
+以下工作不能继续运行：agent 仍在等待的命令、由 agent 控制的终端、在外部程序中运行的子代理，以及调用方正在等待结果的子代理所拥有的命令。`safe-point` 条件会等待它们，**立即重启**会中断它们。`quiet`、`away` 和 `night` 等待全部任务，不论其能否继续运行。退出应用或安装不支持交接的整包会结束剩余的工作，包括保留进程。先前的进程意外退出时，其命令按失败结算，其终端结束。[设计记录](../../.agents/notes/implemented/architecture/2026-12-24-hot-updates-keep-background-work.zh.md)说明了其他方案。
 
 `/restart` 依次选择已下载的核心更新、已下载的热更新、可用的热更新和可用的核心更新；可用但未下载的更新会先下载再应用。没有更新时，它重启 Host 并重新加载工作区。不会中断任何工作时不询问，否则用原生弹窗列出会中断的 agent、后台任务和终端命令，并提供**立即重启**、**空闲后重启**和**取消**；没有更新时不提供**空闲后重启**。选择**空闲后重启**会在下次空闲时应用一次该更新，即使自动应用已关闭。有工作在运行时，从设置或账户行应用已就绪的更新也会打开同一弹窗。
 

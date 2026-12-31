@@ -1,9 +1,13 @@
 /** Exercise notarization overlap and artifact isolation without Apple credentials or network. */
 
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, type WriteStream } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { finished } from 'node:stream/promises'
+import { dump, load } from 'js-yaml'
 import { describe, expect, it, vi } from 'vitest'
 import {
   packageMacOSArtifacts,
@@ -12,6 +16,14 @@ import {
 } from '../scripts/package-macos.ts'
 import { desktopElectronBuilderArguments, resolveDesktopPackageTarget } from '../scripts/package-target.ts'
 import { writeMacOSAppUpdateConfig } from '../scripts/macos-app-update-config.mjs'
+import { writeHandoffFormats } from '../scripts/handoff-metadata.ts'
+
+const require = createRequire(import.meta.url)
+const { createPackageWithOptions } = createRequire(require.resolve('app-builder-lib/package.json'))('@electron/asar') as {
+  createPackageWithOptions: (source: string, destination: string, options: object) => Promise<WriteStream>
+}
+const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
+const formatsModule = `export const HANDOFF_FORMATS = ${JSON.stringify(formats)}\n`
 
 const environment = {
   DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example Company (TEAMID1234)',
@@ -26,12 +38,34 @@ function barrier() {
   return { promise, release }
 }
 
-async function fixture(arch: 'arm64' | 'x64' = 'arm64') {
+/** 省略 host 时，包内是早于交接协议的 Host。 */
+interface PackagedHost { readonly version?: string; readonly host?: string; readonly record?: string | null }
+
+async function writeAppArchive(root: string, appPath: string, { version = '1.2.3-alpha.1', host, record }: PackagedHost): Promise<void> {
+  const source = join(root, 'archive-source')
+  const dsh = join(source, 'dsh')
+  const cli = join(dsh, 'node_modules', '@deepseek-ai', 'dsh')
+  await mkdir(join(cli, 'lib'), { recursive: true })
+  await writeFile(join(source, 'package.json'), JSON.stringify({ version }))
+  await writeFile(join(dsh, 'package.json'), '{}')
+  await writeFile(join(cli, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', type: 'module',
+    exports: host === undefined ? {} : { './host-handoff/formats': './lib/host-handoff-formats.js' } }))
+  if (host !== undefined) {
+    await writeFile(join(cli, 'lib', 'host-handoff-formats.js'), host)
+    if (record === undefined) await writeHandoffFormats(dsh)
+  }
+  if (typeof record === 'string') await writeFile(join(dsh, 'handoff-formats.json'), record)
+  await finished(await createPackageWithOptions(source, join(appPath, 'Contents', 'Resources', 'app.asar'), {}))
+  await rm(source, { recursive: true })
+}
+
+async function fixture(arch: 'arm64' | 'x64' = 'arm64', packaged: PackagedHost = { host: formatsModule }) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-parallel-notarization-'))
   const artifactsRoot = join(root, 'artifacts')
   const appPath = join(artifactsRoot, arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
   await mkdir(join(appPath, 'Contents', 'Resources'), { recursive: true })
   await writeFile(join(appPath, 'payload'), 'signed content')
+  await writeAppArchive(root, appPath, packaged)
   await writeMacOSAppUpdateConfig(join(appPath, 'Contents', 'Resources'), {
     publicUrl: `https://desktop-updates.example.com/dsh-desk/0123456789abcdef0123456789abcdef/feeds/mac-${arch}/`,
   }, 'deepseek-harness-updater')
@@ -57,7 +91,11 @@ async function fixture(arch: 'arm64' | 'x64' = 'arm64') {
     await writeFile(join(artifact.output, `${base}.${artifact.format}`), contents)
     if (artifact.format === 'zip') {
       await writeFile(join(artifact.output, `${base}.zip.blockmap`), 'blockmap')
-      await writeFile(join(artifact.output, 'stable-mac.yml'), 'update metadata')
+      const sha512 = createHash('sha512').update(contents).digest('base64')
+      await writeFile(join(artifact.output, 'stable-mac.yml'), dump({
+        version, files: [{ url: `${base}.zip`, sha512, size: Buffer.byteLength(contents), blockMapSize: 8 }],
+        path: `${base}.zip`, sha512, releaseDate: '2026-12-31T00:00:00.000Z', releaseNotes: 'kept: yes',
+      }))
     }
   }
   return { root, appPath, request, apple, build, base }
@@ -189,6 +227,68 @@ describe('parallel macOS artifacts', () => {
         }
       }, apple)).rejects.toThrow()
       expect(await readdir(f.root)).toEqual(['artifacts'])
+      expect(await readdir(f.request.artifactsRoot)).toEqual(['mac-arm64'])
+    } finally { await rm(f.root, { recursive: true, force: true }) }
+  })
+
+  it('declares the formats recorded by the packaged Host and keeps every electron-builder field', async () => {
+    const f = await fixture()
+    try {
+      let generated: unknown
+      await packageMacOSArtifacts(f.request, async (artifact) => {
+        await f.build(artifact)
+        if (artifact.format === 'zip') generated = load(await readFile(join(artifact.output, 'stable-mac.yml'), 'utf8'))
+      }, f.apple)
+      expect(load(await readFile(join(f.request.artifactsRoot, 'stable-mac.yml'), 'utf8')))
+        .toEqual({ ...generated as object, desktopHandoff: 1, desktopHandoffFormats: formats })
+    } finally { await rm(f.root, { recursive: true, force: true }) }
+  })
+
+  it('leaves the metadata of a Host without the handoff protocol unchanged', async () => {
+    const f = await fixture('arm64', {})
+    try {
+      let generated = ''
+      await packageMacOSArtifacts(f.request, async (artifact) => {
+        await f.build(artifact)
+        if (artifact.format === 'zip') generated = await readFile(join(artifact.output, 'stable-mac.yml'), 'utf8')
+      }, f.apple)
+      expect(generated).not.toBe('')
+      expect(await readFile(join(f.request.artifactsRoot, 'stable-mac.yml'), 'utf8')).toBe(generated)
+    } finally { await rm(f.root, { recursive: true, force: true }) }
+  })
+
+  it.each<[string, PackagedHost, RegExp]>([
+    ['another application version', { host: formatsModule, version: '1.2.2' }, /application version 1\.2\.2/u],
+    ['formats without a record', { host: formatsModule, record: null }, /does not match the packaged Host exports/u],
+    ['a record without formats', { record: JSON.stringify(formats) }, /does not match the packaged Host exports/u],
+    ['an empty record', { host: formatsModule, record: '{}' }, /at least one format/u],
+    ['a non-integer format', { host: formatsModule, record: '{"protocol":"1"}' }, /protocol must be a positive integer/u],
+  ])('rejects %s without promoting artifacts', async (_label, packaged, message) => {
+    const f = await fixture('arm64', packaged)
+    try {
+      await expect(packageMacOSArtifacts(f.request, f.build, f.apple)).rejects.toThrow(message)
+      expect(await readdir(f.request.artifactsRoot)).toEqual(['mac-arm64'])
+    } finally { await rm(f.root, { recursive: true, force: true }) }
+  })
+
+  it.each<[string, (metadata: Record<string, unknown>, file: Record<string, unknown>) => object, RegExp]>([
+    ['version', metadata => ({ ...metadata, version: '1.2.2' }), /version 1\.2\.2/u],
+    ['file count', (metadata, file) => ({ ...metadata, files: [file, file] }), /exactly one update file/u],
+    ['target file', (metadata, file) => ({ ...metadata, files: [{ ...file, url: 'deepseek-harness-1.2.3-alpha.1-mac-x64.zip' }] }), /must reference only/u],
+    ['legacy path', metadata => ({ ...metadata, path: 'other.zip' }), /must reference only/u],
+    ['size', (metadata, file) => ({ ...metadata, files: [{ ...file, size: 1 }] }), /does not describe the packaged/u],
+    ['digest', (metadata, file) => ({ ...metadata, files: [{ ...file, sha512: 'AAAA' }] }), /does not describe the packaged/u],
+    ['existing declaration', metadata => ({ ...metadata, desktopHandoff: 1 }), /already declares/u],
+  ])('rejects update metadata with a mismatched %s', async (_label, change, message) => {
+    const f = await fixture()
+    try {
+      await expect(packageMacOSArtifacts(f.request, async (artifact) => {
+        await f.build(artifact)
+        if (artifact.format !== 'zip') return
+        const path = join(artifact.output, 'stable-mac.yml')
+        const metadata = load(await readFile(path, 'utf8')) as Record<string, unknown> & { files: [Record<string, unknown>] }
+        await writeFile(path, dump(change(metadata, metadata.files[0]), { noRefs: true }))
+      }, f.apple)).rejects.toThrow(message)
       expect(await readdir(f.request.artifactsRoot)).toEqual(['mac-arm64'])
     } finally { await rm(f.root, { recursive: true, force: true }) }
   })

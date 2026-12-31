@@ -249,11 +249,21 @@ class ReleaseTests(unittest.TestCase):
         for ext in ("dmg", "zip", "zip.blockmap"):
             name = "dsh-desktop-mac-arm64." + ext
             (signed_dir / name).write_bytes(b"signed " + name.encode())
+        self.write_mac_update(signed_dir, "1.1.0-rc.4")
         for name in release.asset_names() - {p.name for p in signed_dir.iterdir()}:
             (directory / name).write_text(name)
         (directory / release.APPIMAGE).write_bytes(appimage_with_blockmap())
         self.write_runtime(directory, "1.1.0-rc.4")
         return directory, signed_dir, release.signing_digests(signed_dir)
+
+    @staticmethod
+    def write_mac_update(signed_dir, version, **fields):
+        """写入签名任务为更新 ZIP 交付的元数据，并返回全部签名文件的新摘要。"""
+        payload = (signed_dir / release.MAC_ZIP).read_bytes()
+        digest = base64.b64encode(hashlib.sha512(payload).digest()).decode()
+        (signed_dir / release.MAC_UPDATE).write_text(json.dumps({
+            "version": version, "files": [{"url": "build.zip", "size": len(payload), "sha512": digest}]} | fields))
+        return release.signing_digests(signed_dir)
 
     @staticmethod
     def write_runtime(directory, version, keys=None):
@@ -272,6 +282,7 @@ class ReleaseTests(unittest.TestCase):
         directory, signed_dir, digests = self.package_downloads()
         for item in self.select(sync=self.tip, upstream=self.new_master):
             self.write_runtime(directory, item["version"])
+            digests = self.write_mac_update(signed_dir, item["version"])
             metadata = release.assemble_distribution(item, directory, signed_dir, digests)
             self.assertEqual(metadata["runtime"], dict.fromkeys(release.DESKTOP, SHELL_KEY))
             channel = item["channel"]
@@ -292,11 +303,41 @@ class ReleaseTests(unittest.TestCase):
                         "version": item["version"], "path": url, "sha512": digest, "files": [entry],
                     })
 
+    def test_only_the_signed_mac_feed_declares_the_packaged_handoff_formats(self):
+        directory, signed_dir, _ = self.package_downloads()
+        item, = self.select()
+        fields = {"desktopHandoff": 1, "desktopHandoffFormats": {"protocol": 1, "sessionFormat": 4}}
+        digests = self.write_mac_update(signed_dir, item["version"], **fields)
+        metadata = release.assemble_distribution(item, directory, signed_dir, digests)
+        feeds = release.update_files(metadata)
+        self.assertEqual({key: feeds["stable-mac.yml"].get(key) for key in fields}, fields)
+        for name in ("stable.yml", "stable-linux.yml"):
+            self.assertTrue(fields.keys().isdisjoint(feeds[name]))
+        digests = self.write_mac_update(signed_dir, item["version"])
+        earlier = release.update_files(release.assemble_distribution(item, directory, signed_dir, digests))
+        self.assertTrue(fields.keys().isdisjoint(earlier["stable-mac.yml"]))
+
+    def test_rejects_mac_metadata_for_other_bytes_or_with_unknown_formats(self):
+        directory, signed_dir, _ = self.package_downloads()
+        item, = self.select()
+        for label, version, fields, message in (
+                ("version", "1.0.0", {}, "does not describe"),
+                ("payload", item["version"], {"files": [{"url": "build.zip", "size": 1, "sha512": "AAAA"}]}, "does not describe"),
+                ("two files", item["version"], {"files": [{}, {}]}, "does not describe"),
+                ("no formats", item["version"], {"desktopHandoff": 1}, "unknown handoff"),
+                ("no declaration", item["version"], {"desktopHandoffFormats": {"protocol": 1}}, "unknown handoff"),
+                ("later declaration", item["version"], {"desktopHandoff": 2, "desktopHandoffFormats": {"protocol": 1}}, "unknown handoff"),
+                ("format value", item["version"], {"desktopHandoff": 1, "desktopHandoffFormats": {"protocol": True}}, "unknown handoff")):
+            digests = self.write_mac_update(signed_dir, version, **fields)
+            with self.subTest(label), self.assertRaisesRegex(ValueError, message):
+                release.assemble_distribution(item, directory, signed_dir, digests)
+
     def test_dmg_only_manifests_keep_cli_windows_and_linux_feeds(self):
         directory, signed_dir, digests = self.package_downloads()
         for item in self.select(sync=self.tip, upstream=self.new_master):
             channel = item["channel"]
             self.write_runtime(directory, item["version"])
+            digests = self.write_mac_update(signed_dir, item["version"])
             metadata = release.assemble_distribution(item, directory, signed_dir, digests)
             metadata["assets"] = [a for a in metadata["assets"] if not a["name"].startswith("dsh-desktop-mac-arm64.zip")]
             appimage, = (a for a in metadata["assets"] if a["name"].endswith(".AppImage"))
@@ -470,6 +511,7 @@ class ReleaseTests(unittest.TestCase):
         old = self.select(sync=self.next, upstream=self.new_master)[0]
         directory, signed, digests = self.package_downloads()
         self.write_runtime(directory, old["version"])
+        digests = self.write_mac_update(signed, old["version"])
         base = release.assemble_distribution(old, directory, signed, digests)
         shutil.rmtree(directory)
         directory.mkdir()
