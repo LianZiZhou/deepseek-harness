@@ -6,10 +6,14 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { CapabilityItemView } from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-ui-permission-presets/client'
+import type {
+  DefaultTargetsEditor, DefaultTargetsState, KitComposerValues,
+} from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  ScenarioKit, ScenarioKitDefaultLayer, ScenarioKitIcon, ScenarioKitImportReport, ScenarioKitList,
+  ScenarioKit, ScenarioKitApplyResult, ScenarioKitDefaultLayer, ScenarioKitIcon, ScenarioKitImportReport, ScenarioKitList,
   ScenarioKitListRequest, ScenarioKitPreview, ScenarioKitProjectDefault, ScenarioKitRoster, ScenarioKitRow,
 } from '@deepseek-ai/dsh-scenario-kits/types'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
@@ -17,6 +21,12 @@ import { presetOptions, type AgentPresetOption } from './settings-store.ts'
 
 /** Id grammar the Host enforces; the editor flags a violating id before the save round trip. */
 const KIT_ID = /^[a-z0-9][a-z0-9-]*$/
+
+/** 套用套装时没有写进会话的一项，以及原因。 */
+export interface KitSkippedField {
+  readonly field: 'agentPreset' | 'permission' | 'model' | 'reasoningEffort'
+  readonly reason: 'locked' | 'unavailable'
+}
 
 /** Picker snapshot for one Session. */
 export interface KitSeatState {
@@ -31,10 +41,12 @@ export interface KitSeatState {
   busy: boolean
   /** The last refused action, cleared by the next one. */
   error: string | null
+  /** 上次套用时没有写进会话的项。 */
+  skipped: readonly KitSkippedField[]
 }
 
 const SEAT_INITIAL: KitSeatState = {
-  status: 'idle', rows: [], workspaceId: undefined, projectDefault: undefined, busy: false, error: null,
+  status: 'idle', rows: [], workspaceId: undefined, projectDefault: undefined, busy: false, error: null, skipped: [],
 }
 
 /** Roster, apply, and project-default writes for one Session's kit picker. */
@@ -83,16 +95,21 @@ export class KitSeatController {
   }
 
   /**
-   * Apply a kit to the Session, or clear it.
+   * Apply a kit to the Session, or clear it. 套装的权限需要确认时先询问；用户取消后不套用。
    * @param kit - the kit id, or `null` to run none.
    * @returns when the Host answered.
    */
   async select(kit: string | null): Promise<void> {
     const sessionId = this.sessionId()
     if (sessionId === undefined || this.store.getSnapshot().busy) return
-    this.set({ busy: true, error: null })
+    this.set({ busy: true, error: null, skipped: [] })
+    const permission = this.store.getSnapshot().rows.find(row => row.kit === kit)?.expansion.permission
+    if (permission !== undefined && await this.ctx.get('permissionDefaults')?.confirm(permission) === false) {
+      this.set({ busy: false })
+      return
+    }
     const result = await this.ctx.remote.scenarioKits.apply(sessionId, kit)
-    this.set({ busy: false, ...result.ok ? {} : { error: result.error.message } })
+    this.set({ busy: false, ...result.ok ? { skipped: skippedFields(result.value) } : { error: result.error.message } })
   }
 
   /**
@@ -110,10 +127,19 @@ export class KitSeatController {
     await this.load()
   }
 
-  /** Clear the last refusal once its banner has run. */
+  /** Clear the last refusal or the skipped fields once their banner has run. */
   clearError(): void {
-    this.set({ error: null })
+    this.set({ error: null, skipped: [] })
   }
+}
+
+/** 列出套用时没有写进会话的项；模型不可用时，强度随它一起跳过，不再单独列出。 */
+function skippedFields(result: ScenarioKitApplyResult): readonly KitSkippedField[] {
+  return (['agentPreset', 'permission', 'model', 'reasoningEffort'] as const).flatMap((field) => {
+    const reason = result[field]
+    if (reason !== 'locked' && reason !== 'unavailable') return []
+    return field === 'reasoningEffort' && result.model === reason ? [] : [{ field, reason }]
+  })
 }
 
 /** One Skill or MCP server a kit can name; the kit stores its name alone. */
@@ -144,7 +170,8 @@ export interface KitDraft {
   description: string
   icon: ScenarioKitIcon | ''
   includes: readonly string[]
-  agentPreset: string
+  /** 套装给聊天框设的值；没有的字段沿用引用的套装。 */
+  values: KitComposerValues
   /** Prompt template ids in the order they apply. */
   promptTemplates: readonly string[]
   skills: KitListDraft
@@ -200,6 +227,10 @@ export interface KitPageState {
   resources: KitResources | null
   /** The open kit. */
   draft: KitDraft | null
+  /** 打开的套装在哪些层作为默认值；没有加载管理默认值的插件时为 null。 */
+  targets: DefaultTargetsState | null
+  /** 套装已经保存，“默认用于”的改动没有保存。 */
+  targetsUnsaved: boolean
   /** What the open draft expands to. */
   preview: KitPreviewState
   /** The Host's refusal of the last save; the draft stays. */
@@ -220,7 +251,7 @@ const EMPTY_PREVIEW: KitPreviewState = { status: 'loading', value: null, error: 
 
 const PAGE_INITIAL: KitPageState = {
   status: 'idle', rows: [], revision: 0, writable: false, error: null, agentPresets: [], promptTemplates: [],
-  resources: null, draft: null, preview: EMPTY_PREVIEW, saveError: null, saveConflict: false,
+  resources: null, draft: null, targets: null, targetsUnsaved: false, preview: EMPTY_PREVIEW, saveError: null, saveConflict: false,
   saving: false, pendingClose: null,
   pendingDelete: null, importer: null, notice: null,
 }
@@ -242,6 +273,8 @@ export class KitPageController {
   /** Monotonic preview generation, so a late answer cannot replace a newer one. */
   private previewGeneration = 0
   private notices = 0
+  /** 打开的套装的“默认用于”。 */
+  private targets: { readonly editor: DefaultTargetsEditor; readonly unfollow: () => void } | undefined
 
   constructor(private readonly ctx: ClientContext) {}
 
@@ -360,7 +393,8 @@ export class KitPageController {
    */
   beginCreate(): Promise<void> {
     return this.open({
-      id: '', creating: true, dirty: false, revision: this.store.getSnapshot().revision, name: '', description: '', icon: '', includes: [], agentPreset: '', promptTemplates: [],
+      id: '', creating: true, dirty: false, revision: this.store.getSnapshot().revision,
+      name: '', description: '', icon: '', includes: [], values: {}, promptTemplates: [],
       skills: { mode: 'unset', items: [] }, mcp: { mode: 'unset', items: [] },
     }, null)
   }
@@ -376,7 +410,21 @@ export class KitPageController {
     if (row !== undefined) await this.open(draftOf(row, revision), row)
   }
 
+  /**
+   * 以一个套装的内容打开新套装的页面；“默认用于”不复制，因为每一层只能有一个套装。
+   * @param kit - 被复制的套装。
+   * @param name - 新套装的名称。
+   * @returns 读完项目的资源之后；套装已不存在时立即返回。
+   */
+  async duplicate(kit: string, name: string): Promise<void> {
+    const { rows, revision, draft } = this.store.getSnapshot()
+    const row = rows.find(candidate => candidate.kit === kit)
+    if (row === undefined || draft !== null && this.unsaved()) return
+    await this.open({ ...draftOf(row, revision), id: unusedId(rows, `${kit}-copy`), creating: true, dirty: true, name }, null)
+  }
+
   private open(draft: KitDraft, preview: ScenarioKitPreview | null): Promise<void> {
+    this.followTargets(draft.creating ? undefined : draft.id)
     this.set({
       draft, saveError: null, saveConflict: false,
       preview: preview === null ? EMPTY_PREVIEW : { status: 'ready', value: preview, error: null },
@@ -396,11 +444,49 @@ export class KitPageController {
     this.schedulePreview(PREVIEW_DELAY_MS)
   }
 
+  /** 开始编辑一个套装的“默认用于”，并把它的状态放进页面状态。 */
+  private followTargets(id: string | undefined): void {
+    this.leaveTargets()
+    const editor = this.ctx.get('defaultTargets')?.edit('kit', id)
+    if (editor === undefined) return
+    const follow = (): void => { this.set({ targets: editor.store.getSnapshot() }) }
+    this.targets = { editor, unfollow: editor.store.subscribe(follow) }
+    follow()
+  }
+
+  private leaveTargets(): void {
+    this.targets?.unfollow()
+    this.targets?.editor.close()
+    this.targets = undefined
+    this.set({ targets: null, targetsUnsaved: false })
+  }
+
+  /**
+   * 修改“默认用于”；改动与套装一起保存。
+   * @param change - 对各层的修改。
+   */
+  changeTargets(change: Parameters<DefaultTargetsEditor['change']>[0]): void {
+    if (this.store.getSnapshot().saving) return
+    this.set({ targetsUnsaved: false })
+    this.targets?.editor.change(change)
+  }
+
+  /** 放弃“默认用于”的改动，并重新读取各层。 */
+  reloadTargets(): void {
+    this.set({ targetsUnsaved: false })
+    void this.targets?.editor.revert()
+  }
+
+  private unsaved(): boolean {
+    const { draft, targets } = this.store.getSnapshot()
+    return draft?.dirty === true || targets?.dirty === true
+  }
+
   /** Return to the list, asking first when the draft has unsaved edits. */
   close(): void {
     const { draft, saving } = this.store.getSnapshot()
     if (draft === null || saving) return
-    if (draft.dirty) this.set({ pendingClose: 'list' })
+    if (this.unsaved()) this.set({ pendingClose: 'list' })
     else this.shut()
   }
 
@@ -413,6 +499,7 @@ export class KitPageController {
       return
     }
     this.set({ draft: draftOf(row, revision), pendingClose: null, saveError: null, saveConflict: false })
+    this.reloadTargets()
     this.schedulePreview(0)
   }
 
@@ -425,12 +512,13 @@ export class KitPageController {
   discard(): void {
     const { draft, saving } = this.store.getSnapshot()
     if (draft === null || saving) return
-    if (draft.dirty) this.set({ pendingClose: draft.creating ? 'list' : 'stored' })
+    if (this.unsaved()) this.set({ pendingClose: draft.creating ? 'list' : 'stored' })
     else this.shut()
   }
 
   private shut(): void {
     this.stopPreview()
+    this.leaveTargets()
     this.set({
       draft: null, saveError: null, saveConflict: false, pendingClose: null, preview: EMPTY_PREVIEW, resources: null,
     })
@@ -441,9 +529,9 @@ export class KitPageController {
    * @returns the dictionary key, or undefined when the draft can be sent.
    */
   blocker(): KitDraftBlocker | undefined {
-    const { draft } = this.store.getSnapshot()
+    const { draft, rows } = this.store.getSnapshot()
     if (draft === null) return undefined
-    return this.idComplaint() ?? (draft.name.trim() === '' ? 'field.nameRequired' : undefined)
+    return idComplaint(rows, draft) ?? (draft.name.trim() === '' ? 'field.nameRequired' : undefined)
   }
 
   private stopPreview(): void {
@@ -459,16 +547,13 @@ export class KitPageController {
 
   /** Ask the Host to expand the open draft exactly as an apply would. */
   private async runPreview(): Promise<void> {
-    const { draft, preview, rows } = this.store.getSnapshot()
+    const { draft, preview } = this.store.getSnapshot()
     /* v8 ignore next -- closing the draft stops the timer. */
     if (draft === null) return
     const generation = this.previewGeneration
     this.set({ preview: { ...preview, status: 'loading' } })
-    const document = documentOf(draft)
-    // An unfinished id or name does not change what the kit expands to, but the Host refuses both.
-    const kit = this.idComplaint() === undefined ? draft.id : unusedId(rows)
-    const result = await this.ctx.remote.scenarioKits.preview(
-      kit, document.name === '' ? { ...document, name: kit } : document, this.project())
+    const { id, document } = previewedKit(this.store.getSnapshot(), draft)
+    const result = await this.ctx.remote.scenarioKits.preview(id, document, this.project())
     if (generation !== this.previewGeneration) return
     this.set({
       preview: result.ok
@@ -477,33 +562,35 @@ export class KitPageController {
     })
   }
 
-  private idComplaint(): Extract<KitDraftBlocker, 'field.idInvalid' | 'field.idTaken'> | undefined {
-    const { draft, rows } = this.store.getSnapshot()
-    if (draft === null || !draft.creating) return undefined
-    if (!KIT_ID.test(draft.id)) return 'field.idInvalid'
-    return rows.some(row => row.kit === draft.id) ? 'field.idTaken' : undefined
-  }
-
   /**
-   * Write the open draft and keep its page open.
+   * Write the open draft, then the layers that use it, and keep its page open. 两次写入相互独立：“默认用于”没有保存时，
+   * 它的改动留在页面上，再次保存只写这一部分。
    * @returns when the Host answered and the roster reflects the write; a refusal stays on the page.
    */
   async save(): Promise<void> {
     const { draft, revision, saving } = this.store.getSnapshot()
     if (draft === null || saving || this.blocker() !== undefined) return
-    this.set({ saving: true, saveError: null, saveConflict: false })
+    this.set({ saving: true, saveError: null, saveConflict: false, targetsUnsaved: false })
     const document = documentOf(draft)
+    if (draft.dirty && !await this.saveDocument(draft, document, revision)) return
+    const { targets } = this
+    const done = this.store.getSnapshot().targets?.dirty !== true || await targets?.editor.save(draft.id) === true
+    this.set({ saving: false, targetsUnsaved: !done })
+    await this.load()
+    if (done) this.notify(draft.creating ? 'created' : 'saved', document.name)
+  }
+
+  private async saveDocument(draft: KitDraft, document: ScenarioKit, revision: number): Promise<boolean> {
     const result = await this.ctx.remote.scenarioKits.save(draft.id, document, draft.creating ? revision : draft.revision)
     if (!result.ok) {
       const saveConflict = result.error.code === 'scenario-kit/conflict'
       this.set({ saving: false, saveError: result.error.message, saveConflict })
       // The roster is read again, so that giving up the edits shows what changed.
       if (saveConflict) await this.load()
-      return
+      return false
     }
-    this.set({ saving: false, draft: { ...draft, name: document.name, creating: false, dirty: false } })
-    await this.load()
-    this.notify(draft.creating ? 'created' : 'saved', document.name)
+    this.set({ draft: { ...draft, name: document.name, creating: false, dirty: false } })
+    return true
   }
 
   private notify(kind: KitNotice['kind'], name: string): void {
@@ -518,6 +605,7 @@ export class KitPageController {
   /** Stop the pending preview when the plugin unloads. */
   dispose(): void {
     this.stopPreview()
+    this.leaveTargets()
   }
 
   /**
@@ -613,6 +701,65 @@ function listDraft(list: ScenarioKitList | undefined): KitListDraft {
   return { mode: list.mode, items: [...new Set(list.items)] }
 }
 
+/** 取出文档或展开结果里聊天框的值。 */
+function valuesOf(source: KitComposerValues): KitComposerValues {
+  const { agentPreset, permission, model, reasoningEffort, startText } = source
+  return {
+    ...agentPreset === undefined ? {} : { agentPreset },
+    ...permission === undefined ? {} : { permission },
+    ...model === undefined ? {} : { model },
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
+    ...startText === undefined ? {} : { startText },
+  }
+}
+
+/**
+ * 算出引用的套装给出的值，供没有自己的值的控件显示；次序与 Host 的展开相同，每个套装只计一次。
+ * @param rows - 已保存的套装。
+ * @param draft - 编辑中的套装。
+ * @returns 值；开场文字按次序叠加，其余字段取最后一个。推理强度由模型定义，换了模型就不再沿用。
+ */
+export function inheritedValues(rows: readonly ScenarioKitRow[], { includes, values: own }: KitDraft): KitComposerValues {
+  const byId = new Map(rows.map(row => [row.kit, row]))
+  const order = new Set(includes.flatMap(kit => byId.get(kit)?.expansion.chain.toReversed() ?? []))
+  const inherited = [...order].reduce((lower: KitComposerValues, kit): KitComposerValues => {
+    const values = valuesOf(byId.get(kit)?.document ?? {})
+    const { startText } = values
+    const merged = { ...values.model === undefined ? lower : withoutEffort(lower), ...values }
+    if (startText?.mode !== 'append' || lower.startText === undefined) return merged
+    return { ...merged, startText: { mode: lower.startText.mode, text: `${lower.startText.text}\n${startText.text}` } }
+  }, {})
+  return own.model === undefined ? inherited : withoutEffort(inherited)
+}
+
+function withoutEffort({ reasoningEffort: _effort, ...values }: KitComposerValues): KitComposerValues {
+  return values
+}
+
+/** 说明新套装的 id 为什么不能使用。 */
+function idComplaint(
+  rows: readonly ScenarioKitRow[], draft: KitDraft,
+): Extract<KitDraftBlocker, 'field.idInvalid' | 'field.idTaken'> | undefined {
+  if (!draft.creating) return undefined
+  if (!KIT_ID.test(draft.id)) return 'field.idInvalid'
+  return rows.some(row => row.kit === draft.id) ? 'field.idTaken' : undefined
+}
+
+/**
+ * 换掉还没有填好的 id 和名称，得到 Host 能够预览的套装；它们不影响套装展开后的内容。
+ * @param state - 已保存的套装。
+ * @param draft - 编辑中的套装。
+ * @param unnamed - 没有名称时使用的名称；省略时使用 id。
+ * @returns 预览使用的 id 和文档。
+ */
+export function previewedKit(
+  { rows }: Pick<KitPageState, 'rows'>, draft: KitDraft, unnamed?: string,
+): { readonly id: string; readonly document: ScenarioKit } {
+  const id = idComplaint(rows, draft) === undefined ? draft.id : unusedId(rows, 'new-kit')
+  const document = documentOf(draft)
+  return { id, document: document.name === '' ? { ...document, name: unnamed ?? id } : document }
+}
+
 function draftOf({ kit, document }: ScenarioKitRow, revision: number): KitDraft {
   return {
     id: kit,
@@ -623,18 +770,18 @@ function draftOf({ kit, document }: ScenarioKitRow, revision: number): KitDraft 
     description: document.description ?? '',
     icon: document.icon ?? '',
     includes: includedKits(document),
-    agentPreset: document.agentPreset ?? '',
+    values: valuesOf(document),
     promptTemplates: document.promptTemplates ?? [],
     skills: listDraft(document.skills),
     mcp: listDraft(document.mcp),
   }
 }
 
-/** An id no stored kit has, for the preview of a draft that has none yet. */
-function unusedId(rows: readonly ScenarioKitRow[]): string {
+/** An id no stored kit has: the base, or the base with a number. */
+function unusedId(rows: readonly ScenarioKitRow[], base: string): string {
   const taken = new Set(rows.map(row => row.kit))
-  let id = 'new-kit'
-  for (let suffix = 2; taken.has(id); suffix += 1) id = `new-kit-${String(suffix)}`
+  let id = base
+  for (let suffix = 2; taken.has(id); suffix += 1) id = `${base}-${String(suffix)}`
   return id
 }
 
@@ -667,7 +814,7 @@ export function documentOf(draft: KitDraft): ScenarioKit {
     ...description === '' ? {} : { description },
     ...draft.icon === '' ? {} : { icon: draft.icon },
     ...draft.includes.length === 0 ? {} : { includes: draft.includes },
-    ...draft.agentPreset === '' ? {} : { agentPreset: draft.agentPreset },
+    ...draft.values,
     ...draft.promptTemplates.length === 0 ? {} : { promptTemplates: draft.promptTemplates },
     ...skills === undefined ? {} : { skills },
     ...mcp === undefined ? {} : { mcp },

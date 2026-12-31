@@ -31,7 +31,7 @@ export interface KitSeatInjected {
   select: (kit: string | null) => Promise<void>
   /** Set or clear the project default in one layer. */
   setDefault: (kit: string | null, layer: ScenarioKitDefaultLayer) => Promise<void>
-  /** Clear the last refusal once its banner has run. */
+  /** Clear the last refusal or the skipped fields once their banner has run. */
   clearError: () => void
 }
 
@@ -84,9 +84,20 @@ export function kitWarnings(
 ): string | undefined {
   const warnings: string[] = []
   if (row.missing.length > 0) warnings.push(t(missingKey, { names: missingNames(row.missing, t) }))
+  if (row.unavailable !== undefined) {
+    warnings.push(t('modelGone', { names: row.unavailable.map(({ name }) => name).join(t('listSeparator')) }))
+  }
   if (row.disabled !== undefined) warnings.push(t('disabled', { names: missingNames(row.disabled, t) }))
   if (row.untrusted !== undefined) warnings.push(t('untrusted', { names: row.untrusted.join(t('listSeparator')) }))
   return warnings.length === 0 ? undefined : warnings.join(' · ')
+}
+
+/** 说明套装的哪些项没有生效，以及原因。 */
+function skippedText(
+  skipped: KitSeatState['skipped'], t: (key: ScenarioKitKey, params?: Record<string, string>) => string,
+): string {
+  const items = skipped.map(({ field, reason }) => t(`seat.skipped.${reason}`, { field: t(`field.${field}`) }))
+  return t('seat.skipped', { items: items.join(t('listSeparator')) })
 }
 
 /**
@@ -175,9 +186,9 @@ export function KitSeat({ sessionId, useSessions, useKitSeat, load, select, setD
         onSelect={choose}
         onClose={close}
       />
-      {state.error !== null && (
+      {(state.error !== null || state.skipped.length > 0) && (
         <Toast
-          text={t('seat.failed', { message: state.error })}
+          text={state.error === null ? skippedText(state.skipped, t) : t('seat.failed', { message: state.error })}
           icon={<IconWarningOutlineRegular />}
           holdMs={REFUSAL_HOLD_MS}
           anchor={document.querySelector<HTMLElement>('[data-composer-card]')}

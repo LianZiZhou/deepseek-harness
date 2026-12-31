@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { ScenarioKitRow } from '@deepseek-ai/dsh-scenario-kits/types'
-import { KitSeatController, KitPageController, documentOf } from '../src/client/kit-store.ts'
+import type { ScenarioKitApplyResult, ScenarioKitRow } from '@deepseek-ai/dsh-scenario-kits/types'
+import type { DefaultTargetsEditor, DefaultTargetsState } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { KitSeatController, KitPageController, documentOf, inheritedValues, previewedKit, type KitDraft } from '../src/client/kit-store.ts'
 
 const SESSION = SessionId('task')
 const WORKSPACE = 'w1' as never
@@ -17,7 +19,7 @@ const CODING: ScenarioKitRow = {
 }
 
 /** The Remote double, with every call recorded. */
-function bench(options: { unavailable?: boolean; refuse?: boolean; conflict?: boolean } = {}) {
+function bench(options: { unavailable?: boolean; refuse?: boolean; conflict?: boolean; outcomes?: Partial<ScenarioKitApplyResult> } = {}) {
   let kits: readonly ScenarioKitRow[] = [CODING]
   let revision = 3
   const change = (next: readonly ScenarioKitRow[], at: number): void => {
@@ -41,7 +43,9 @@ function bench(options: { unavailable?: boolean; refuse?: boolean; conflict?: bo
     },
     apply: (_session: string, kit: string | null) => {
       calls.push(`apply:${String(kit)}`)
-      return options.refuse === true ? Promise.resolve(fail('scenario-kit/missing-referent', 'missing Skill "git"')) : ok({ kit, expansion: null, agentPreset: 'none' })
+      return options.refuse === true ? Promise.resolve(fail('scenario-kit/missing-referent', 'missing Skill "git"')) : ok({
+        kit, expansion: null, agentPreset: 'none', permission: 'none', model: 'none', reasoningEffort: 'none', ...options.outcomes,
+      })
     },
     setProjectDefault: (request: { kit: string | null; layer: string }) => {
       calls.push(`default:${String(request.kit)}:${request.layer}`)
@@ -113,6 +117,37 @@ describe('the kit picker controller', () => {
     expect(refusedSeat.store.getSnapshot()).toMatchObject({ busy: false, error: 'missing Skill "git"' })
     refusedSeat.clearError()
     expect(refusedSeat.store.getSnapshot().error).toBeNull()
+  })
+
+  it('names what the Session did not take, until the next apply', async () => {
+    const { ctx, options } = bench({ outcomes: { agentPreset: 'locked', permission: 'applied', model: 'applied', reasoningEffort: 'unavailable' } })
+    const seat = new KitSeatController(ctx, () => SESSION)
+    await seat.select('coding')
+    expect(seat.store.getSnapshot().skipped).toEqual([
+      { field: 'agentPreset', reason: 'locked' }, { field: 'reasoningEffort', reason: 'unavailable' },
+    ])
+    // 模型不可用时，强度也不会生效，只说模型。
+    options.outcomes = { model: 'unavailable', reasoningEffort: 'unavailable' }
+    await seat.select('coding')
+    expect(seat.store.getSnapshot().skipped).toEqual([{ field: 'model', reason: 'unavailable' }])
+    seat.clearError()
+    expect(seat.store.getSnapshot().skipped).toEqual([])
+  })
+
+  it('asks before a kit sets a permission that needs a confirmation', async () => {
+    const { ctx, calls, change } = bench()
+    const confirm = vi.fn(() => Promise.resolve(false))
+    ctx.provide('permissionDefaults', { confirm } as never)
+    change([{ ...CODING, expansion: { ...CODING.expansion, permission: 'auto' } }], 3)
+    const seat = new KitSeatController(ctx, () => SESSION)
+    await seat.load()
+    await seat.select('coding')
+    expect(confirm).toHaveBeenCalledWith('auto')
+    expect(calls).not.toContain('apply:coding')
+    expect(seat.store.getSnapshot()).toMatchObject({ busy: false, error: null })
+    confirm.mockResolvedValue(true)
+    await seat.select('coding')
+    expect(calls).toContain('apply:coding')
   })
 
   it('writes the project default to the chosen layer once the Workspace is known', async () => {
@@ -248,8 +283,9 @@ describe('the Scenario kits page controller', () => {
     await page.load()
     await page.edit('coding')
     expect(page.store.getSnapshot().draft).toMatchObject({
-      id: 'coding', creating: false, agentPreset: 'standard', skills: { mode: 'only', items: ['git'] },
+      id: 'coding', creating: false, values: { agentPreset: 'standard' }, skills: { mode: 'only', items: ['git'] },
     })
+    page.patch({ name: 'Coding 2' })
     await page.save()
     expect(page.store.getSnapshot()).toMatchObject({ saveError: 'bad kit', saving: false, notice: null })
     page.patch({ name: 'Code' })
@@ -286,12 +322,12 @@ describe('the Scenario kits page controller', () => {
     await page.load()
     page.discard()
     await page.edit('coding')
-    page.patch({ name: 'Code', agentPreset: '' })
+    page.patch({ name: 'Code', values: {} })
     page.discard()
     expect(page.store.getSnapshot()).toMatchObject({ draft: { name: 'Code' }, pendingClose: 'stored' })
     page.confirmClose()
     expect(page.store.getSnapshot()).toMatchObject({
-      draft: { id: 'coding', name: 'Coding', agentPreset: 'standard', dirty: false }, pendingClose: null,
+      draft: { id: 'coding', name: 'Coding', values: { agentPreset: 'standard' }, dirty: false }, pendingClose: null,
     })
 
     await page.beginCreate()
@@ -444,8 +480,208 @@ describe('the Scenario kits page controller', () => {
 
   it('leaves blank optional fields out of the stored document', () => {
     expect(documentOf({
-      id: 'x', creating: true, dirty: true, revision: 1, name: ' Office ', description: ' ', icon: '', includes: [], agentPreset: '',
+      id: 'x', creating: true, dirty: true, revision: 1, name: ' Office ', description: ' ', icon: '', includes: [], values: {},
       promptTemplates: [], skills: { mode: 'unset', items: ['ignored'] }, mcp: { mode: 'only', items: [] },
     })).toEqual({ name: 'Office', mcp: { mode: 'only', items: [] } })
+  })
+})
+
+/** 管理默认值的插件：记下编辑器收到的调用，保存的结果由测试决定。 */
+function withTargets(ctx: Context, saves: boolean[] = []) {
+  const editors: { id: string | undefined; editor: DefaultTargetsEditor; set: (patch: Partial<DefaultTargetsState>) => void }[] = []
+  const saved: string[] = []
+  const reverted = vi.fn()
+  const closed = vi.fn()
+  const edit = (kind: 'kit' | 'prompt-preset', id: string | undefined): DefaultTargetsEditor => {
+    const store = createSnapshotStore<DefaultTargetsState>({
+      item: { kind, id: id ?? ':unsaved' }, status: 'ready', view: null, draft: null, dirty: false, saving: false, problem: null,
+    })
+    const set = (patch: Partial<DefaultTargetsState>): void => { store.set({ ...store.getSnapshot(), ...patch }) }
+    const editor: DefaultTargetsEditor = {
+      store,
+      change: () => { set({ dirty: true }) },
+      revert: () => { reverted(); set({ dirty: false }); return Promise.resolve() },
+      save: (target) => {
+        saved.push(target)
+        const done = saves.shift() ?? true
+        set(done ? { dirty: false } : { problem: { kind: 'failed', reason: 'offline' } })
+        return Promise.resolve(done)
+      },
+      close: closed,
+    }
+    editors.push({ id, editor, set })
+    return editor
+  }
+  ctx.provide('defaultTargets', { edit, forget: () => Promise.resolve(undefined) })
+  return { editors, saved, reverted, closed }
+}
+
+const same = <Value>(value: Value): Value => value
+
+describe('where the open kit is a default', () => {
+  it('saves the kit first and its layers second', async () => {
+    const { ctx, calls } = bench()
+    const { editors, saved } = withTargets(ctx)
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.beginCreate()
+    expect(editors[0]?.id).toBeUndefined()
+    page.changeTargets(same)
+    page.patch({ id: 'frontend', name: 'Frontend', values: { permission: 'auto', startText: { mode: 'replace', text: 'Hi' } } })
+    await page.save()
+    expect(calls).toContain(
+      'save:frontend:3:{"name":"Frontend","permission":"auto","startText":{"mode":"replace","text":"Hi"}}',
+    )
+    expect(saved).toEqual(['frontend'])
+    expect(page.store.getSnapshot()).toMatchObject({ targetsUnsaved: false, targets: { dirty: false }, notice: { kind: 'created' } })
+    page.dispose()
+  })
+
+  it('keeps the layers that were not saved, and writes only them the next time', async () => {
+    const { ctx, calls } = bench()
+    const { saved } = withTargets(ctx, [false, true])
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.edit('coding')
+    page.patch({ name: 'Code' })
+    page.changeTargets(same)
+    await page.save()
+    expect(page.store.getSnapshot()).toMatchObject({
+      draft: { dirty: false }, targets: { dirty: true }, targetsUnsaved: true, saving: false, notice: null,
+    })
+    await page.save()
+    expect(saved).toEqual(['coding', 'coding'])
+    expect(calls.filter(call => call.startsWith('save:'))).toHaveLength(1)
+    expect(page.store.getSnapshot()).toMatchObject({ targetsUnsaved: false, notice: { kind: 'saved' } })
+    page.dispose()
+  })
+
+  it('does not write the layers after the Host refused the kit', async () => {
+    const { ctx } = bench({ refuse: true })
+    const { saved } = withTargets(ctx)
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.edit('coding')
+    page.patch({ name: 'Code' })
+    page.changeTargets(same)
+    await page.save()
+    expect(saved).toEqual([])
+    expect(page.store.getSnapshot()).toMatchObject({ saveError: 'bad kit', targets: { dirty: true } })
+    page.dispose()
+  })
+
+  it('asks before leaving changed layers, and reads them again when they are given up', async () => {
+    const { ctx } = bench()
+    const { editors, reverted, closed } = withTargets(ctx)
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.edit('coding')
+    page.changeTargets(same)
+    page.close()
+    expect(page.store.getSnapshot().pendingClose).toBe('list')
+    page.cancelClose()
+    page.discard()
+    expect(page.store.getSnapshot().pendingClose).toBe('stored')
+    page.confirmClose()
+    expect(reverted).toHaveBeenCalledOnce()
+    expect(page.store.getSnapshot()).toMatchObject({ draft: { id: 'coding' }, targets: { dirty: false } })
+    page.close()
+    expect(closed).toHaveBeenCalledOnce()
+    expect(page.store.getSnapshot()).toMatchObject({ draft: null, targets: null })
+    // 关闭之后，这些层的变化不再进入页面。
+    editors[0]?.set({ dirty: true })
+    expect(page.store.getSnapshot().targets).toBeNull()
+  })
+
+  it('accepts no change to the layers during a save', async () => {
+    const { ctx } = bench()
+    withTargets(ctx)
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.edit('coding')
+    page.store.set({ ...page.store.getSnapshot(), saving: true })
+    page.changeTargets(same)
+    expect(page.store.getSnapshot().targets?.dirty).toBe(false)
+    page.dispose()
+  })
+
+  it('has no layers to edit without the plugin that keeps them', async () => {
+    const { ctx } = bench()
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.edit('coding')
+    page.changeTargets(same)
+    page.reloadTargets()
+    expect(page.store.getSnapshot()).toMatchObject({ targets: null, targetsUnsaved: false })
+    page.dispose()
+  })
+})
+
+describe('a copy of a kit', () => {
+  it('opens as a new kit under an unused id, without the layers', async () => {
+    const { ctx, change } = bench()
+    const { editors } = withTargets(ctx)
+    const page = new KitPageController(ctx)
+    change([CODING, { ...CODING, kit: 'coding-copy' }], 3)
+    await page.load()
+    await page.duplicate('coding', 'Coding (copy)')
+    expect(page.store.getSnapshot().draft).toMatchObject({
+      id: 'coding-copy-2', name: 'Coding (copy)', creating: true, dirty: true, values: { agentPreset: 'standard' },
+    })
+    expect(editors[0]?.id).toBeUndefined()
+    page.dispose()
+  })
+
+  it('leaves unsaved edits and a missing kit alone', async () => {
+    const { ctx } = bench()
+    const page = new KitPageController(ctx)
+    await page.load()
+    await page.duplicate('gone', 'Gone')
+    expect(page.store.getSnapshot().draft).toBeNull()
+    await page.edit('coding')
+    page.patch({ name: 'Code' })
+    await page.duplicate('coding', 'Copy')
+    expect(page.store.getSnapshot().draft).toMatchObject({ id: 'coding', name: 'Code' })
+    page.dispose()
+  })
+})
+
+const NEW_KIT: KitDraft = {
+  id: '', creating: true, dirty: false, revision: 1, name: '', description: '', icon: '', includes: [], values: {},
+  promptTemplates: [], skills: { mode: 'unset', items: [] }, mcp: { mode: 'unset', items: [] },
+}
+const rowOf = (kit: string, document: Partial<ScenarioKitRow['document']>, chain = [kit]): ScenarioKitRow =>
+  ({ kit, document: { name: kit, ...document }, expansion: { chain, promptTemplates: [] }, missing: [], source: 'user' })
+
+describe('the values of the included kits', () => {
+  const FLASH = { provider: 'deepseek', model: 'flash' }
+  const PRO = { provider: 'deepseek', model: 'pro' }
+
+  it('takes the last value and stacks the opening text, each kit once', () => {
+    const rows = [
+      rowOf('base', { permission: 'ask', startText: { mode: 'append', text: 'one' } }),
+      rowOf('left', { permission: 'auto', startText: { mode: 'append', text: 'two' } }, ['left', 'base']),
+      rowOf('right', { agentPreset: 'plan' }, ['right', 'base']),
+    ]
+    expect(inheritedValues(rows, { ...NEW_KIT, includes: ['left', 'right', 'gone'] })).toEqual({
+      permission: 'auto', agentPreset: 'plan', startText: { mode: 'append', text: 'one\ntwo' },
+    })
+    const replaced = [...rows, rowOf('last', { startText: { mode: 'replace', text: 'three' } })]
+    expect(inheritedValues(replaced, { ...NEW_KIT, includes: ['left', 'last'] }).startText).toEqual({ mode: 'replace', text: 'three' })
+  })
+
+  it('drops an effort that belongs to another model', () => {
+    const rows = [rowOf('deep', { model: PRO, reasoningEffort: 'high' }), rowOf('fast', { model: FLASH })]
+    expect(inheritedValues(rows, { ...NEW_KIT, includes: ['deep'] })).toEqual({ model: PRO, reasoningEffort: 'high' })
+    expect(inheritedValues(rows, { ...NEW_KIT, includes: ['deep', 'fast'] })).toEqual({ model: FLASH })
+    expect(inheritedValues(rows, { ...NEW_KIT, includes: ['deep'], values: { model: FLASH } })).toEqual({ model: PRO })
+  })
+})
+
+describe('the kit a preview uses', () => {
+  it('fills in an id and a name that cannot be used yet', () => {
+    const rows = [rowOf('new-kit', {})]
+    expect(previewedKit({ rows }, NEW_KIT, 'New kit')).toEqual({ id: 'new-kit-2', document: { name: 'New kit' } })
+    expect(previewedKit({ rows }, { ...NEW_KIT, id: 'work', name: 'Work' }, 'New kit')).toEqual({ id: 'work', document: { name: 'Work' } })
   })
 })
