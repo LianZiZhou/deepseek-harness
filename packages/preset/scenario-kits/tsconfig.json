@@ -55,6 +55,15 @@
     },
     {
       "path": "../../workspace/workspace"
+    },
+    {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../llm/llm"
+    },
+    {
+      "path": "../../interaction/permission-presets"
     }
   ]
 }

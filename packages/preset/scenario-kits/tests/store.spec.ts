@@ -48,7 +48,7 @@ describe('kit expansion', () => {
   })
 
   it('rejects an unknown parent, a loop, a repeated item, and a bad id', () => {
-    const limits = { maxKits: 8, maxItems: 4 }
+    const limits = { maxKits: 8, maxItems: 4, maxStartTextLength: 8 }
     expect(kitsViolation({ frontend: FRONTEND }, limits)).toEqual({ kit: 'frontend', reason: 'kit not stored: frontend > coding' })
     expect(kitsViolation({ a: { name: 'A', extends: 'b' }, b: { name: 'B', extends: 'a' } }, limits)?.reason).toBe('kit cycle: a > b > a')
     expect(kitsViolation({ a: { name: 'A', skills: { mode: 'add', items: ['x', 'x'] } } }, limits)?.reason).toBe('skills lists "x" twice')
@@ -66,15 +66,16 @@ describe('ordered kit references', () => {
   }
   const full = { name: 'Full', extends: 'client', includes: ['server'] }
   const kits = { base, client, server, full }
+  const limits = { maxKits: 8, maxItems: 8, maxStartTextLength: 8 }
 
   it('reports the failing path across both reference fields and rejects direct repeats', () => {
-    const check = (document: ScenarioKit) => kitsViolation({ ...kits, full: document }, { maxKits: 8, maxItems: 8 })?.reason
+    const check = (document: ScenarioKit) => kitsViolation({ ...kits, full: document }, limits)?.reason
     expect(check({ ...full, includes: ['client'] })).toContain('full > client')
     expect(check({ name: 'Full', includes: ['server', 'server'] })).toContain('full > server')
     expect(check({ ...full, includes: ['full'] })).toContain('full > full')
     expect(check({ ...full, includes: ['constructor'] })).toContain('full > constructor')
     const cycle = { a: { name: 'A', includes: ['b'] }, b: { name: 'B', extends: 'c' }, c: { name: 'C', includes: ['a'] } }
-    expect(kitsViolation(cycle, { maxKits: 8, maxItems: 8 })?.reason).toContain('a > b > c > a')
+    expect(kitsViolation(cycle, limits)?.reason).toContain('a > b > c > a')
     expect(expandKit(cycle, 'a')).toBeUndefined()
   })
 

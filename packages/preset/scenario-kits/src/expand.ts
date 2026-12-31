@@ -4,7 +4,10 @@
  */
 
 import type { KitViolation } from './schema.ts'
-import type { ScenarioKit, ScenarioKitExpansion, ScenarioKitListMode } from './types.ts'
+import type { ScenarioKit, ScenarioKitExpansion, ScenarioKitListMode, ScenarioKitStartText } from './types.ts'
+
+/** 相邻两段起始文本之间的分隔。 */
+const START_TEXT_JOIN = '\n'
 
 type ResolvedKit = { document: ScenarioKit; skills?: ScenarioKitListMode; mcp?: ScenarioKitListMode }
 
@@ -76,7 +79,7 @@ export function scanKits(
  * 按依赖先于引用方的顺序去重并合并套件。
  * @param kits - 所有套件，以标识符为键。
  * @param kit - 待展开的入口套件。
- * @returns 按依赖顺序去重的资源与最后指定的预设；引用或列表模式无效时不生成结果。
+ * @returns 按依赖顺序去重的资源，以及最后指定的模式、权限、模型和推理强度；引用或列表模式无效时不生成结果。
  */
 export function expandKit(kits: Readonly<Record<string, ScenarioKit>>, kit: string): ScenarioKitExpansion | undefined {
   const result = scanKits(kits, [kit])
@@ -85,8 +88,20 @@ export function expandKit(kits: Readonly<Record<string, ScenarioKit>>, kit: stri
   const skills = new Set<string>()
   const mcp = new Set<string>()
   let agentPreset: string | undefined
+  let permission: string | undefined
+  let model: ScenarioKit['model']
+  let reasoningEffort: string | undefined
+  let startText: ScenarioKitStartText | undefined
   for (const { document } of result.ordered.values()) {
     if (document.agentPreset !== undefined) agentPreset = document.agentPreset
+    if (document.permission !== undefined) permission = document.permission
+    // 推理强度由模型定义，换了模型就不再沿用依赖项的强度。
+    if (document.model !== undefined) {
+      model = document.model
+      reasoningEffort = undefined
+    }
+    if (document.reasoningEffort !== undefined) reasoningEffort = document.reasoningEffort
+    if (document.startText !== undefined) startText = joinStartText(startText, document.startText)
     for (const item of document.promptTemplates ?? []) templates.add(item)
     for (const item of document.skills?.items ?? []) skills.add(item)
     for (const item of document.mcp?.items ?? []) mcp.add(item)
@@ -95,8 +110,17 @@ export function expandKit(kits: Readonly<Record<string, ScenarioKit>>, kit: stri
   return {
     chain: [...result.ordered.keys()].reverse(),
     ...agentPreset === undefined ? {} : { agentPreset },
+    ...permission === undefined ? {} : { permission },
+    ...model === undefined ? {} : { model },
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
+    ...startText === undefined ? {} : { startText },
     promptTemplates: [...templates],
     ...modes?.skills === undefined ? {} : { skills: { mode: modes.skills, items: [...skills] } },
     ...modes?.mcp === undefined ? {} : { mcp: { mode: modes.mcp, items: [...mcp] } },
   }
+}
+
+function joinStartText(previous: ScenarioKitStartText | undefined, next: ScenarioKitStartText): ScenarioKitStartText {
+  if (previous === undefined || next.mode === 'replace') return next
+  return { mode: previous.mode, text: [previous.text, next.text].filter(text => text !== '').join(START_TEXT_JOIN) }
 }

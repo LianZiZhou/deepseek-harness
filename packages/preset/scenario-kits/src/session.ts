@@ -25,6 +25,10 @@ const list = z.object({ mode: z.enum(['only', 'add']), items: z.array(z.string()
 const expansionSchema: z.ZodType<ScenarioKitExpansion> = z.object({
   chain: z.array(z.string()).readonly(),
   agentPreset: z.string().exactOptional(),
+  permission: z.string().exactOptional(),
+  model: z.object({ provider: z.string(), model: z.string() }).readonly().exactOptional(),
+  reasoningEffort: z.string().exactOptional(),
+  startText: z.object({ mode: z.enum(['replace', 'append']), text: z.string() }).readonly().exactOptional(),
   promptTemplates: z.array(z.string()).readonly(),
   skills: list.exactOptional(),
   mcp: list.exactOptional(),
