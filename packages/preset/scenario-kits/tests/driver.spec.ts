@@ -128,6 +128,11 @@ describe('default kits driven by another plugin', () => {
     await kits.recordDefault(agent, null, { withoutPermission: false })
     expect(kits.recordOf(agent.session).kit).toBe('coding')
 
+    // 旧版记录的套件已经用手动开关打开了自己的模板，驱动方不能再添加一次。
+    const older = bench.agent()
+    older.session.append('scenario-kit/applied', { kit: 'coding', expansion: { chain: ['coding'], promptTemplates: ['style'] } })
+    expect(kits.recordOf(older.session)).toMatchObject({ kit: 'coding', chosen: true, expansion: { promptTemplates: [] } })
+
     const picked = bench.agent()
     await bench.store.apply(picked, null)
     await kits.recordDefault(picked, 'coding', { withoutPermission: false })
