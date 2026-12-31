@@ -2676,6 +2676,16 @@
     },
     {
       "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateDefaults",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
+      "symbol": "PromptTemplateStackExplanation",
+      "source": "packages/preset/prompt-presets/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/prompt-presets.md",
       "symbol": "PromptPresetStackItem",
       "source": "packages/preset/prompt-presets/src/types.ts"
     },

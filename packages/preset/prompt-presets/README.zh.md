@@ -80,7 +80,7 @@ kind: "package-reference"
 
 会话运行一个有序的预设栈，以 `prompt-preset/active` 事件记录在日志中：其中列出自下一步起生效的 id，以及解析它们所依据的手动开关。`toggle(agent, id, 'on')` 不论模型如何都加入一个预设，`toggle(agent, id, 'off')` 屏蔽一个模型匹配到的预设，`toggle(agent, id, 'auto')` 撤销该选择，`resetToggles(agent)` 撤销全部选择。`select(agent, id)` 让会话只运行该预设，并在选择交还之前忽略模型匹配；`select(agent, null)` 不运行任何预设。与 agent 预设不同，这里没有空白会话锁——会话中途更换工具会让已记录的工具调用无所依托，而系统提示词只是下一步会重新渲染的 surface 节点。切换绝不会改写模型已经看到的内容；它自下一轮起生效。
 
-自身没有预设栈的空白会话，会在其 agent 创建时被盖章，形式是一次普通的已记录预设栈：优先使用其模型匹配到的预设；子代理子会话其次采用委派父会话的预设；否则使用部署的 `default`。因此恢复或分叉后的会话重建的是它实际运行过的预设，而不是之后名册碰巧给出的结果。早期构建以单个 `prompt-preset/selected` 事件记录的会话恢复时运行该预设；下次重新解析时，除非该预设是默认值或带有自动选择器，否则视为手动选择。
+自身没有预设栈的空白会话，会在其 agent 创建时被盖章，形式是一次普通的已记录预设栈：优先使用其模型匹配到的预设；子代理子会话其次采用委派父会话的预设；否则使用部署的 `default`。顶层会话还会得到[其他插件添加的预设](#add-presets-from-another-plugin)，例如场景套装的预设。因此恢复或分叉后的会话重建的是它实际运行过的预设，而不是之后名册碰巧给出的结果。早期构建以单个 `prompt-preset/selected` 事件记录的会话恢复时运行该预设；下次重新解析时，除非该预设是默认值或带有自动选择器，否则视为手动选择。
 
 任何分发命令注册表的前门——Web 输入框与终端前门都一样——在组合了 [`dsh-commands`](../../interaction/commands/README.zh.md) 时也会得到 `/prompt-preset`：
 
@@ -155,6 +155,25 @@ presets:
 
 [资源库页面](../../client/ui-prompt-preset/README.zh.md)按每行一个的形式显示模型模式，提供按供应商分组且可刷新的 Host 模型目录，其中供应商复选框切换 `<provider>/*`、模型复选框切换 `<provider>/<model>`，为每个作用范围提供一个复选框，并在预设所在行写明它的模型。
 
+<a id="add-presets-from-another-plugin"></a>
+
+### 由其他插件添加预设
+
+[新会话默认值](../session-defaults/README.zh.md)和[场景套装](../scenario-kits/README.zh.md)通过 `registerDefaultsSource(source)` 为会话添加预设，它返回一个注销该来源的函数。来源是一个同步函数，参数是会话和它的模型。每次解析顶层会话的预设栈时都会调用它，它返回以下之一：
+
+| 结果 | 作用 |
+|---|---|
+| `{ mode: 'append', templates }` | 列出的预设与匹配模型的预设一起运行；没有匹配的预设时，与 `default` 一起运行 |
+| `{ mode: 'replace', templates }` | 列出的预设代替匹配的预设和 `default` |
+| `undefined` | 不添加 |
+| `'pending'` | 会话保持已记录的预设栈，直到来源得出结果 |
+
+运行中会话的结果发生变化时（包括返回 `'pending'` 之后得出结果时），来源调用 `refreshSession(session)`；它重新解析预设栈，结果不同时写入会话记录。多个来源的结果合并在一起，其中一个使用 `replace` 时，合并的结果也是 `replace`。没有存储或没有启用的 id 会被忽略。
+
+手动选择最后生效：手动关闭的预设即使由来源添加也不运行，`select` 则忽略全部来源。添加的预设不记录为手动开关，因此来源改为添加别的预设时，会话随之变化。注销来源本身不改变任何会话。
+
+`explainNewSession({ route, defaults, drafts })` 返回一个新的顶层会话会运行的预设栈、每个预设运行或没有运行的原因，以及添加的 id 中哪些不能使用。它不读写任何会话。
+
 ### 提交前先预览
 
 `previewStack(agent, stack, signal)` 预览按顺序排列的一组预设文档，传 `null` 时预览会话自身的预设栈，并用 `fromTemplate` 与 `fromRule` 标注每个新建小节的来源。`preview(agent, document, signal)` 在同一任务中返回未应用预设与应用候选预设的两份渲染结果，使用该任务实际选择的最终处理器。它还返回变量展开范围、小节的创建规则，以及执行每条规则前可选的小节 ID。预览不会切换预设或记录模型消息。
@@ -184,7 +203,8 @@ presets:
 | [`src/index.ts`](src/index.ts) | 服务入口：带两个 volatile 字段的 `Config`、最终覆盖、空白会话盖章、`@Remote` 面、`/prompt-preset` 命令 |
 | [`src/completion.ts`](src/completion.ts) | 面向终端前门的 `/prompt-preset` 参数补全，按结构对接 dsh-TUI 的 `tuiCommandTrees` |
 | [`src/rules.ts`](src/rules.ts) | 规则词汇、单个预设的 `applyRules` 与预设栈的 `applyTemplates`——对组装后小节的纯变换 |
-| [`src/auto-select.ts`](src/auto-select.ts) | 模型模式、选择器与版本匹配，以及 `resolveTemplateStack`，与编辑器共用 |
+| [`src/auto-select.ts`](src/auto-select.ts) | 模型模式、选择器与版本匹配，`resolveTemplateStack`，以及同时给出原因的 `explainTemplateStack`；与编辑器共用 |
+| [`src/defaults-sources.ts`](src/defaults-sources.ts) | 已登记的、为会话添加预设的来源，以及结果的合并方式 |
 | [`src/schema.ts`](src/schema.ts) | 运行时 schema，以及 schema 表达不了的边界与保护 |
 | [`src/session.ts`](src/session.ts) | `prompt-preset/active` 事件、它所读取的早期 `prompt-preset/selected` 事件，以及 `promptTemplates` 与 `promptPreset` projection |
 | [`src/types.ts`](src/types.ts) | 客户端安全的 wire 载荷、失败码与声明合并 |

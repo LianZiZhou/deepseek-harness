@@ -181,6 +181,30 @@ interface PromptPresetStackItem {
 }
 ```
 
+Another plugin can add presets to a top-level session through `registerDefaultsSource`; [session defaults](../../packages/preset/session-defaults/README.md) and [scenario kits](../../packages/preset/scenario-kits/README.md) do. The [README](../../packages/preset/prompt-presets/README.md#add-presets-from-another-plugin) documents when a source is read and how its presets combine with the matching ones.
+
+```ts type-equiv
+/** 新会话默认值为一个会话添加的模板。 */
+interface PromptTemplateDefaults {
+  /** `replace` 不再使用按模型匹配的模板和部署默认模板，`append` 在它们之外添加。 */
+  readonly mode: 'replace' | 'append'
+  /** 添加的模板 id；应用顺序仍由模板自己的 `order` 决定。 */
+  readonly templates: readonly string[]
+}
+```
+
+```ts type-equiv
+/** 一次模板解析的完整结果。 */
+interface PromptTemplateStackExplanation {
+  /** 会话运行的模板，按应用顺序。 */
+  readonly active: readonly PromptTemplateStackEntry[]
+  /** 没有运行的模板和原因。 */
+  readonly dropped: readonly DroppedPromptTemplate[]
+  /** 新会话默认值添加了、但没有保存或已停用的模板 id。 */
+  readonly unusable: readonly string[]
+}
+```
+
 ## Warnings
 
 Everything a preset could not do exactly as written travels as a discriminant plus the rule or section that located it, never as a sentence: product copy is locale-owned, so a client renders the wording from the code. `detail` carries only non-localizable engine text, such as a regular-expression compiler message, and is shown verbatim.

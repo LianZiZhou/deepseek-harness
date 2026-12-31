@@ -80,7 +80,7 @@ Rule text is literal by default. Set `interpolate: true` on a text rule to resol
 
 A session runs an ordered stack of presets, recorded in its log as a `prompt-preset/active` event that lists the ids that apply from the next step and the hand-made toggles they were resolved from. `toggle(agent, id, 'on')` adds a preset whatever the model, `toggle(agent, id, 'off')` suppresses one the model matched, `toggle(agent, id, 'auto')` drops that choice, and `resetToggles(agent)` drops every one. `select(agent, id)` makes the session run exactly that preset and ignore model matching until the choice is handed back; `select(agent, null)` runs none. Unlike an agent preset there is no blank-session lock — swapping tools mid-conversation would strand logged tool calls, while the system prompt is a surface node the next step re-renders. A switch never rewrites what the model already saw; it applies from the next turn.
 
-A blank session with no stack of its own is stamped when its agent is created, as an ordinary recorded stack: with the presets its model matches, else with its delegating parent's presets for a subagent child, else with the deployment `default`. A resumed or forked session therefore rebuilds the presets it actually ran rather than whatever the roster happens to say later. A session an earlier build recorded with a single `prompt-preset/selected` event resumes under that preset; on its next re-resolution the preset counts as chosen by hand unless it was the default or carries automatic selectors.
+A blank session with no stack of its own is stamped when its agent is created, as an ordinary recorded stack: with the presets its model matches, else with its delegating parent's presets for a subagent child, else with the deployment `default`. A top-level session also gets the presets that [another plugin adds](#add-presets-from-another-plugin), such as a scenario kit's. A resumed or forked session therefore rebuilds the presets it actually ran rather than whatever the roster happens to say later. A session an earlier build recorded with a single `prompt-preset/selected` event resumes under that preset; on its next re-resolution the preset counts as chosen by hand unless it was the default or carries automatic selectors.
 
 Any front door that dispatches the command registry — the Web composer and terminal front doors alike — also gets `/prompt-preset` when [`dsh-commands`](../../interaction/commands/README.md) is composed:
 
@@ -153,6 +153,25 @@ presets:
 
 The [Library page](../../client/ui-prompt-preset/README.md) shows the model patterns one per line, offers the Host model catalog grouped by provider with a refresh action, where a provider checkbox toggles `<provider>/*` and a model checkbox toggles `<provider>/<model>`, shows a checkbox for each scope, and names a preset's models in its row.
 
+<a id="add-presets-from-another-plugin"></a>
+
+### Add presets from another plugin
+
+[Session defaults](../session-defaults/README.md) and [scenario kits](../scenario-kits/README.md) add presets to a session through `registerDefaultsSource(source)`, which returns a function that removes the source. The source is a synchronous function of the session and its model. It runs each time the stack of a top-level session is resolved, and returns one of:
+
+| Result | Effect |
+|---|---|
+| `{ mode: 'append', templates }` | The named presets join the presets that match the model or, when none matches, the `default` |
+| `{ mode: 'replace', templates }` | The named presets take the place of the matching presets and the `default` |
+| `undefined` | Nothing is added |
+| `'pending'` | The session keeps its recorded stack until the source has a result |
+
+Whenever the result for a live session changes, including after `'pending'`, the source calls `refreshSession(session)`, which resolves the stack again and records it when it differs. Results of several sources are joined, and one `replace` makes the joined result replace. Ids that are not stored or not enabled are ignored.
+
+Hand-made choices come last: a preset toggled off does not run even when a source adds it, and `select` ignores every source. The added presets are not recorded as toggles, so a session follows its sources when they add others. Removing a source changes no session by itself.
+
+`explainNewSession({ route, defaults, drafts })` returns the stack a new top-level session would run, why each preset runs or was dropped, and which of the added ids are unusable. It reads and writes no session.
+
 ### Preview before committing
 
 `previewStack(agent, stack, signal)` previews an ordered list of preset documents, or the session's own stack with `null`, and attributes each created section with `fromTemplate` and `fromRule`. `preview(agent, document, signal)` returns the untransformed and candidate prompts using the finalizer the task would actually run. It includes variable expansion ranges, the rule that created each new section, and the IDs available before each applied or disabled rule. Previewing neither selects a preset nor records a model message.
@@ -182,7 +201,8 @@ One registration covers every session: the override is global and unscoped, and 
 | [`src/index.ts`](src/index.ts) | Service entry: `Config` with its two volatile fields, the final override, blank-session stamping, the `@Remote` face, the `/prompt-preset` command |
 | [`src/completion.ts`](src/completion.ts) | `/prompt-preset` argument completion for terminal front doors, typed structurally against dsh-TUI's `tuiCommandTrees` |
 | [`src/rules.ts`](src/rules.ts) | The rule vocabulary, `applyRules` for one preset, and `applyTemplates` for a stack; pure transforms over assembled sections |
-| [`src/auto-select.ts`](src/auto-select.ts) | Model-pattern, selector, and version matching, and `resolveTemplateStack`, shared with the editor |
+| [`src/auto-select.ts`](src/auto-select.ts) | Model-pattern, selector, and version matching, `resolveTemplateStack`, and `explainTemplateStack`, which also gives the reasons; shared with the editor |
+| [`src/defaults-sources.ts`](src/defaults-sources.ts) | The registered sources of added presets and how their results are joined |
 | [`src/schema.ts`](src/schema.ts) | Runtime schemas plus the bounds and protections a schema cannot express |
 | [`src/session.ts`](src/session.ts) | The `prompt-preset/active` event, the earlier `prompt-preset/selected` event it reads, and the `promptTemplates` and `promptPreset` projections |
 | [`src/types.ts`](src/types.ts) | Client-safe wire payloads, failure codes, and declaration merges |
