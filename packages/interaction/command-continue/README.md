@@ -37,6 +37,12 @@ Type `/continue` after a turn was interrupted. The shipped `dsh` base mounts the
 
 After a stop that left part of a reply, that partial reply stays in history and the model continues from it; after an error, a crash, or a fork the history ends at the last user message or tool result, so the request is asked again cleanly. The Web client also shows a **Continue** button under the last turn when it is resumable; both paths call the same resume policy.
 
+After a rate limit ends a turn, Chat offers to resume once at the time the provider supplied. Account failover and in-turn retries run first. Without a future retry time, the error keeps its manual controls. The optional `command-continue.autoResume` list stores `{ provider, model }` for an exact model ID or `{ provider }` for every model on that route. It starts empty. Rules authorize a retry, not a time or a switch to another model.
+
+Keep the Host running while you wait. You may leave the conversation or reload the page. Uncheck the box to cancel this attempt. Starting another turn, changing models, or stopping the Host discards the pending attempt. Saved preferences survive a restart.
+
+If the resumed request hits another limit before making progress, you must opt in again. The Host checks the clock at least every `checkIntervalMs` milliseconds (default 60,000) while running so that a pending attempt can start after the computer wakes.
+
 ### Composing the command
 
 ```yaml
@@ -63,7 +69,7 @@ The handler reads `resumeDecision(agent)` from `@deepseek-ai/dsh-agent`, the one
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `/continue` registration, argument rejection, resume dispatch |
-| — | No runtime invariant companion is published; this command adapter owns no state or event stream; the agent loop owns the resumed turn and the command registry owns registration and dispatch lifecycle. |
+| [`src/types.ts`](src/types.ts) | The `rateLimitResume` offer for one failed turn and the model or provider rule for future failures. |
 
 </details>
 

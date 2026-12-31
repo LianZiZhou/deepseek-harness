@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
-import { afterEach, describe, expect, it, onTestFailed } from 'vitest'
+import { afterEach, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import { deriveReplayScript, parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
 import type { ReplayEntry, ReplayOverrideDoc } from '@deepseek-ai/dsh-llm-replay'
@@ -27,7 +27,7 @@ import {
   compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, recordFixture, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot, writeComposerDraft } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, writeComposerDraft } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/live-interactions', import.meta.url))
 const FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
@@ -494,10 +494,63 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     expect(tripwire.warnings).toEqual([])
   }, 120_000)
 
+  it.skipIf(MODE === 'record')('resumes at the provider rate limit reset without another user message', async () => {
+    const clock = pinHostClock()
+    onTestFinished(() => { clock.mockRestore() })
+    const providerRetryAfterMs = 13_000
+    const derived = deriveReplayScript(parseSessionLog(await readFile(FIXTURE, 'utf8')))
+    await launch(() => [
+      { kind: 'throw', chunks: [], message: 'Too many requests', code: 'RATE_LIMIT', providerRetryAfterMs },
+      ...derived,
+    ])
+    await pinBrowserClock(page)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-rate-limit-resume'))
+    const earliestReset = Date.now() + providerRetryAfterMs
+    const { settled } = await sendPrompt()
+    const session = await settled
+    const latestReset = Date.now() + providerRetryAfterMs
+    expect(turnEndReasons(sessionEvents)).toEqual(['error'])
+    const card = page.locator('[data-rate-limit-resume]')
+    const resume = card.getByRole('checkbox', { name: 'Resume automatically when the rate limit resets', exact: true })
+    await resume.waitFor()
+    expect(await resume.isChecked()).toBe(false)
+    const resetAt = Date.parse((await card.locator('time').getAttribute('datetime'))!)
+    expect(resetAt).toBeGreaterThanOrEqual(earliestReset)
+    expect(resetAt).toBeLessThanOrEqual(latestReset)
+
+    const continued = scaffold!.whenTurnSettled(60_000)
+    await resume.click()
+    await card.getByRole('radio', { name: 'Just this time', exact: true, checked: true }).waitFor()
+    const snapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold!.workspaceCwd)
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'rate-limit-resume.expected.md'), snapshot, MODE)
+    await card.getByRole('radio', { name: 'This model', exact: true }).click()
+    await card.getByRole('radio', { name: 'This model', exact: true, checked: true }).waitFor()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.reload({ waitUntil: 'load' })
+    await card.getByRole('radio', { name: 'This model', exact: true, checked: true }).waitFor()
+    expect(await resume.isChecked()).toBe(true)
+    const fits = await card.evaluate(element => element.scrollWidth <= element.clientWidth
+      && element.getBoundingClientRect().right <= innerWidth)
+    expect(fits).toBe(true)
+    expect(await continued).toBe(session)
+    expect(turnEndReasons(sessionEvents)).toEqual(['error', 'completed'])
+    const turns = sessionEvents.filter(event => event.type === 'turn/start')
+    expect(turns).toHaveLength(2)
+    expect(turns[1]!.time).toBeGreaterThanOrEqual(resetAt)
+    expect(sessionEvents.filter(event => event.type === 'llm/retry')).toHaveLength(0)
+    const prompts = sessionEvents.flatMap(event => event.type === 'user/message'
+      && (event.data.source.kind === 'user' || event.data.source.kind === 'retry') ? [event.data] : [])
+    expect(prompts).toMatchObject([{ content: [{ type: 'text', text: PROMPT }], source: { kind: 'user' } }])
+    await page.getByText('Event sourcing is a pattern', { exact: false }).waitFor()
+    await card.waitFor({ state: 'hidden' })
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  }, 120_000)
+
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     await assertFixtureInventory(SNAPSHOT_DIR, [
       'session.v3.jsonl', 'cancel.expected.md', 'cancel-expanded.expected.md',
-      'loading.expected.md', 'running-draft.expected.md', 'error-auth.expected.md',
+      'loading.expected.md', 'running-draft.expected.md', 'error-auth.expected.md', 'rate-limit-resume.expected.md',
       'retry.expected.md', 'retry-expanded.expected.md', 'retry-request.expected.md', 'retry-exhausted.expected.md', 'continued.expected.md',
     ])
   })

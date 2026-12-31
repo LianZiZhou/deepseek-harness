@@ -104,6 +104,7 @@
     "@deepseek-ai/dsh-subagent-message-debugger": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "zod": "4.6.6",
+    "@deepseek-ai/dsh-command-continue": "workspace:*",
     "@deepseek-ai/dsh-command-feedback": "workspace:*",
     "@deepseek-ai/dsh-api-terminal-controller": "workspace:*",
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",

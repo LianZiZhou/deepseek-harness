@@ -496,9 +496,26 @@ export const RetryNodeView = memo(function RetryNodeView({ node, inspectRequest,
   return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} inspect={inspect} t={t} />
 })
 
+type RateLimitSlotProps = Pick<PropsRenderSlots<'conversation.chat.rate-limit'>, 'renderSlot'>
+
+function LatestRateLimit({ node, useChat, renderSlot }: RateLimitSlotProps & Pick<ChatNodeViewProps<'turn-error'>, 'node' | 'useChat'>) {
+  const latest = useChat(snapshot => snapshot.timeline.turnOrder.at(-1) === node.data.turn)
+  if (!latest) return null
+  return renderSlot('conversation.chat.rate-limit', { seq: node.data.seq })
+}
+
 /** Terminal turn-error keyed Chat renderer. */
-export const TurnErrorNodeView = memo(function TurnErrorNodeView({ node, t }: ChatNodeViewProps<'turn-error'>) {
-  return <TurnErrorItem node={node.data} t={t} />
+export const TurnErrorNodeView = memo(function TurnErrorNodeView({
+  node, t, useChat, renderSlot,
+}: ChatNodeViewProps<'turn-error'> & RateLimitSlotProps) {
+  return (
+    <>
+      <TurnErrorItem node={node.data} t={t} />
+      {(node.data.code === 'RATE_LIMIT' || node.data.code === 'QUOTA') && (
+        <LatestRateLimit node={node} useChat={useChat} renderSlot={renderSlot} />
+      )}
+    </>
+  )
 })
 
 /** Max-tokens turn-end notice keyed Chat renderer. */

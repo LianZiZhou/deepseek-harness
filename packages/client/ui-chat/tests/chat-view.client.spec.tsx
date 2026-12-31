@@ -372,7 +372,8 @@ function HarnessChatNode({
     case 'model-retry':
       return <RetryNodeView {...nodeProps} node={owner.node} />
     case 'turn-error':
-      return <TurnErrorNodeView {...nodeProps} node={owner.node} />
+      return <TurnErrorNodeView {...nodeProps} node={owner.node}
+        renderSlot={(_slot, row) => 'seq' in row ? <span>{`Rate limit controls for ${row.seq}`}</span> : null} />
     case 'turn-max-tokens':
       return <TurnMaxTokensNodeView {...nodeProps} node={owner.node} />
     case 'inherited-history':
@@ -3168,6 +3169,20 @@ describe('ChatView', () => {
     expect(view.queryByRole('alert')).toBeNull()
     expect(view.queryByRole('dialog')).toBeNull()
     expect(view.queryByRole('button', { name: '去充值' })).toBeNull()
+  })
+
+  it.each(['RATE_LIMIT', 'QUOTA'])('offers controls only on the latest %s error alongside manual Continue', (code) => {
+    const nodes = [user(1, 'first'), turnError(2, code)]
+    const h = makeHarness({ nodes, turnEnds: new Map([[1, 2]]), resumableTurns: new Set([1]) })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.getByText('Rate limit controls for 2')).toBeDefined()
+    fireEvent.click(view.getByRole('button', { name: '继续生成' }))
+    expect(h.resume).toHaveBeenCalledOnce()
+    act(() => { h.setChat({
+      nodes: [...nodes, userInTurn(3, 'second', 2), { ...turnError(4, 'AUTH'), turn: 2 }],
+      turnEnds: new Map([[1, 2], [2, 4]]),
+    }) })
+    expect(view.queryByText(/Rate limit controls/)).toBeNull()
   })
 
   it('folds the failure code and recorded diagnostic until the user opens the details', () => {

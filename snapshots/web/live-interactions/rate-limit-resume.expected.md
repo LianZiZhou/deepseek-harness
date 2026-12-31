@@ -1,0 +1,39 @@
+- banner:
+  - navigation "Session hierarchy": Reply with a one-sentence description
+  - text: Legacy mode
+  - button "Session panel"
+  - button "Choose what the chat shows"
+  - button "More actions"
+  - button "Open right sidebar"
+  - tablist:
+    - tab "Chat" [selected]
+    - tab "Trajectory"
+    - tab "Context editor"
+  - button "More conversation views"
+- text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
+- button "Copy"
+- button "Edit message"
+- status: Failed
+- button "Failed" [disabled] [expanded]
+- button "Injected context"
+- status:
+  - text: This turn failedToo many requests. Wait a moment, then try again.
+  - button "Details"
+- checkbox "Resume automatically when the rate limit resets" [checked]
+- text: "Resume automatically when the rate limit resets Provider: deepseek-official · Model: deepseek-v4-flash Retry at:"
+- time: Jan 15, 2026, {{clock}} GMT+8
+- radiogroup "Remember for":
+  - text: Remember for
+  - radio "Just this time" [checked]
+  - text: Just this time
+  - radio "This model"
+  - text: This model
+  - radio "This provider"
+  - text: This provider
+- button "Continue"
+- textbox "Message or run a task, / commands, @ files or sessions"
+- button "Add files or run commands"
+- 'button "Access mode, current: Workspace Write"': Workspace Write
+- button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "Continue generating"
+- text: 1 turns 1 steps

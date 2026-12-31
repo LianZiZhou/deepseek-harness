@@ -28,6 +28,8 @@ import type {
   UseDisclosure, UsePresentation,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { QuotaNoticeInjected } from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { RateLimitOfferId } from '@deepseek-ai/dsh-command-continue/types'
+import type { RateLimitResumeInjected } from '../src/client/chat/rate-limit-resume.ts'
 import type { PerformanceUsageRowInjected } from '../src/client/settings/PerformanceUsageRow.tsx'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
 import { ActivityPill, UsagePill } from '../src/client/chat/StatsPills.tsx'
@@ -52,7 +54,7 @@ const UNUSED_NODE_HOOKS: Pick<ChatNodeHookContext, 'useGroupAction' | 'usePresen
   usePresentation: () => { throw new Error('unused presentation') },
 }
 
-async function bench() {
+async function bench(rateLimitResume?: object) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   const chatSettings = stubConfigForm<ChatSettings>()
@@ -81,6 +83,7 @@ async function bench() {
   } as never)
   runtime.remote.provideNamespaces({
     session: {},
+    ...rateLimitResume === undefined ? {} : { rateLimitResume },
   })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
@@ -120,7 +123,7 @@ describe('Chat apply wiring', () => {
     expect(entry).not.toHaveProperty('UserContent')
   })
 
-  it('registers the frame-wide quota notice host and keeps the failure row injection-free', async () => {
+  it('registers the quota notice and leaves automatic resume empty without its remote', async () => {
     const b = await bench()
     try {
       const host = b.runtime.slots.entries('shell.overlay').find(entry => entry.options.id === 'chat.quota-notice')
@@ -134,13 +137,45 @@ describe('Chat apply wiring', () => {
       expect(notice.getSnapshot()).toBeNull()
       ;(face.dismissNotice as QuotaNoticeInjected['dismissNotice'])()
       expect(notice.getSnapshot()).toBeNull()
-      // The turn-error row carries neither a transient notice nor a chain child.
-      const row = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'turn-error')!
-      expect(row.inject).toBeUndefined()
-      expect(row.children).toBeUndefined()
+      expect(b.runtime.slots.spec('conversation.chat.rate-limit')).toMatchObject({ kind: 'single', scope: 'session' })
+      expect(b.runtime.slots.entries('conversation.chat.rate-limit')).toHaveLength(0)
     } finally {
       await b.runtime.dispose()
     }
+  })
+
+  it('shares one rate-limit stream per Session and closes it when the last eligible row leaves', async () => {
+    const offer = { id: 'test' as RateLimitOfferId, provider: 'test', model: 'Example:free', seq: 9, enabled: false, resetAt: 2_000_000_000_000 }
+    const follow = vi.fn(async function *(_sessionId: SessionId, signal: AbortSignal) {
+      yield offer
+      signal.throwIfAborted()
+      await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+    })
+    const setEnabled = vi.fn(async () => ({ ok: true, value: false }))
+    const b = await bench({ follow, setEnabled })
+    onTestFinished(() => b.runtime.dispose())
+    await b.runtime.sessions.add({ id: SID })
+    using reference = b.runtime.sessions.retain(SID)
+    const entry = b.runtime.slots.entries('conversation.chat.rate-limit')[0]!
+    const inject = entry.inject as NonNullable<typeof entry.inject> & ((id: SessionId) => RateLimitResumeInjected)
+    const face = inject(reference.sessionId)
+    const source = face.hooks.offer
+    expect(source.getSnapshot()).toBeNull()
+    expect(follow).not.toHaveBeenCalled()
+    const first = source.subscribe(() => {})
+    const second = inject(SID).hooks.offer.subscribe(() => {})
+    await vi.waitFor(() => { expect(source.getSnapshot()).toEqual(offer) })
+    expect(follow).toHaveBeenCalledOnce()
+    expect(follow.mock.calls[0]?.[0]).toBe(SID)
+    expect(await face.setEnabled(offer.id, true)).toBe(false)
+    expect(setEnabled).toHaveBeenCalledWith(SID, offer.id, true)
+    first()
+    expect(follow.mock.calls[0]?.[1].aborted).toBe(false)
+    second()
+    expect(follow.mock.calls[0]?.[1].aborted).toBe(true)
+    expect(source.getSnapshot()).toBeNull()
+    await b.chat.dispose()
+    expect(b.runtime.slots.spec('conversation.chat.rate-limit')).toBeUndefined()
   })
 
   it('contributes Chat View, node renderers, and stats', async () => {

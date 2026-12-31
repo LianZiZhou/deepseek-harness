@@ -43,6 +43,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../interaction/command-continue"
+    },
+    {
       "path": "../../interaction/commands"
     },
     {

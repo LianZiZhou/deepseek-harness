@@ -1282,6 +1282,10 @@ describe('loadReplayScript', () => {
       { doc: [{ kind: 'throw', chunks: [], message: 'nope', code: 'AUTH', extra: true }], message: /invalid throw-entry fields/ },
       { doc: [{ kind: 'throw', chunks: [], message: '', code: 'AUTH' }], message: /message must be a non-empty string/ },
       { doc: [{ kind: 'throw', chunks: [], message: 'nope', code: '' }], message: /code must be a non-empty string/ },
+      ...[0, -1, '5', null].map(providerRetryAfterMs => ({
+        doc: [{ kind: 'throw', chunks: [], message: 'busy', code: 'RATE_LIMIT', providerRetryAfterMs }],
+        message: /providerRetryAfterMs must be a positive finite number/,
+      })),
       { doc: [{ kind: 'hang', extra: true }], message: /invalid hang-entry fields/ },
       { doc: [{ kind: 'hang', readyFile: 1 }], message: /readyFile must be a non-empty string/ },
       { doc: [{ kind: 'bogus' }], message: /unknown kind/ },
@@ -1608,6 +1612,21 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
       for await (const c of ctx.llm.stream({ provider: 'm', model: 'm', messages: [] })) seen.push(c)
     })()).rejects.toMatchObject({ message: 'unauthorized', code: 'AUTH' })
     expect(seen).toEqual(partial)
+  })
+
+  it('replays a provider retry delay only when the throw entry supplies it', async () => {
+    writeFileSync(file, sessionJsonl([]), 'utf8')
+    const overrideFile = join(dir, 'replay.override.json')
+    const failure = { kind: 'throw', chunks: [], message: 'busy', code: 'RATE_LIMIT' }
+    writeFileSync(overrideFile, JSON.stringify([failure, { ...failure, providerRetryAfterMs: 12_000.5 }]), 'utf8')
+    const ctx = new Context()
+    await ctx.use(LlmRuntime)
+    installLlmReplay(ctx, { file, overrideFile })
+    const request = { provider: 'm', model: 'm', messages: [] }
+    await expect(drain(ctx.llm.stream(request))).rejects.not.toHaveProperty('failure.providerRetryAfterMs')
+    await expect(drain(ctx.llm.stream(request))).rejects.toMatchObject({
+      failure: { code: 'RATE_LIMIT', providerRetryAfterMs: 12_000.5 },
+    })
   })
 
   it('replays a sidecar hang-entry that surfaces abort when the signal fires', async () => {

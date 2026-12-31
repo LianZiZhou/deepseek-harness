@@ -509,6 +509,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       hookContext: ChatNodeHookContext
       inject: ChatNodeInjected
     }
+    /** 最后一次限速失败的恢复选项。仅当 Host 提供对应服务时注册。 */
+    'conversation.chat.rate-limit': { kind: 'single'; scope: 'session'; owner: { seq: number } }
     /**
      * Message-source decoration owned and rendered by the user Node entry.
      * Selectors elect one component from the durable source and row kind.

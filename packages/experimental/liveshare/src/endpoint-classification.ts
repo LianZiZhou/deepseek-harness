@@ -131,6 +131,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/context': 'owner-only', // may activate a cold Session to read its model context
   'session/rewrite': 'owner-only', // destructively replaces a Session log
   'session/resume': 'owner-only', // starts a model request on the owner's Session
+  'rateLimitResume/follow': 'owner-only', // 限流等待只对会话所有者可见。
+  'rateLimitResume/setEnabled': 'owner-only', // 自动继续会使用所有者的模型额度。
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it

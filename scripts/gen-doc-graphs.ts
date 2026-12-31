@@ -845,6 +845,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns per-assistant-message feedback in the canonical Session log, target validation, per-item compare-and-set, and the Host unary Remote contract. Feedback stays outside model history; log export follows the consumer policy.',
   },
   {
+    key: 'rateLimitResume',
+    pkg: 'command-continue',
+    title: '限流后自动继续',
+    mode: 'core',
+    note: '只在用户授权且本次请求有明确重试时间时，按原供应商和模型继续会话。',
+  },
+  {
     key: 'sessionFeedback',
     pkg: 'command-feedback',
     title: 'Session-level feedback recorder',
