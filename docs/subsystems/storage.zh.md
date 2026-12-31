@@ -129,6 +129,14 @@ interface Domain<S extends DomainSpec> {
   table<N extends keyof S['tables'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>
 
   /**
+   * 在写入链的一个槽位里，用一次后端操作完成多个表的写入。拒绝时一项也没有写入；例外是 `unknown-state`，规则与
+   * {@link KvTable.deleteMany} 相同。第一个 `domain/changed` 发出之前，内存已经是全部写入之后的状态。
+   * @param writes - 要写入的记录；同一个键出现多次时只写最后一次，删除不存在的键不写入也不发出事件。
+   * @returns 持久化并发出事件之后完成；后端不能原子写入多条记录时以 `batch-unsupported` 拒绝。
+   */
+  batch(writes: readonly DomainWrite<S>[]): Promise<void>
+
+  /**
    * Close this domain: reject new writes immediately, drain already-queued
    * writes (their events still emit), release the backend unit, then free
    * the domain name for a later open. Idempotent — repeated calls share one

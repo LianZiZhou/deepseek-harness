@@ -444,6 +444,7 @@ title = "Skills and MCP library: catalogs, installs, project servers, tool searc
 paths = [
   "packages/workspace/capability-library/**",
   "packages/storage/**",
+  "packages/schedule/schedule/tests/harness.ts",
   "docs/subsystems/storage*",
   "packages/mcp/**",
   "packages/skill/tool-skill/**",
