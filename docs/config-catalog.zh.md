@@ -1286,10 +1286,14 @@ export interface WorkspaceGroupRecord {
 - `source`: [`packages/interaction/command-continue/src/index.ts`](../packages/interaction/command-continue/src/index.ts)
 
 ```ts config-catalog
-/** 记忆的授权只决定新限流提示的初始状态。 */
+/** 关闭限流续跑时撤销对应的等待；询问和自动继续只决定新提示的初始授权。 */
 export interface Config {
+  /** 默认允许提示，关闭后取消所有等待并保留规则。 */
+  autoResumeEnabled: Volatile<boolean>
   /** 允许在明确的限流重置时间自动继续的模型或供应商。默认为空。 */
   autoResume: Volatile<RateLimitRule[]>
+  /** 仅询问或不提示的路由。精确模型优先于供应商，同一范围的例外优先于授权。 */
+  rateLimitExceptions: Volatile<RateLimitException[]>
   /** 休眠或时钟跳变后重新核对到期时间的最大间隔，单位为毫秒。 */
   checkIntervalMs: number
 }
@@ -1300,6 +1304,12 @@ export interface RateLimitRule {
   readonly provider: string
   /** 完整的模型 ID，保留 :free 等后缀。省略时匹配此供应商的所有模型。 */
   readonly model?: string
+}
+
+/** 不授予自动继续权限的规则，与已保存的授权分开。 */
+export interface RateLimitException extends RateLimitRule {
+  /** 仅询问，或隐藏该范围的提示并停止等待。 */
+  readonly mode: 'ask' | 'off'
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-command-continue -->

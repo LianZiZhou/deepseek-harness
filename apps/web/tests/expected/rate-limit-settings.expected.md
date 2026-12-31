@@ -1,0 +1,27 @@
+- banner:
+  - heading "Rate limit recovery" [level=2]
+  - paragraph: You can schedule an automatic resume only if the provider specifies when to retry.
+- text: Enable rate limit recovery
+- paragraph: By default, you’re asked each time. Turning this off hides prompts and cancels all scheduled resumes without deleting your rules.
+- switch "Enable rate limit recovery"
+- status: Recovery is off. The rules below are paused.
+- region "Providers and models":
+  - heading "Providers and models" [level=3]
+  - paragraph: Model settings override provider settings. Recovery uses the full model ID to distinguish free and paid versions and never switches between them.
+  - radiogroup "Choose a rule type":
+    - radio "Providers" [checked]
+    - radio "Models"
+  - searchbox "Search providers or models"
+  - checkbox "Only show items with rules"
+  - text: Only show items with rules
+  - checkbox "Select all results"
+  - text: Select all results
+  - 'button "Apply to selected items: Bulk edit" [disabled]': Bulk edit
+  - group "Select deepseek-official":
+    - checkbox "DeepSeek"
+    - text: DeepSeek deepseek-official
+    - 'button "Configure deepseek-official: Ask every time"': Ask every time
+  - group "Select deepseek-account":
+    - checkbox "DeepSeek Account"
+    - text: DeepSeek Account deepseek-account
+    - 'button "Configure deepseek-account: Ask every time"': Ask every time

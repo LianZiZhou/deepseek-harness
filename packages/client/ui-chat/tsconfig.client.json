@@ -58,6 +58,9 @@
       "path": "../../llm/token-meter"
     },
     {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../util/workspace-path"
     },
     {
@@ -89,6 +92,9 @@
     },
     {
       "path": "../ui-layout"
+    },
+    {
+      "path": "../ui-model-selection"
     },
     {
       "path": "../ui-primitives"

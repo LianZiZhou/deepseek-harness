@@ -212,6 +212,9 @@ Source: [`packages/interaction/commands/src/index.ts`](../../packages/interactio
 同一会话的所有订阅共享一次授权；停止服务即放弃所有等待。
 
 ```ts cordis-catalog
+/** 撤销已关闭路由的待续跑轮次。已开始的续跑仍需防止连续自动重试。 */
+cancelDisabled(): void
+
 /**
  * 订阅单个会话，不加载历史会话，也不恢复上个 Host 的计时。
  * @param sessionId - 目标会话。

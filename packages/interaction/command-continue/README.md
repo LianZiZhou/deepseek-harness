@@ -39,6 +39,8 @@ After a stop that left part of a reply, that partial reply stays in history and 
 
 After a rate limit ends a turn, Chat offers to resume once at the time the provider supplied. Account failover and in-turn retries run first. Without a future retry time, the error keeps its manual controls. The optional `command-continue.autoResume` list stores `{ provider, model }` for an exact model ID or `{ provider }` for every model on that route. It starts empty. Rules authorize a retry, not a time or a switch to another model.
 
+`autoResumeEnabled` defaults to `true`, which permits the prompt but does not authorize a request. Turning it off cancels every pending resume without deleting rules. `rateLimitExceptions` entries use the same route with `mode: ask` or `mode: off`. A model rule takes precedence over its provider; at the same scope an exception wins. `off` also cancels pending resumes for matching routes. Changing between asking and automatic continuation only affects subsequent failures.
+
 Keep the Host running while you wait. You may leave the conversation or reload the page. Uncheck the box to cancel this attempt. Starting another turn, changing models, or stopping the Host discards the pending attempt. Saved preferences survive a restart.
 
 If the resumed request hits another limit before making progress, you must opt in again. The Host checks the clock at least every `checkIntervalMs` milliseconds (default 60,000) while running so that a pending attempt can start after the computer wakes.

@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button, Checkbox, IconClockOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { RateLimitOffer, RateLimitRule } from '@deepseek-ai/dsh-command-continue/types'
+import { changeRateLimits, effectiveMode, indexRateLimits, rateLimitKey } from '@deepseek-ai/dsh-command-continue/rules'
+import type { RateLimitOffer, RateLimitSettings } from '@deepseek-ai/dsh-command-continue/types'
 import type { RateLimitResumeInjected } from './rate-limit-resume.ts'
 import css from './RateLimitResume.module.css'
 
@@ -10,18 +11,29 @@ type Props = Pick<PropsRuntime<'conversation.chat.rate-limit'>, 'seq' | 'useAcce
   & PropsLocale<'chat'> & InjectFace<RateLimitResumeInjected>
 type Scope = 'once' | 'model' | 'provider'
 
-function remembered(rules: RateLimitRule[], { provider, model }: RateLimitOffer): Scope {
-  if (rules.some(rule => rule.provider === provider && rule.model === undefined)) return 'provider'
-  if (rules.some(rule => rule.provider === provider && rule.model === model)) return 'model'
-  return 'once'
+function remembered(settings: RateLimitSettings | undefined, offer: RateLimitOffer): Scope | 'off' {
+  if (settings === undefined) return 'once'
+  if (!settings.autoResumeEnabled) return 'off'
+  const index = indexRateLimits(settings)
+  const mode = effectiveMode(index, offer)
+  if (mode === 'off') return 'off'
+  if (mode === 'ask') return 'once'
+  return index.has(rateLimitKey(offer)) ? 'model' : 'provider'
 }
 
-function changeScope(rules: RateLimitRule[], { provider, model }: RateLimitOffer, scope: Scope): RateLimitRule[] {
-  // 撤销或缩小供应商授权时，同时去掉覆盖当前模型的旧规则，保留其他精确模型。
-  const next = rules.filter(rule => rule.provider !== provider || (rule.model !== undefined && rule.model !== model))
-  if (scope === 'model') next.push({ provider, model })
-  if (scope === 'provider') next.push({ provider })
-  return next
+function changeScope(settings: RateLimitSettings, { provider, model }: RateLimitOffer, next: Scope | 'forget'): RateLimitSettings {
+  const target = { provider, model }
+  if (next === 'model') return changeRateLimits(settings, [target], 'auto')
+  if (next === 'provider') {
+    const inherited = changeRateLimits(settings, [target], 'inherit')
+    return changeRateLimits(inherited, [{ provider }], 'auto')
+  }
+  const index = indexRateLimits(settings)
+  if (next === 'forget' && !index.has(rateLimitKey(target))) return changeRateLimits(settings, [{ provider }], 'inherit')
+  // 取消模型记忆不能重新继承自动授权；仅本次也不能因继承关闭而取消当前预约。
+  const parent = effectiveMode(index, { provider })
+  const ask = parent === 'auto' || (next === 'once' && parent === 'off')
+  return changeRateLimits(settings, [target], ask ? 'ask' : 'inherit')
 }
 
 function useWrite() {
@@ -56,9 +68,9 @@ function ResumeCard({ offer, useLocale, useResumeSettings, useRemoteAccess, setE
   }, [preferenceStatus])
   const reset = new Date(offer.resetAt)
   const localTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'long' }).format(reset)
-  const rules = settings.value?.autoResume
-  const editable = canWrite && settings.status === 'ready' && settings.writable && rules !== undefined
-  const scope = rules === undefined ? 'once' : remembered(rules, offer)
+  const editable = canWrite && settings.status === 'ready' && settings.writable
+    && settings.value !== undefined && settings.revision !== undefined
+  const scope = remembered(settings.value, offer)
   const toggling = toggleStatus === 'pending'
   const saving = preferenceStatus === 'pending'
   const options = [
@@ -69,10 +81,12 @@ function ResumeCard({ offer, useLocale, useResumeSettings, useRemoteAccess, setE
   const onToggle = useCallback((next: boolean) => {
     void toggle(() => setEnabled(offer.id, next))
   }, [toggle, setEnabled, offer.id])
-  const remember = useCallback((next: Scope) => {
-    if (rules !== undefined) void save(() => saveRules(rules, changeScope(rules, offer, next)))
-  }, [save, saveRules, rules, offer])
-  const forget = useCallback(() => { remember('once') }, [remember])
+  const remember = useCallback((next: Scope | 'forget') => {
+    const { value } = settings
+    if (value !== undefined) void save(() => saveRules(settings, changeScope(value, offer, next)))
+  }, [save, saveRules, settings, offer])
+  const forget = useCallback(() => { remember('forget') }, [remember])
+  if (scope === 'off') return null
   return (
     <div className={css.card} data-rate-limit-resume role="group"
       aria-label={t('message.rateLimit.route', { provider: offer.provider, model: offer.model })}>
@@ -123,7 +137,7 @@ function CurrentOffer({ useOffer, seq, ...props }: Omit<Props, 'useAccess'>) {
 /**
  * 只有能查看并更改当前授权的客户端才订阅恢复状态。
  * @param props - 失败事件序号、会话权限和注入的偏好与授权操作。
- * @returns 当前错误对应的恢复卡片；权限不足或没有匹配的授权时不显示。
+ * @returns 当前错误对应的恢复卡片；权限不足、没有匹配的授权或设置关闭时不显示。
  */
 export function RateLimitResume({ useAccess, ...props }: Props) {
   const canFollow = useAccess('rateLimitResume/follow')
