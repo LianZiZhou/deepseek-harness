@@ -1,0 +1,86 @@
+/* 与聊天框同宽，间距由聊天框上方的堆叠布局决定。 */
+.seat {
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  padding-inline: var(--dsh-composer-side-clearance);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: var(--dsh-composer-card-max-width);
+  min-height: 36px;
+  margin-inline: auto;
+  padding: 0 6px 0 12px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.icon {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.text {
+  margin-inline-end: 6px;
+}
+
+.jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  margin-inline-start: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.jump > svg {
+  flex: none;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jump:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .jump:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* 名称换到第二行时，上下留出与左侧相称的空隙。 */
+@media (max-width: 767px) {
+  .notice {
+    padding-block: 6px;
+  }
+}

@@ -566,7 +566,8 @@ export interface ConversationShellInjected {
 export interface ConversationInjected {
   /**
    * Move this occurrence's draft text and attachments to another Session. Both Sessions must be retained; a draft
-   * with a submission in flight stays where it is.
+   * with a submission in flight stays where it is. A target that already holds a draft keeps it, and its composer
+   * says that the other draft stayed behind. Nothing moves while drafts are kept separate per Workspace.
    */
   moveDraft: WorkspaceSessionAdopter
   hooks: {
@@ -574,7 +575,13 @@ export interface ConversationInjected {
     composerBlock: ObservableSnapshot<ComposerBlock | undefined>
     /** True while a mark is registered for the New Session workspace control. */
     workspaceMark: ObservableSnapshot<boolean>
+    /** 最近一次切换 Workspace 时没能跟过来的草稿所在的 Session，没有时为 null。 */
+    keptDraft: ObservableSnapshot<SessionId | null>
   }
+  /** 在主视图打开一个 Session，回到它的草稿。 */
+  openDraft: (id: SessionId) => void
+  /** 收起 `keptDraft` 的说明。 */
+  dismissKeptDraft: () => void
 }
 
 /** Business callbacks injected into the strict Session body. */

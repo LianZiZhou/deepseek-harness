@@ -27,7 +27,7 @@ import type {
   ComposerBarInjected, ConversationInjected, ConversationSessionHeaderInjected, ConversationShellInjected,
   ConversationSessionInjected, DraftFileUploads, UserTextInjected,
 } from './contract/slots.ts'
-import type { InputNotice } from './contract/input.ts'
+import type { DraftAttachmentId, InputNotice } from './contract/input.ts'
 import type { ReferenceInsert } from './contract/draft-editor.ts'
 import { createConversationStore, readConversationViewPreference } from './stores.ts'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
@@ -38,6 +38,10 @@ import { ComposerBlockRegistry } from './input/blocks.ts'
 import type { ComposerBlock } from './contract/composer-blocks.ts'
 import { InputHub } from './input/hub.ts'
 import { createComposerFileIntake } from './input/file-intake.ts'
+import { DraftAdoption } from './drafts/adoption.ts'
+import { DraftLibrary } from './drafts/library.ts'
+import { DraftPreferences } from './drafts/preferences.ts'
+import { moveDraft } from './drafts/transfer.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
 import { queueDockEntry } from './queue/QueueDock.tsx'
 import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
@@ -69,7 +73,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  */
 export const inject = [
   'slots', 'sessions', 'fileUpload', 'uiSession', 'uiSession:sessionStatus', 'uiWorkspace', 'locale', 'configForms',
-  'uiResponsive',
+  'uiResponsive', 'workspaces',
 ]
 
 
@@ -77,6 +81,10 @@ export const inject = [
 // hook order unchanged across current-Session transitions.
 const ABSENT_NOTICES = {
   getSnapshot: (): InputNotice | null => null,
+  subscribe: () => () => {},
+}
+const ABSENT_KEPT_DRAFT = {
+  getSnapshot: (): SessionId | null => null,
   subscribe: () => () => {},
 }
 const ABSENT_BLOCK = {
@@ -179,9 +187,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-conversation: dictionaries')
   const t = ctx.locale.bind(NS)
   const conversationStore = createConversationStore()
-  const submissionPolicy = new ComposerSubmissionPolicy(
-    ctx.configForms.get<ConversationSettings>(CONVERSATION_SETTINGS_NAMESPACE),
-  )
+  const settingsForm = ctx.configForms.get<ConversationSettings>(CONVERSATION_SETTINGS_NAMESPACE)
+  const submissionPolicy = new ComposerSubmissionPolicy(settingsForm)
 
   ctx.effect(() => () => { submissionPolicy.dispose() })
 
@@ -292,6 +299,29 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   const inputHub = new InputHub(ctx, t)
   const composerBlocks = new ComposerBlockRegistry()
 
+  const draftPreferences = new DraftPreferences(config, settingsForm)
+  ctx.effect(() => draftPreferences.start(), 'ui-conversation: draft preferences')
+  const draftLibrary = new DraftLibrary({
+    live: id => inputHub.liveShell(id),
+    releaseAttachment: (id) => { concreteConversation(ctx).releaseDraftAttachment(id) },
+  })
+  ctx.effect(() => inputHub.subscribeDrafts(() => { draftLibrary.changed() }), 'ui-conversation: draft edits')
+  ctx.effect(() => draftLibrary.followOtherTabs(), 'ui-conversation: drafts of other tabs')
+  const rebindAttachments = (id: SessionId, attachmentIds: readonly DraftAttachmentId[]): void => {
+    const binding = sessions.binding(id)
+    if (binding === undefined) throw new Error(`ui-conversation: session "${id}" resolved no binding`)
+    // The same rule as intake: only an ordinary Session stages image uploads.
+    const ordinary = binding.session.getSnapshot().subagent === null
+    concreteConversation(ctx).rebindDraftFiles(id, attachmentIds, ordinary)
+  }
+  const draftAdoption = new DraftAdoption({
+    sessions, workspaces: ctx.workspaces, separate: draftPreferences.separate, library: draftLibrary,
+    live: id => inputHub.liveShell(id),
+    target: id => sessions.binding(id) === undefined ? undefined : inputHub.shell(id),
+    rebind: rebindAttachments,
+  })
+  ctx.effect(() => draftAdoption.start(), 'ui-conversation: draft adoption')
+
   ctx.inject(['commandUi'], (scope) => {
     scope.effect(() => scope.commandUi.register({
       name: 'file',
@@ -366,32 +396,20 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       hooks: {
         composerBlock: sessionId === undefined ? ABSENT_BLOCK : composerBlocks.storeFor(sessionId),
         workspaceMark,
+        keptDraft: sessionId === undefined || sessions.binding(sessionId) === undefined
+          ? ABSENT_KEPT_DRAFT
+          : inputHub.shell(sessionId).keptDraft,
       },
+      openDraft: (id) => { workspaceNavigation.openSession(id) },
+      dismissKeptDraft: () => { if (sessionId !== undefined) inputHub.liveShell(sessionId)?.dismissKeptDraft() },
       moveDraft: (nextId) => {
-        if (sessionId !== undefined && nextId !== sessionId) {
-          const from = inputHub.shell(sessionId)
-          // A draft with a submission in flight stays with the Session that is admitting it.
-          if (from.snapshot.phase !== 'plain' && from.snapshot.phase !== 'claimed') return
-          const draft = from.draftSnapshot
-          const attachmentIds = from.snapshot.attachmentIds
-          const next = inputHub.shell(nextId)
-          if (attachmentIds.length === 0 || next.addAttachments(attachmentIds)) {
-            const binding = sessions.binding(nextId)
-            if (binding === undefined) {
-              throw new Error(`ui-conversation: session "${nextId}" resolved no binding`)
-            }
-            // The same rule as intake: only an ordinary Session stages image uploads.
-            const ordinary = binding.session.getSnapshot().subagent === null
-            concreteConversation(ctx).rebindDraftFiles(nextId, attachmentIds, ordinary)
-            if (draft.text !== '') {
-              next.setDraft(draft)
-              from.setDraft('')
-            }
-            if (attachmentIds.length > 0) {
-              for (const id of attachmentIds) from.removeAttachment(id)
-            }
-          }
-        }
+        if (sessionId === undefined || nextId === sessionId || draftPreferences.separate.getSnapshot()) return
+        const from = inputHub.shell(sessionId)
+        const next = inputHub.shell(nextId)
+        from.dismissKeptDraft()
+        next.dismissKeptDraft()
+        const moved = moveDraft(from, next, (ids) => { rebindAttachments(nextId, ids) })
+        if (moved === 'kept') next.showKeptDraft(sessionId)
       },
     }),
   }, ConversationContent)

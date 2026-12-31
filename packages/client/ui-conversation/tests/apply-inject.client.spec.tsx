@@ -24,6 +24,7 @@ import {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { createConversationStore } from '../src/client/stores.ts'
+import type { ConversationSettings } from '../src/submission-settings.ts'
 import type { SessionInputShell } from '../src/client/input/facade.ts'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
@@ -52,7 +53,7 @@ function sessionFakeFor() {
   } satisfies SessionBehaviorOverrides
 }
 
-async function bench(renderQuote = false) {
+async function bench(renderQuote = false, settings: Partial<ConversationSettings> = {}) {
   const runtime = await SlotTestRuntime.create()
   const rootUpload = vi.fn(() => Promise.resolve({
     ok: true as const,
@@ -121,7 +122,7 @@ async function bench(renderQuote = false) {
     </SessionProvider>
   ) : null)
 
-  const feature = await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
+  const feature = await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2, ...settings }))
   if (renderQuote) await runtime.mount(messageQuotes)
   runtime.renderRoot()
   const entryOf = (key: 'main.conversation' | 'conversation.session' | 'conversation.session.header' | 'conversation.composer.bar') =>
@@ -770,9 +771,13 @@ describe('Conversation inject API', () => {
     b.sessionFake.prompt.mockReturnValueOnce(pending.promise)
     const { state, actions } = b.inputApi(ROOT)
     actions.setDraft('in flight')
+    const { keptDraft } = b.residentApi(ROOT).hooks
+    ;(actions as SessionInputShell).showKeptDraft('elsewhere' as SessionId)
+    expect(keptDraft.getSnapshot()).toBe('elsewhere')
     actions.submit()
     await vi.waitFor(() => { expect(b.sessionFake.prompt).toHaveBeenCalledOnce() })
     expect(state.getSnapshot().phase).toBe('sending')
+    expect(keptDraft.getSnapshot()).toBeNull()
     const other = 'sending-target' as SessionId
     await b.runtime.sessions.add({ id: other, session: {} })
     b.connectWorkspace.mockResolvedValueOnce(other)
@@ -803,6 +808,78 @@ describe('Conversation inject API', () => {
     expect(b.inputApi(ROOT).state.getSnapshot().draft).toBe('')
     expect(b.inputApi(ROOT).state.getSnapshot().occurrences).toEqual([])
     await b.runtime.dispose()
+  })
+
+  it('never overwrites the draft of the chosen Workspace and says where the earlier text stayed', async () => {
+    const b = await bench()
+    onTestFinished(() => b.runtime.dispose())
+    const other = 'occupied-target' as SessionId
+    await b.runtime.sessions.add({ id: other, session: {} })
+    using _held = b.runtime.sessions.retain(other)
+    b.inputApi(ROOT).actions.setDraft('first workspace')
+    b.inputApi(other).actions.setDraft('second workspace')
+    const text = (id: SessionId): string => b.inputApi(id).state.getSnapshot().draft
+    const kept = (id: SessionId | undefined): SessionId | null => b.residentApi(id).hooks.keptDraft.getSnapshot()
+    expect(kept(undefined)).toBeNull()
+    b.residentApi(undefined).dismissKeptDraft()
+
+    b.connectWorkspace.mockResolvedValueOnce(other)
+    await b.selectWorkspace(ROOT, 'workspace-occupied' as WorkspaceId)
+    expect([text(ROOT), text(other)]).toEqual(['first workspace', 'second workspace'])
+    expect([kept(ROOT), kept(other)]).toEqual([null, ROOT])
+    b.residentApi(other).openDraft(ROOT)
+    expect(b.opened).toHaveBeenLastCalledWith(ROOT)
+    b.residentApi(other).dismissKeptDraft()
+    expect(kept(other)).toBeNull()
+    b.connectWorkspace.mockResolvedValueOnce(other)
+    await b.selectWorkspace(ROOT, 'workspace-occupied' as WorkspaceId)
+    expect(kept(other)).toBe(ROOT)
+
+    // 离开后，原来的提示不再停留。
+    b.inputApi(ROOT).actions.setDraft('')
+    b.connectWorkspace.mockResolvedValueOnce(ROOT)
+    await b.selectWorkspace(other, 'workspace-1' as WorkspaceId)
+    expect([text(ROOT), text(other)]).toEqual(['second workspace', ''])
+    expect([kept(ROOT), kept(other)]).toEqual([null, null])
+  })
+
+  it('moves nothing between Workspaces while drafts are kept separate', async () => {
+    const b = await bench(false, { separateWorkspaceDrafts: true })
+    onTestFinished(() => b.runtime.dispose())
+    const other = 'separate-target' as SessionId
+    await b.runtime.sessions.add({ id: other, session: {} })
+    b.inputApi(ROOT).actions.setDraft('stays here')
+    b.connectWorkspace.mockResolvedValueOnce(other)
+    await b.selectWorkspace(ROOT, 'workspace-separate' as WorkspaceId)
+    expect(b.opened).toHaveBeenCalledWith(other)
+    expect(b.inputApi(ROOT).state.getSnapshot().draft).toBe('stays here')
+    expect(b.inputApi(other).state.getSnapshot().draft).toBe('')
+    expect(b.residentApi(other).hooks.keptDraft.getSnapshot()).toBeNull()
+  })
+
+  it('opens a Workspace with the unsent draft another blank Session of it still holds', async () => {
+    const b = await bench(false, { separateWorkspaceDrafts: true })
+    onTestFinished(() => b.runtime.dispose())
+    const [older, blank] = ['older-blank' as SessionId, 'fresh-blank' as SessionId]
+    for (const id of [older, blank]) await b.runtime.sessions.add({ id, summary: { blank: true }, session: {} })
+    using _held = b.runtime.sessions.retain(older)
+    b.uploads.set(older, () => Promise.resolve({ ok: true, value: { receiptId: 'older-receipt', file: { attachmentId: 'older-file', name: 'a.pdf', bytes: 1 } } }))
+    const rebound = vi.fn(() => Promise.resolve({ ok: true, value: { receiptId: 'fresh-receipt', file: { attachmentId: 'fresh-file', name: 'a.pdf', bytes: 1 } } }))
+    b.uploads.set(blank, rebound)
+    localStorage.setItem(`dsh.conversation.${older}`, JSON.stringify({ draft: 'unsent idea', draftUpdatedAt: 1 }))
+    onTestFinished(() => { localStorage.removeItem(`dsh.conversation.${older}`) })
+    b.inputApi(older).actions.setDraft('unsent idea')
+    expect(b.composerApi(older).addFiles?.([new File([Uint8Array.of(1)], 'a.pdf', { type: 'application/pdf' })])).toBeNull()
+    await b.runtime.workspaces.update((draft) => {
+      draft.items = [{ workspaceId: 'workspace-shared' as WorkspaceId, title: 'Shared', path: '/shared', sessionIds: [older, blank] }] as never
+      draft.phase = 'ready'
+    })
+    b.connectWorkspace.mockResolvedValueOnce(blank)
+    await b.selectWorkspace(ROOT, 'workspace-shared' as WorkspaceId)
+    await vi.waitFor(() => { expect(b.inputApi(blank).state.getSnapshot().draft).toBe('unsent idea') })
+    expect(b.inputApi(blank).state.getSnapshot().attachmentIds).toHaveLength(1)
+    await vi.waitFor(() => { expect(rebound).toHaveBeenCalledOnce() })
+    expect(b.inputApi(older).state.getSnapshot()).toMatchObject({ draft: '', attachmentIds: [] })
   })
 
   it('supports no-Session navigation and propagates Workspace connection failure', async () => {

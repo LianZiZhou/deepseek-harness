@@ -83,6 +83,7 @@ function takeUnloadMark(sessionId: SessionId): boolean {
 /** Session-addressed input facade registry (SessionInputResolver face + composer-layer extras). */
 export class InputHub implements SessionInputResolver {
   private readonly shells = new WeakMap<SessionBinding, SessionInputShell>()
+  private readonly draftListeners = new Set<() => void>()
 
   /**
    * @param ctx - client root context (services resolved lazily per call — boot order stays free).
@@ -209,6 +210,7 @@ export class InputHub implements SessionInputResolver {
           shell.consumeToken(req.guard) ? true : undefined),
         actx.on('slash/input-insert-text', req =>
           shell.insertText(req.text, req.span, req.continue === true) ? true : undefined),
+        shell.state.subscribe(() => { for (const listener of this.draftListeners) listener() }),
       ]
       return () => {
         for (const off of offs) off()
@@ -272,6 +274,26 @@ export class InputHub implements SessionInputResolver {
   }
 
   /**
+   * 查询 Session 已有的输入 shell，不会新建。
+   * @param id - Session 标识。
+   * @returns 正被持有且已创建过输入的 shell；否则为 undefined。
+   */
+  liveShell(id: SessionId): SessionInputShell | undefined {
+    const binding = this.sessions().binding(id)
+    return binding === undefined ? undefined : this.shells.get(binding)
+  }
+
+  /**
+   * 观察任意 Session 的输入状态变化，包括附件的增减。
+   * @param listener - 每次变化后同步调用；此时草稿可能还没有写入浏览器存储。
+   * @returns 取消观察的函数。
+   */
+  subscribeDrafts(listener: () => void): () => void {
+    this.draftListeners.add(listener)
+    return () => { this.draftListeners.delete(listener) }
+  }
+
+  /**
    * Resident shell by session id (service-face path; the provide channel has
    * normally created it already — this covers direct id-addressed access).
    * @param id - session id.
@@ -320,8 +342,7 @@ export class InputHub implements SessionInputResolver {
    * @returns whether its mounted composer currently accepts files.
    */
   canPickFiles(id: SessionId): boolean {
-    const binding = this.sessions().binding(id)
-    return binding !== undefined && this.shells.get(binding)?.canPickFiles() === true
+    return this.liveShell(id)?.canPickFiles() === true
   }
 
   /**
@@ -329,8 +350,7 @@ export class InputHub implements SessionInputResolver {
    * @param id - target Session.
    */
   pickFiles(id: SessionId): void {
-    const binding = this.sessions().binding(id)
-    if (binding !== undefined) this.shells.get(binding)?.pickFiles()
+    this.liveShell(id)?.pickFiles()
   }
 
   /**

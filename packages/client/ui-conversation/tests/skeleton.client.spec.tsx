@@ -368,6 +368,8 @@ function mount(
   )) as ConversationContentProps['renderSlotChain']
   const SessionProvider: ConversationContentProps['SessionProvider'] = ({ children }) => children
   const moveDraft = vi.fn<WorkspaceSessionAdopter>()
+  const openDraft = vi.fn<(id: SessionId) => void>()
+  const dismissKeptDraft = vi.fn(() => { wiring.dismissKeptDraft() })
   const renderFactorySlot = ((_name: string, input: ConversationContentInputProps, factoryOptions?: {
     slots?: Record<string, (props: never) => ReactNode>
   }) => {
@@ -397,6 +399,9 @@ function mount(
       renderSlotChain,
       renderFactorySlot,
       moveDraft,
+      useKeptDraft: bindSnapshotSelector(wiring.keptDraft),
+      openDraft,
+      dismissKeptDraft,
       t,
     }
     const useFactorySlot = ((name: string, fallback: (props: never) => ReactNode) => (
@@ -432,7 +437,8 @@ function mount(
   const props: ConversationSlotProps = { ...runtimeProps, renderSlot, renderFactorySlot }
   const view = render(<ConversationMainPanel {...props} />)
   return {
-    view, store, wiring, sink, retargetWorkspace, moveDraft, session, conversation, slotCalls, headerFactory, lineageOwners, seatOwners,
+    view, store, wiring, sink, retargetWorkspace, moveDraft, openDraft, dismissKeptDraft,
+    session, conversation, slotCalls, headerFactory, lineageOwners, seatOwners,
     open,
     pickerOwner: () => pickerOwner,
     frameOwner: () => frameOwners.at(-1),
@@ -664,6 +670,42 @@ describe('ConversationRoot resident composer', () => {
     act(() => { owner.onPick(wid('second')) })
     expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft)
     expect(b.view.getByText('Selected Folder')).toBeTruthy()
+  })
+
+  it('says which workspace kept the earlier draft, leads back to it, and forgets it when the page closes', () => {
+    const parent = sid('parent')
+    const rows = [{ ...workspace('one'), sessionIds: [SID] }, { ...workspace('second'), title: 'Selected Folder', sessionIds: [parent] }]
+    const b = mount(sessionSnapshotOf({ blank: true }), rows)
+    expect(b.view.queryByRole('status')).toBeNull()
+    act(() => { b.wiring.showKeptDraft(parent) })
+    const notice = b.view.getByRole('status')
+    expect(notice.textContent).toBe(`${zh['draft.kept']}Selected Folder`)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Selected Folder' }))
+    expect(b.openDraft).toHaveBeenCalledExactlyOnceWith(parent)
+    expect(b.retargetWorkspace).not.toHaveBeenCalled()
+    fireEvent.click(within(notice).getByRole('button', { name: commonZh.close }))
+    expect(b.view.queryByRole('status')).toBeNull()
+
+    // 那个 Session 已不属于任何 Workspace 时，仍能回到它。
+    const gone = sid('gone')
+    act(() => { b.wiring.showKeptDraft(gone) })
+    fireEvent.click(b.view.getByRole('button', { name: zh['draft.keptPrevious'] }))
+    expect(b.openDraft).toHaveBeenLastCalledWith(gone)
+    b.view.unmount()
+    expect(b.wiring.keptDraft.getSnapshot()).toBeNull()
+  })
+
+  it('leaves the main view alone when an embedded composer goes back to the earlier draft', async () => {
+    const parent = sid('parent')
+    const back = vi.fn<WorkspaceSelectedHandler>(() => Promise.reject(new Error('refused')))
+    const b = mount(sessionSnapshotOf({ blank: true }), [
+      { ...workspace('one'), sessionIds: [SID] }, { ...workspace('second'), title: 'Selected Folder', sessionIds: [parent] },
+    ], back, { embedded: true })
+    act(() => { b.wiring.showKeptDraft(parent) })
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: 'Selected Folder' })) })
+    expect(back).toHaveBeenCalledExactlyOnceWith(wid('second'), expect.any(Function))
+    back.mock.calls[0]![1](parent)
+    expect(b.openDraft).not.toHaveBeenCalled()
   })
 
   it('keeps a rejected first prompt engaging instead of returning to the Hero', () => {
