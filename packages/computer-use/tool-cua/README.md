@@ -34,7 +34,7 @@ Add this row to the preset's `config.plugins`. Omit the row or set `disabled: tr
     exposedTool: cua_run_code
 ```
 
-Legacy mode and the MCP server use the default [`config.exposedTool`](../../../docs/config-catalog.md#deepseek-aidsh-tool-cua) value of `cua_run_code`. Agent Mode selects `cua` for `tools.cua` inside `run_code`. A native preset can select `cua` for direct calls. Chat and Minimal omit the row. Chat also limits native tools to web search and fetch. To enable Computer use in a copy of Chat, also add the selected tool name to the [native registry allowlist](../../core/tool-registry-native/README.md).
+Standard mode and the MCP server use the default [`config.exposedTool`](../../../docs/config-catalog.md#deepseek-aidsh-tool-cua) value of `cua_run_code`. Agent Mode selects `cua` for `tools.cua` inside `run_code`. A native preset can select `cua` for direct calls. Chat and Minimal omit the row. Chat also limits native tools to web search and fetch. To enable Computer use in a copy of Chat, also add the selected tool name to the [native registry allowlist](../../core/tool-registry-native/README.md).
 
 -----
 

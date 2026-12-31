@@ -77,7 +77,7 @@ it.for(presets)('exposes the selected native Computer use form in the %s preset'
   ] }], { preset })
   const tools = names(desktop).filter(name => name === 'cua' || name === 'cua_run_code')
   const sdk = desktop.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-  const enabled = ['standard', 'ptc'].includes(preset)
+  const enabled = ['standard', 'ptc', 'cordis'].includes(preset)
   if (preset === 'ptc') {
     expect(tools).toEqual([])
     expect(sdk).toMatch(/\bcua\b/)

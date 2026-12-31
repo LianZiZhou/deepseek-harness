@@ -52,7 +52,7 @@ dsh --profile web --no-open --port 8080
 
 `chat` 预设通过[原生工具注册表](../../core/tool-registry-native/README.zh.md#use-this-package)将模型可调用的工具限制为 `web_search` 和 `web_fetch`。每个工具仍取决于 [Web 提供方是否可用](../../web/tool-web/README.zh.md)。聊天模式省略[工作目录这一行](../../context/working-directory-context/README.zh.md#use-this-package)，保留日期、星期、平台和语言提醒。
 
-已有会话仍可使用 `minimal`，新建会话时不显示此预设。它使用持久 Shell、`read_image` 工具和固定 persona，支持自动历史压缩以及会话空闲时的 `/compact` 命令。它复用 Host token meter，并拥有隔离的压缩后端。[压缩配置与保留策略](../../compaction/compaction-basic/README.zh.md#use-this-package) 沿用现有后端。图片读取复用 Host 文件系统和附件存储，要求模型支持图片输入；不加载文本读取、写入和编辑工具。
+`minimal` 使用持久 Shell、`read_image` 工具和固定 persona，支持自动历史压缩以及会话空闲时的 `/compact` 命令。它复用 Host token meter，并拥有隔离的压缩后端。[压缩配置与保留策略](../../compaction/compaction-basic/README.zh.md#use-this-package) 沿用现有后端。图片读取复用 Host 文件系统和附件存储，要求模型支持图片输入；不加载文本读取、写入和编辑工具。
 
 `--host` 与 `--port` 配置监听器；`--tls-cert` 与 `--tls-key` 让它直接提供 HTTPS；`--public-url` 指定 GUI 在剥离前缀的代理之后对外公告的公开 HTTP(S) 根，`--trusted-host` 则添加更多被接受的 authority。这些都在[监听、信任与公开部署](#public-deployments)中说明，而这些 flag 设置的 `tls` 字段记录在[载体的配置](../../../docs/subsystems/web-server.zh.md#config)中：
 
@@ -100,11 +100,11 @@ dsh --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --public-
 
 Web 和桌面端最初只显示智能体模式（`ptc`）。在「设置 → 会话模式 → 高级设置」中可以显示或隐藏聊天模式（`chat`）。如果你没动过这个开关，使用聊天模式或打开从 DeepSeek 导入且尚未选择模式的对话时，聊天模式会自动启用。默认模式仍为智能体模式。智能体模式可以编写代码、撰写文档或分析数据。开启[自动电脑操作](../../computer-use/cua/README.zh.md)后，agent 还可以操作你授权的应用。
 
-在**设置 → 会话模式**中，可以更改默认模式、查看预设的插件列表或在「内置」右侧的「高级设置」中启用传统模式（`standard`）。自定义预设仍可使用。开关控制菜单显示。即使关闭开关，显式选择和恢复会话时仍可使用 `standard` 及其别名 `cordis`。用户自己声明的 `cordis` 优先。
+在**设置 → 会话模式**中，可以更改默认模式或查看预设的插件列表。选择器依次提供智能体模式（`ptc`）、聊天模式（`chat`）、标准模式（`standard`）、极简模式（`minimal`）和创造模式（`cordis`），随后是自定义预设。此 bundle 在 `ui-agent-preset` 行设置了 `chatEnabled: true`，因此聊天模式默认提供，可在「内置」右侧的「高级设置」中关闭。
 
-智能体模式和传统模式都包含 `dsh-doc` skill，并通过 `cordis_inspect` 提供[只读运行时检查](../../extensions/tool-cordis/README.zh.md#model-experience)。Host 提供可编辑的 profile 时，两种模式均提供 `plugin_manager`。启用[插件索引服务](../../boot/plugin-market/README.zh.md)后，智能体模式还提供 `plugin_market`。
+智能体、标准和创造模式都包含 `dsh-doc` skill，并通过 `cordis_inspect` 提供[只读运行时检查](../../extensions/tool-cordis/README.zh.md#model-experience)。Host 提供可编辑的 profile 时，三种模式均提供 `plugin_manager`。启用[插件索引服务](../../boot/plugin-market/README.zh.md)后，智能体模式还提供 `plugin_market`。
 
-智能体模式和传统模式挂载 [progress-updates](../../context/progress-updates/README.zh.md)，要求 agent 在开始工作前和取得阶段性进展时简短汇报。
+智能体、标准和创造模式挂载 [progress-updates](../../context/progress-updates/README.zh.md)，要求 agent 在开始工作前和取得阶段性进展时简短汇报。
 
 打包的 skill 使用自定义 skill 根目录：同名的项目 skill 会覆盖打包的 skill，打包的 skill 又会覆盖同名的用户 skill。skill 目录中只保留优先级最高的一个条目，不会报错；参见 [skill 根目录优先级](../../skill/skill-filesystem/README.zh.md)。
 
@@ -140,7 +140,7 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 | [`src/public-url.ts`](src/public-url.ts) | 公告根的校验与尾斜杠归一化；供本地导入的叶子模块，不属于包 API |
 | [`src/startup.ts`](src/startup.ts) | `web-startup` 提供方：`--host`、`--port`、`--tls-cert`、`--tls-key`、`--public-url`、`--trusted-host`、`--no-open`、`--help` |
 | [`cordis.patch.yml`](cordis.patch.yml) | Web patch：重述的基础值、Web 宿主行、浏览器名录、preset 注册表 |
-| [`presets/`](presets) | 每个随发行版交付的 preset（`ptc`、`chat`、`standard`、`minimal`）各一条 `@deepseek-ai/dsh-agent-preset` 声明，各自一个补丁文件；修改后用 `pnpm run gen-sdk-preset-patches` 刷新 [`sdk-preset` profile](../sdk-preset/README.zh.md) 交付的拷贝 |
+| [`presets/`](presets) | 每个随发行版交付的 preset（`ptc`、`chat`、`standard`、`minimal`、`cordis`）各一条 `@deepseek-ai/dsh-agent-preset` 声明，各自一个补丁文件；修改后用 `pnpm run gen-sdk-preset-patches` 刷新 [`sdk-preset` profile](../sdk-preset/README.zh.md) 交付的拷贝 |
 | [`tests/web-app.spec.ts`](tests/web-app.spec.ts) | dist index 锚定、公告 URL 发布与警告、bash 变量 |
 | [`tests/startup.spec.ts`](tests/startup.spec.ts) | 在真实 Loader 树上的命令行解析 |
 | [`tests/public-url.spec.ts`](tests/public-url.spec.ts) | 公告根的解析与归一化 |
@@ -169,7 +169,7 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 
 #### 模型看到什么
 
-智能体模式和传统模式的 skill 目录都列出 `dsh-doc`，与 SDK profile 相同。`skill` 工具加载其指令，并引导 agent 查阅当前任务所需的参考资料。其他 preset 保留各自的 skill 来源。加载该 skill 不会修改工作区文件或 profile 设置。
+智能体、标准和创造模式的 skill 目录都列出 `dsh-doc`，与 SDK profile 相同。`skill` 工具加载其指令，并引导 agent 查阅当前任务所需的参考资料。其他 preset 保留各自的 skill 来源。加载该 skill 不会修改工作区文件或 profile 设置。
 
 #### Token 影响
 
@@ -183,7 +183,7 @@ preset 提供一条目录项。没有其他 skill 的会话还会收到目录的
 
 #### 模型看到什么
 
-智能体模式声明 `run_code`，并通过[生成的 TypeScript SDK](../../core/tool-registry-ptc/README.zh.md#use-this-package)列出可用工具。传统模式逐个声明工具。两者共用编程角色提示词，并按需从 `dsh-doc` 加载定制 DSH 的指引。
+智能体模式声明 `run_code`，并通过[生成的 TypeScript SDK](../../core/tool-registry-ptc/README.zh.md#use-this-package)列出可用工具。标准模式和创造模式逐个声明工具。三者共用编程角色提示词，创造模式另加一句协助用户定制 DeepSeek Harness 的说明，并按需从 `dsh-doc` 加载定制 DSH 的指引。
 
 #### Token 影响
 

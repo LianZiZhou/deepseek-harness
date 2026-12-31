@@ -214,11 +214,11 @@ describe('a single selectable mode', () => {
 })
 
 describe('the new-session chip', () => {
-  it('offers Agent Mode and Chat mode, followed by optional Legacy and custom modes', () => {
+  it('offers Agent Mode and Chat mode, followed by Standard and custom modes', () => {
     const actions = renderSeat({ options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard' }, { id: 'mine' }] })
     fireEvent.click(screen.getByRole('button'))
     const items = screen.getAllByRole('menuitem')
-    expect(items).toEqual(['Agent Mode', 'Chat mode', 'Legacy mode', 'mine']
+    expect(items).toEqual(['Agent Mode', 'Chat mode', 'Standard mode', 'mine']
       .map(name => screen.getByRole('menuitem', { name: new RegExp('^' + name) })))
     fireEvent.click(screen.getByRole('menuitem', { name: /^Agent Mode/ }))
     expect(actions.select).toHaveBeenCalledWith('ptc')
@@ -234,7 +234,7 @@ describe('the new-session chip', () => {
     const actions = renderSeat({ current: 'standard', options: [{ id: 'chat' }, { id: 'ptc' }, { id: 'standard' }] })
     const trigger = screen.getByRole<HTMLButtonElement>('button', { name: en.presetStandardName })
     fireEvent.click(trigger)
-    expect(screen.getByRole('menuitem', { name: /^Legacy mode/ })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
     act(() => { actions.store.set({ ...actions.store.getSnapshot(), options: [{ id: 'chat' }, { id: 'ptc' }] }) })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('menu')).toBeNull()
@@ -349,8 +349,8 @@ describe('the new-session chip', () => {
     renderSeat({ current: 'private', options: [], unavailable: { private: { id: 'private', name: 'Personal' } } })
     expect(screen.getByRole('button', { name: 'Personal' })).toHaveProperty('disabled', true)
     cleanup()
-    renderSeat({ current: 'cordis', options: [], error: 'offline' })
-    expect(screen.getByRole('button', { name: 'cordis' })).toHaveProperty('disabled', true)
+    renderSeat({ current: 'retired', options: [], error: 'offline' })
+    expect(screen.getByRole('button', { name: 'retired' })).toHaveProperty('disabled', true)
   })
 
   it('closes on an outside dismissal', () => {
@@ -507,7 +507,7 @@ describe('the composer chip', () => {
     const actions = renderComposerSeat(IMPORTED)
 
     await waitFor(() => { expect(actions.load).toHaveBeenCalledTimes(1) })
-    const trigger = screen.getByRole('button', { name: 'Session mode: Legacy mode' })
+    const trigger = screen.getByRole('button', { name: 'Session mode: Standard mode' })
     expect(trigger.getAttribute('title')).toBe(en.composerSeatHint)
     expect(trigger.textContent).toBe(en.presetStandardName)
     fireEvent.click(trigger)
@@ -806,11 +806,11 @@ describe('the session-header label', () => {
 
   it('retains the recorded id if neither the roster nor the label provides metadata', async () => {
     const readLabel = vi.fn(async () => null)
-    renderLabel({ blank: false, projectionValues: { agentPreset: 'cordis' } }, {
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'retired' } }, {
       status: 'error', options: [], error: 'offline',
     }, readLabel)
     await waitFor(() => { expect(readLabel).toHaveBeenCalledOnce() })
-    expect(screen.getByText('cordis')).toBeTruthy()
+    expect(screen.getByText('retired')).toBeTruthy()
   })
 
   it('reads the session-scoped preset label when the roster cannot be read', async () => {

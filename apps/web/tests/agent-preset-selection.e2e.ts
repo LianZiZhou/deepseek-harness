@@ -322,7 +322,8 @@ describe('web e2e: agent-preset selection', () => {
     expect(snapshot).toContain('Chat mode')
     expect(snapshot).toContain('Agent Mode Write code, draft documents, and analyze data.')
     expect(snapshot).toContain('With Computer Use enabled, the agent can work in apps you authorize.')
-    expect(snapshot).not.toMatch(/Legacy mode|Minimal mode|Creator mode/)
+    for (const name of ['Standard mode', 'Minimal mode', 'Creator mode']) expect(snapshot).toContain(name)
+    expect(snapshot).not.toContain('Legacy mode')
     await page.keyboard.press('Escape')
   })
 
@@ -410,7 +411,7 @@ describe('web e2e: agent-preset selection', () => {
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('chat')
     await page.getByRole('button', { name: 'Chat mode', exact: true }).click()
     await page.getByRole('menu').waitFor()
-    expect(await page.getByRole('menuitem').count()).toBe(2)
+    expect(await page.getByRole('menuitem').count()).toBe(5)
     expect(await page.getByRole('menuitem', { name: /^Agent Mode/ }).count()).toBe(1)
     expect(await page.getByRole('menuitem', { name: /^Chat mode/ }).count()).toBe(1)
     await page.keyboard.press('Escape')
@@ -502,7 +503,7 @@ describe('web e2e: agent-preset selection', () => {
 
 const COMPOSER_NOTICE_TITLE = 'You can switch modes before starting the conversation'
 
-it('offers Chat after opening a stored Chat session and remembers when the user turns it off', async () => {
+it('offers Chat by default and keeps it off after the user turns it off and opens a stored Chat session', async () => {
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
   onTestFinished(() => scaffold.close())
   const first = await seedSession(scaffold, seedLog(false), 'historical-chat', 'chat')
@@ -514,12 +515,11 @@ it('offers Chat after opening a stored Chat session and remembers when the user 
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.getByRole('treeitem', { name: /^Ungrouped/ }).click({ timeout: 30_000 })
   const preferences = () => scaffold.ctx.settings.describe().find(row => row.ns === 'ui-agent-preset')?.value
-  expect(preferences()).not.toHaveProperty('chatEnabled')
+  expect(preferences()).toMatchObject({ chatEnabled: true })
   await page.locator(`[data-row-key="session:${first}"]`).click()
   await page.getByText('Seeded turn.', { exact: true }).waitFor({ timeout: 15_000 })
   const label = page.locator('[class*="titleRow"]').getByText('Chat mode', { exact: true })
   await label.waitFor()
-  await expect.poll(preferences).toMatchObject({ chatEnabled: true })
   await openSettings(page, 'en')
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('button', { name: 'Session modes' }).click()
@@ -623,9 +623,6 @@ it('offers a started Session that records no preset its choice in the composer u
 
     const chip = (name: string) => page.getByRole('button', { name: `Session mode: ${name}`, exact: true })
     const titleRow = page.locator('[class*="titleRow"]')
-    expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-agent-preset')?.value).not.toHaveProperty('chatEnabled')
-    expect(await chip('Agent Mode').count()).toBe(0)
-    await scaffold.ctx.sessionController.create({ cwd: scaffold.workspaceCwd, agentPreset: 'chat' })
     await chip('Agent Mode').waitFor({ timeout: 15_000 })
     // Nothing else says the preset can still change, so a notice above the chip says it.
     const notice = page.getByRole('note', { name: COMPOSER_NOTICE_TITLE })
@@ -680,7 +677,7 @@ it('offers a started Session that records no preset its choice in the composer u
   }
 }, 120_000)
 
-it.skipIf(MODE === 'record')('shows the picker after enabling Chat and keeps it out of the composer during the first prompt', async () => {
+it.skipIf(MODE === 'record')('shows the picker by default and keeps it out of the composer during the first prompt', async () => {
   const replayDir = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-preset-first-prompt-'))
   const replayOverride = join(replayDir, 'replay.override.json')
   const doc: ReplayOverrideDoc = [{
@@ -706,16 +703,6 @@ it.skipIf(MODE === 'record')('shows the picker after enabling Chat and keeps it 
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspace(page, scaffold.workspaceCwd, 'agent-preset-first-prompt')
     const hero = page.locator('[data-slot="conversation.hero.agentPreset"]')
-    await openSettings(page, 'en')
-    const settings = page.getByRole('dialog', { name: 'Settings' })
-    await settings.getByRole('button', { name: 'Session modes' }).click()
-    const advanced = await openAdvancedSettings(page)
-    expect(await hero.locator('button').count()).toBe(0)
-    await advanced.chat.click()
-    await expect.poll(() => advanced.chat.getAttribute('aria-checked')).toBe('true')
-    await advanced.close()
-    await settings.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor()
-    await settings.getByRole('button', { name: 'Close', exact: true }).last().click()
     await hero.getByRole('button', { name: 'Agent Mode', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Chat mode/ }).waitFor()
     await page.keyboard.press('Escape')
@@ -858,7 +845,7 @@ it.each([false, true])('starts Agent Mode from Plugins with Coding Tools=%s with
   }
 })
 
-it('restores and forks a Creator session as Legacy without offering Legacy to new tasks', async () => {
+it('restores and forks a Creator session in Creator mode', async () => {
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
   try {
     const { agentPresets, agents, sessionController } = scaffold.ctx
@@ -866,22 +853,22 @@ it('restores and forks a Creator session as Legacy without offering Legacy to ne
     const restored = await sessionController.resolveAgent(sessionId)
     if ('error' in restored) throw restored.error
     expect(restored.agent.session.header.agentPreset).toBe('cordis')
-    expect(agentPresets.composedPreset(restored.agent.ctx)).toBe('standard')
-    expect(agentPresets.remoteLabel(restored.agent)).toEqual({ id: 'standard' })
+    expect(agentPresets.composedPreset(restored.agent.ctx)).toBe('cordis')
+    expect(agentPresets.remoteLabel(restored.agent)).toMatchObject({ id: 'cordis' })
     const branch = await sessionController.fork({ sessionId })
-    expect(agentPresets.composedPreset(agents.get(branch.sessionId)!.ctx)).toBe('standard')
+    expect(agentPresets.composedPreset(agents.get(branch.sessionId)!.ctx)).toBe('cordis')
     const reserved = await sessionController.create({
       sessionId: brandString<SessionId>('scheduled-creator'), cwd: scaffold.workspaceCwd, agentPreset: 'cordis',
     })
-    expect(reserved.agentPreset).toBe('standard')
-    for (const [requested, effective] of [['ptc', 'ptc'], ['minimal', 'minimal'], ['cordis', 'standard']] as const) {
+    expect(reserved.agentPreset).toBe('cordis')
+    for (const requested of ['ptc', 'minimal', 'cordis'] as const) {
       const reused = await sessionController.create({
         sessionId: reserved.sessionId, cwd: scaffold.workspaceCwd, agentPreset: requested,
       })
-      expect(reused).toEqual({ sessionId: reserved.sessionId, agentPreset: effective })
-      expect(agentPresets.composedPreset(agents.get(reused.sessionId)!.ctx)).toBe(effective)
+      expect(reused).toEqual({ sessionId: reserved.sessionId, agentPreset: requested })
+      expect(agentPresets.composedPreset(agents.get(reused.sessionId)!.ctx)).toBe(requested)
     }
-    expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['ptc', 'chat'])
+    expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['ptc', 'chat', 'standard', 'minimal', 'cordis'])
     expect(agentPresets.defaultId).toBe('ptc')
   } finally {
     await scaffold.close()

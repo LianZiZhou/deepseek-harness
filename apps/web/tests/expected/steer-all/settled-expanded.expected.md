@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Use the ask_user_question tool to
-  - text: Legacy mode
+  - text: Standard mode
   - button "Session panel"
   - button "Choose what the chat shows"
   - button "More actions"

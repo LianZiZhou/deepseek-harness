@@ -1,5 +1,5 @@
 ---
-description: "在 SDK 客户端中使用 Web 应用的智能体模式、聊天模式、传统模式和极简预设。"
+description: "在 SDK 客户端中使用 Web 应用的智能体模式、聊天模式、标准模式、极简模式和创造模式。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-使用 `dsh --profile sdk-preset`，SDK Agent 即可使用与对应 Web 预设相同的工具和提示词。新会话默认使用智能体模式（`ptc`）。启动 patch 可指定 `chat`、`standard`（传统模式）或 `minimal`。此 profile 支持实时重载配置。独立的 `sdk` profile 在宿主上组合 Agent。
+使用 `dsh --profile sdk-preset`，SDK Agent 即可使用与对应 Web 预设相同的工具和提示词。新会话默认使用智能体模式（`ptc`）。启动 patch 可指定 `chat`、`standard`、`minimal` 或 `cordis`（创造模式）。此 profile 支持实时重载配置。独立的 `sdk` profile 在宿主上组合 Agent。
 
 ## 目录
 
@@ -40,7 +40,7 @@ dsh --profile sdk-preset
     default: minimal
 ```
 
-恢复会话时使用日志中记录的预设。启动补丁和已有会话中的 `cordis` 都是 `standard` 的别名，除非当前配置声明了自己的 `cordis`。未记录预设的会话使用当前默认值，在下一轮开始时记录。Subagent 继承父 Agent 的预设。无法解析预设时，请求失败。
+恢复会话时使用日志中记录的预设。未记录预设的会话使用当前默认值，在下一轮开始时记录。Subagent 继承父 Agent 的预设。无法解析预设时，请求失败。
 
 本 profile 开启配置实时重载，这一点与 Web 应用相同、与 `sdk` profile 不同。`plugin_manager` 的改动，或对本 profile `cordis.patch.yml` 的修改，会应用到正在运行的进程：模型启用的 bundle 从同一回合的下一步起提供它的工具；修改后的 preset 声明用于之后新建的 Session，正在运行的 Session 保留它开始时的组合。
 
@@ -69,7 +69,7 @@ patch 会整体替换所指配置项的 `config`，因此针对 `preset-standard
 
 修改 `dsh-web-app` 中的预设后，运行 `pnpm run gen-sdk-preset-patches`。生成器将每个声明复制到 `presets/`，省略 Web 模式选择器使用的 `availability` 字段，并更新此 bundle 的 `dsh.bundle.patch`。
 
-五项检查保证本 profile 与 Web 组合一致。`verify-sdk-preset-patches` 拒绝过期的拷贝、多余的文件和过期的 patch 列表。`verify-cordis-config` 拒绝在宿主平面同时启用的 preset 子配置项。[preset 比较](../../../apps/cli/tests/profiles/sdk/preset-parity.expected.e2e.ts)通过 SDK 客户端启动本 profile，把每个 preset 的首个模型请求与同一 preset 的 Desktop Agent 比较；构建后运行 `CI=true pnpm run test:expected apps/cli/tests/profiles/sdk/`。[配置项比较](../../../apps/cli/tests/profiles/sdk/preset-config-parity.expected.e2e.ts)用 `--dump-config` 读取两套组合：除 Web 选择规则外，预设声明必须相同，宿主配置项有差异而没有登记原因时失败；Desktop 的浏览器 UI 插件配置项不参与比较。[实时重载用例](../../../apps/cli/tests/profiles/sdk/preset-live-reload.expected.e2e.ts)在回合中途启用 bundle，在连接中途修改 preset。录制会话 [`preset-session-resume`](../../../snapshots/sdk/preset-session-resume/snapshot.yml) 通过本 profile 回放新建 Session、一次 `bash` 调用和在新进程中的恢复，并钉住 `standard` 预设的系统提示词和工具 schema。[SDK 服务端](../../sdk/server/README.zh.md)在创建或恢复 Session 时挂载 preset。
+五项检查保证本 profile 与 Web 组合一致。`verify-sdk-preset-patches` 拒绝过期的拷贝、多余的文件和过期的 patch 列表。`verify-cordis-config` 拒绝在宿主平面同时启用的 preset 子配置项。[preset 比较](../../../apps/cli/tests/profiles/sdk/preset-parity.expected.e2e.ts)通过 SDK 客户端启动本 profile，把每个 preset 的首个模型请求与同一 preset 的 Desktop Agent 比较；构建后运行 `CI=true pnpm run test:expected apps/cli/tests/profiles/sdk/`。[配置项比较](../../../apps/cli/tests/profiles/sdk/preset-config-parity.expected.e2e.ts)用 `--dump-config` 读取两套组合：预设声明必须相同，宿主配置项有差异而没有登记原因时失败；Desktop 的浏览器 UI 插件配置项不参与比较。[实时重载用例](../../../apps/cli/tests/profiles/sdk/preset-live-reload.expected.e2e.ts)在回合中途启用 bundle，在连接中途修改 preset。录制会话 [`preset-session-resume`](../../../snapshots/sdk/preset-session-resume/snapshot.yml) 通过本 profile 回放新建 Session、一次 `bash` 调用和在新进程中的恢复，并钉住 `standard` 预设的系统提示词和工具 schema。[SDK 服务端](../../sdk/server/README.zh.md)在创建或恢复 Session 时挂载 preset。
 
 ### 源码地图
 
@@ -105,7 +105,7 @@ patch 会整体替换所指配置项的 `config`，因此针对 `preset-standard
 
 #### Token 影响
 
-`standard` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。即便 Host 增加了其他工具，[聊天预设](../web-app/README.zh.md#use-this-package)也将 SDK Agent 可调用的工具限制为相同的网页工具。
+`standard` 发送完整的工具列表，`cordis` 发送不含 Office 文档工具的同一列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。即便 Host 增加了其他工具，[聊天预设](../web-app/README.zh.md#use-this-package)也将 SDK Agent 可调用的工具限制为相同的网页工具。
 
 #### KV Cache 影响
 

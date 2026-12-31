@@ -50,16 +50,11 @@ async function fixture(test: TestContext) {
   }
 }
 
-it('declares the same agent presets as Desktop without Web selection restrictions', async (test) => {
+it('declares the same agent presets as Desktop', async (test) => {
   const { desktop, sdk } = await fixture(test)
   const declared = declarations(await sdk())
   const web = declarations(desktop)
-  expect(compareEntries('config', 'config', declared, web)).toEqual([
-    { kind: 'config', key: 'preset-minimal:/config/availability' },
-    { kind: 'config', key: 'preset-standard:/config/availability' },
-  ])
-  expect(web.get('preset-minimal')).toHaveProperty('config.availability', 'hidden')
-  expect(web.get('preset-standard')).toHaveProperty('config.availability', 'legacy')
+  expect(compareEntries('config', 'config', declared, web)).toEqual([])
 })
 
 it('compares the Host rows with the Desktop composition', async (test) => {

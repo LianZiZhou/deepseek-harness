@@ -34,7 +34,7 @@ Host 启用原生提供方后，可以单独为每个 Agent 预设开启电脑�
     exposedTool: cua_run_code
 ```
 
-传统模式和 MCP 服务器使用 [`config.exposedTool`](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-cua) 的默认值 `cua_run_code`。智能体模式设为 `cua`，在 `run_code` 中通过 `tools.cua` 调用。使用原生工具注册表的预设可设为 `cua` 来直接调用该工具。聊天和极简模式都省略该条目。聊天模式的[工具白名单](../../core/tool-registry-native/README.zh.md)只允许搜索和抓取网页。如果要在聊天模式的副本中启用电脑操作，还要把选定的工具名加入白名单。
+标准模式和 MCP 服务器使用 [`config.exposedTool`](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-cua) 的默认值 `cua_run_code`。智能体模式设为 `cua`，在 `run_code` 中通过 `tools.cua` 调用。使用原生工具注册表的预设可设为 `cua` 来直接调用该工具。聊天和极简模式都省略该条目。聊天模式的[工具白名单](../../core/tool-registry-native/README.zh.md)只允许搜索和抓取网页。如果要在聊天模式的副本中启用电脑操作，还要把选定的工具名加入白名单。
 
 -----
 

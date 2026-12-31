@@ -52,7 +52,7 @@ Saved model selections override the composition default. Its page accepts a Mess
 
 The `chat` preset limits model calls to `web_search` and `web_fetch` through its [native tool registry](../../core/tool-registry-native/README.md#use-this-package). Each tool still depends on [Web provider availability](../../web/tool-web/README.md). Chat omits the [working directory line](../../context/working-directory-context/README.md#use-this-package) and keeps the date, weekday, platform and language reminder.
 
-Existing sessions can still use `minimal`, which the new session picker hides. It uses a persistent shell, the `read_image` tool, and a fixed persona, with automatic history compaction and the idle-session `/compact` command. It shares the Host token meter and owns an isolated compaction backend. [Compaction configuration and retention](../../compaction/compaction-basic/README.md#use-this-package) follow the existing backend. Image reads reuse the Host filesystem and attachment store and require an image-capable model; text read, write, and edit tools remain excluded.
+`minimal` uses a persistent shell, the `read_image` tool, and a fixed persona, with automatic history compaction and the idle-session `/compact` command. It shares the Host token meter and owns an isolated compaction backend. [Compaction configuration and retention](../../compaction/compaction-basic/README.md#use-this-package) follow the existing backend. Image reads reuse the Host filesystem and attachment store and require an image-capable model; text read, write, and edit tools remain excluded.
 
 `--host` and `--port` configure the listener; `--tls-cert` and `--tls-key` make it serve HTTPS; `--public-url` names the advertised public HTTP(S) root the GUI is reached at behind a prefix-stripping proxy, and `--trusted-host` adds further accepted authorities. All are described under [Listening, trust, and public deployments](#public-deployments), and the `tls` field those flags set is documented with the [carrier's config](../../../docs/subsystems/web-server.md#config):
 
@@ -100,11 +100,11 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 Web and Desktop start with Agent Mode (`ptc`) alone. Show or hide Chat mode (`chat`) in **Settings → Session modes → Advanced settings**. Until you set the switch, Chat appears automatically when you use a Chat session or open an imported DeepSeek conversation with no mode set. Agent Mode remains the default. Use it to write code, draft documents or analyze data. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
 
-In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`) under **Advanced settings** beside **Built-in**. Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
+In **Settings → Session modes**, change the default or view a preset’s plugin list. The picker offers Agent Mode (`ptc`), Chat (`chat`), Standard (`standard`), Minimal (`minimal`) and Creator (`cordis`), followed by custom presets. This bundle sets `chatEnabled: true` on its `ui-agent-preset` row, so Chat is offered until you turn it off under **Advanced settings** beside **Built-in**.
 
-Agent Mode and Legacy mode include the `dsh-doc` skill and [read-only runtime inspection](../../extensions/tool-cordis/README.md#model-experience) through `cordis_inspect`. Both offer `plugin_manager` when the Host provides an editable profile. Agent Mode also offers `plugin_market` when the [plugin index service](../../boot/plugin-market/README.md) is active.
+Agent, Standard and Creator modes include the `dsh-doc` skill and [read-only runtime inspection](../../extensions/tool-cordis/README.md#model-experience) through `cordis_inspect`. All three offer `plugin_manager` when the Host provides an editable profile. Agent Mode also offers `plugin_market` when the [plugin index service](../../boot/plugin-market/README.md) is active.
 
-Agent Mode and Legacy mode mount [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints.
+Agent, Standard and Creator modes mount [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints.
 
 The packaged skill uses the custom skill root: a same-named project skill overrides it, and it overrides same-named user skills. One catalog entry wins without an error; see [skill-root priority](../../skill/skill-filesystem/README.md).
 
@@ -140,7 +140,7 @@ The URL line and browser handoff are readiness signals: supervisors RPC as soon 
 | [`src/public-url.ts`](src/public-url.ts) | Advertised-root validation and trailing-slash normalization; a leaf module for local imports, not package API |
 | [`src/startup.ts`](src/startup.ts) | The `web-startup` provider: `--host`, `--port`, `--tls-cert`, `--tls-key`, `--public-url`, `--trusted-host`, `--no-open`, `--help` |
 | [`cordis.patch.yml`](cordis.patch.yml) | The web patch: restated base values, web host rows, browser roster, preset registry |
-| [`presets/`](presets) | One `@deepseek-ai/dsh-agent-preset` declaration per shipped preset (`ptc`, `chat`, `standard`, `minimal`), each its own patch file; after an edit, `pnpm run gen-sdk-preset-patches` refreshes the copies the [`sdk-preset` profile](../sdk-preset/README.md) ships |
+| [`presets/`](presets) | One `@deepseek-ai/dsh-agent-preset` declaration per shipped preset (`ptc`, `chat`, `standard`, `minimal`, `cordis`), each its own patch file; after an edit, `pnpm run gen-sdk-preset-patches` refreshes the copies the [`sdk-preset` profile](../sdk-preset/README.md) ships |
 | [`tests/web-app.spec.ts`](tests/web-app.spec.ts) | Dist index anchoring, advertised-URL publication and warnings, bash variable |
 | [`tests/startup.spec.ts`](tests/startup.spec.ts) | Command-line parsing over a real Loader tree |
 | [`tests/public-url.spec.ts`](tests/public-url.spec.ts) | Advertised-root parsing and normalization |
@@ -169,7 +169,7 @@ Read these pages when you want to go deeper into the shared core, the browser re
 
 #### What the model sees
 
-Agent Mode and Legacy mode list `dsh-doc` in the skill catalog, as the SDK profile does. The `skill` tool loads its instructions and directs the agent to references for the current task. Other presets retain their own skill sources. Loading the skill does not modify workspace files or profile settings.
+Agent, Standard and Creator modes list `dsh-doc` in the skill catalog, as the SDK profile does. The `skill` tool loads its instructions and directs the agent to references for the current task. Other presets retain their own skill sources. Loading the skill does not modify workspace files or profile settings.
 
 #### Token effect
 
@@ -183,7 +183,7 @@ The catalog is logged at the first step and remains stable until its entries cha
 
 #### What the model sees
 
-Agent Mode declares `run_code` and includes the available tool bindings in the [generated TypeScript SDK](../../core/tool-registry-ptc/README.md#use-this-package). Legacy mode declares its tools individually. Both share the coding persona and load DSH customization guidance from `dsh-doc` on demand.
+Agent Mode declares `run_code` and includes the available tool bindings in the [generated TypeScript SDK](../../core/tool-registry-ptc/README.md#use-this-package). Standard and Creator modes declare their tools individually. All three share the coding persona, to which Creator adds one sentence about customizing DeepSeek Harness, and load DSH customization guidance from `dsh-doc` on demand.
 
 #### Token effect
 
