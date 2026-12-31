@@ -62,7 +62,7 @@ export function pick(model: string, effort?: string): ModelSelection {
   return { provider: 'acme', model, ...effort === undefined ? {} : { reasoningEffort: brandString<ReasoningEffortId>(effort) } }
 }
 
-/** 让排队的更新运行完。 */
+/** 让已经触发的通知和内存里的更新运行完。读磁盘的更新可能还没有结束，会话的更新用 `harness` 返回的 `idle` 等待。 */
 export async function settled(): Promise<void> {
   for (let round = 0; round < 20; round += 1) await new Promise<void>((resolve) => { setImmediate(resolve) })
 }
@@ -140,14 +140,20 @@ export async function harness(
   ctx.on('session-defaults/changed', changed)
   const { catalogWaitMs } = options
   const live = await liveConfig(ctx, SessionDefaultsService, { ...settings, ...catalogWaitMs === undefined ? {} : { catalogWaitMs } })
-  await settled()
   const agentOptions = {
     get provider() { return ctx.agentDefaultModel.currentSelection().provider },
     get model() { return ctx.agentDefaultModel.currentSelection().model },
     get reasoningEffort() { return ctx.agentDefaultModel.currentSelection().reasoningEffort },
   }
+  /** 等到没有会话还在更新。没有登记到工作区的会话要解析目录，所需的时间不固定。 */
+  const updates = ctx.sessionDefaults['queues']
+  const idle = async (): Promise<void> => {
+    do await settled()
+    while (updates.size > 0)
+  }
+  await idle()
   return {
-    ctx, home, project, catalog, modes, owners, groups, warn, changed, live, permission, defaultModel,
+    ctx, home, project, catalog, modes, owners, groups, warn, changed, live, permission, defaultModel, idle,
     /** 像会话接口那样创建会话：没有指定模式时询问扩展点，没有指定模型时跟随默认模型。 */
     async create(id: string, request: { cwd?: string; agentPreset?: string; agentOptions?: ModelSelection; origin?: 'subagent' } = {}): Promise<AgentHandle> {
       const cwd = request.cwd ?? project
@@ -163,7 +169,7 @@ export async function harness(
     /** 保存新的设置，并等待空白会话更新。 */
     async save(patch: Partial<SessionDefaultsSettings>): Promise<void> {
       await live.replace({ ...live.entry.options.config as object, ...patch })
-      await settled()
+      await idle()
     },
     /** 会话当前的模式、权限和模型。 */
     stateOf: ({ agent }: AgentHandle) => ({

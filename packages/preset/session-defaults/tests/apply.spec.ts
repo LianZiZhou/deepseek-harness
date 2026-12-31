@@ -60,11 +60,11 @@ describe('a new session', () => {
     const one = await host.create('one')
     const { agent } = one
     const event = agent.session.append('model/selection', pick('large'))
-    await settled()
+    await host.idle()
     await one.dispose()
     const { seq } = agent.session
     host.ctx.emit('session/event', agent.session, event)
-    await settled()
+    await host.idle()
     expect(agent.session.seq).toBe(seq)
   })
 
@@ -88,7 +88,7 @@ describe('a new session', () => {
     expect(host.stateOf(session).model).toEqual(pick('small', 'high'))
     await host.defaultModel.update({ model: 'large' })
     host.ctx.emit('llm/models-updated', 'acme')
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).model).toEqual(pick('large', 'high'))
   })
 })
@@ -115,7 +115,7 @@ describe('a blank session', () => {
     const length = session.agent.session.seq
     await host.save({ workspaces: { project: { permission: FULL } } })
     host.ctx.emit('llm/adapters-updated')
-    await settled()
+    await host.idle()
     expect(session.agent.session.seq).toBe(length)
     expect(host.ctx.sessionProjections.getProjections(session.agent.session, ['sessionDefaults'])?.values.sessionDefaults).toEqual({})
   })
@@ -126,7 +126,7 @@ describe('a blank session', () => {
     agent.session.append('agent-preset/selected', { agentPreset: 'plan' })
     host.ctx.permissionPresets.set(agent.session, ASK)
     agent.model.select(pick('small', 'low'))
-    await settled()
+    await host.idle()
     await host.save({ user: { agentPreset: 'agent', permission: 'custom-later', reasoningEffort: 'high', startText: text('New') } })
     expect(host.stateOf({ agent } as never)).toEqual({ mode: 'plan', permission: ASK, model: pick('small', 'low') })
     expect(recordsOf({ agent } as never).at(-1)).toMatchObject({ agentPreset: 'chat', permission: FULL, startText: 'New' })
@@ -137,7 +137,7 @@ describe('a blank session', () => {
     const { agent } = await host.create('one')
     agent.model.select(pick('plain'))
     host.ctx.permissionPresets.set(agent.session, FULL)
-    await settled()
+    await host.idle()
     await host.save({ user: { permission: 'read-only', model: { provider: 'acme', model: 'large' }, startText: text('Hi') } })
     expect(host.stateOf({ agent } as never)).toMatchObject({ permission: FULL, model: pick('plain') })
   })
@@ -150,7 +150,7 @@ describe('a blank session', () => {
     const session = await host.create('one')
     // 模型菜单会连同模型的默认推理强度一起选中。
     session.agent.model.select(pick('large', 'low'))
-    await settled()
+    await host.idle()
     expect(host.stateOf(session)).toMatchObject({ permission: FULL, model: pick('large', 'high') })
     expect(recordsOf(session).at(-1)).toEqual({
       permission: FULL, model: { provider: 'acme', model: 'small' },
@@ -158,11 +158,11 @@ describe('a blank session', () => {
     })
 
     session.agent.model.select(pick('large', 'low'))
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).model).toEqual(pick('large', 'low'))
 
     session.agent.model.select(pick('small', 'low'))
-    await settled()
+    await host.idle()
     expect(host.stateOf(session)).toMatchObject({ permission: ASK, model: pick('small', 'low') })
     expect(recordsOf(session).at(-1)).toEqual({ permission: ASK, model: { provider: 'acme', model: 'small' } })
   })
@@ -174,7 +174,7 @@ describe('a blank session', () => {
     host.groups.push({ id: 'team', workspaceIds: ['project'] })
     host.ctx.emit('settings/document-updated', 'ui-workspace-grouping' as never, 2)
     host.ctx.emit('settings/document-updated', 'ui-workspace-grouping' as never, 3)
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).permission).toBe(FULL)
     expect(host.changed).toHaveBeenCalledOnce()
   })
@@ -185,7 +185,7 @@ describe('a blank session', () => {
     host.groups.push({ id: 'team', workspaceIds: ['project'] })
     host.ctx.emit('llm/models-updated', 'acme')
     await host.live.entry.fiber!.dispose()
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).permission).toBe(ASK)
   })
 
@@ -195,7 +195,7 @@ describe('a blank session', () => {
     session.agent.session.append('turn/start', { turn: 1 })
     await host.save({ user: { permission: ASK } })
     session.agent.model.select(pick('large'))
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).permission).toBe(FULL)
     expect(recordsOf(session)).toHaveLength(1)
     expect(host.ctx.sessionProjections.getProjections(session.agent.session, ['sessionDefaults'])?.values.sessionDefaults).toBeNull()
@@ -205,13 +205,16 @@ describe('a blank session', () => {
     const host = await harness({}, { catalogWaitMs: 60_000 })
     const started = await host.create('started')
     const repicked = await host.create('repicked')
+    // 登记到工作区之后不再解析目录，两个会话都会停在等待模型目录的地方。
+    for (const id of ['started', 'repicked']) host.owners.set(id, host.ctx.workspaceRegistry.list()[1]!)
     const gate = Promise.withResolvers<undefined>()
     host.catalog.gate = gate.promise
-    await host.save({ user: { agentPreset: 'chat', permission: FULL, model: { provider: 'acme', model: 'large' } } })
+    await host.live.replace({ user: { agentPreset: 'chat', permission: FULL, model: { provider: 'acme', model: 'large' } }, catalogWaitMs: 60_000 })
+    await settled()
     started.agent.session.append('turn/start', { turn: 1 })
     repicked.agent.model.select(pick('plain'))
     gate.resolve(undefined)
-    await settled()
+    await host.idle()
     expect(host.stateOf(started)).toEqual({ mode: 'agent', permission: ASK, model: pick('small') })
     expect(host.stateOf(repicked)).toEqual({ mode: 'chat', permission: FULL, model: pick('plain') })
   })
@@ -220,7 +223,7 @@ describe('a blank session', () => {
     const first = await harness({ user: { permission: FULL, startText: text('Hello') } })
     const before = await first.create('one')
     before.agent.model.select(pick('plain'))
-    await settled()
+    await first.idle()
     await before.dispose()
     await first.ctx.fiber.dispose()
 
@@ -245,7 +248,7 @@ describe('values that are not available', () => {
     expect(host.stateOf(session)).toEqual({ mode: 'agent', permission: ASK, model: pick('small') })
     expect(recordsOf(session)).toEqual([{ startText: 'Hello' }])
     host.ctx.emit('llm/models-updated', 'acme')
-    await settled()
+    await host.idle()
     expect(host.warn.mock.calls.map(([message]) => String(message))).toEqual([
       'session-defaults: model "retired" of provider "acme" is not available',
       'session-defaults: model "small" of provider "acme" does not offer reasoning effort "extreme"',
@@ -260,10 +263,10 @@ describe('values that are not available', () => {
     expect(host.stateOf(session)).toMatchObject({ permission: ASK, model: pick('small') })
     host.catalog.models.push('next')
     host.ctx.emit('llm/models-updated', 'acme')
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).model).toEqual(pick('next'))
     await host.ctx.use(Object.assign((ctx: typeof host.ctx) => { ctx.permissionPresets.registerAuto(() => {}) }, { inject: ['permissionPresets'] }))
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).permission).toBe('auto')
   })
 
@@ -310,9 +313,9 @@ describe('a model catalog that does not answer', () => {
     started.agent.session.append('turn/start', { turn: 1 })
     picked.agent.model.select(pick('plain'))
     kept.agent.model.select(pick('small'))
-    await settled()
+    await host.idle()
     gate.resolve(undefined)
-    await settled()
+    await host.idle()
     expect(host.stateOf(waiting).model).toEqual(pick('large', 'high'))
     expect(recordsOf(waiting)).toEqual([rest, complete])
     expect(host.stateOf(started).model).toEqual(pick('small'))
@@ -333,7 +336,7 @@ describe('a model catalog that does not answer', () => {
     const session = await host.create('one')
     host.catalog.gate = undefined
     host.ctx.emit('llm/models-updated', 'acme')
-    await settled()
+    await host.idle()
     expect(host.stateOf(session).model).toEqual(pick('large', 'high'))
   })
 
