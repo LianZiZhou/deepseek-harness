@@ -1,0 +1,20 @@
+- region "最终结果":
+  - heading "最终结果" [level=3]
+  - button "预览的工作区：review": review
+  - button "会话模式：标准模式" [disabled]: 标准模式
+  - button "预览用的模型"
+  - text: 代码评审
+  - button "套装：来自review"
+  - text: 1 个预设 按严重程度列出问题
+  - img "开场文字：来自套装 · review"
+  - button "权限：仅可查看" [disabled]
+  - button "权限：来自套装 · review"
+  - button "模型：Origin Large" [disabled]: Origin Large
+  - button "模型：来自套装 · review"
+  - button "推理强度：High" [disabled]: High
+  - button "推理强度：来自套装 · review"
+  - text: 提示词预设 1 1 谨慎改动
+  - img "来自review"
+  - text: 基本要求
+  - img "来自全局、没有用上：被上面的一层替换"
+  - text: 技能 3 dsh-doc dsh-upgrade-plugin office MCP 服务器 0 无
