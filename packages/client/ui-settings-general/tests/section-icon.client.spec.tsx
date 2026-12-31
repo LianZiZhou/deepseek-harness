@@ -45,6 +45,7 @@ it('renders a contributed section icon and restores the default after its plugin
     else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
   })
   const c = await start()
+  const shipped = c.ctx.slots.entries('settings.section.icon').length
   const plugin = c.ctx.use(contribution)
   await act(async () => { await plugin })
   fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
@@ -79,5 +80,5 @@ it('renders a contributed section icon and restores the default after its plugin
   expect(general.querySelector('svg')?.getAttribute('data-icon')).toBe(fallback)
   await act(async () => { await plugin.dispose() })
   expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull()
-  expect(c.ctx.slots.entries('settings.section.icon')).toHaveLength(0)
+  expect(c.ctx.slots.entries('settings.section.icon')).toHaveLength(shipped)
 }, 60_000)
