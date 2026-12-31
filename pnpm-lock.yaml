@@ -5304,6 +5304,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-session':
         specifier: workspace:*
         version: link:../ui-session
+      '@deepseek-ai/dsh-client-ui-session-defaults':
+        specifier: workspace:*
+        version: link:../ui-session-defaults
       '@deepseek-ai/dsh-client-ui-settings':
         specifier: workspace:*
         version: link:../ui-settings
@@ -5319,6 +5322,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@deepseek-ai/dsh-session-defaults':
+        specifier: workspace:*
+        version: link:../../preset/session-defaults
       '@deepseek-ai/dsh-settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -7642,6 +7648,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-session':
         specifier: workspace:*
         version: link:../ui-session
+      '@deepseek-ai/dsh-client-ui-session-defaults':
+        specifier: workspace:*
+        version: link:../ui-session-defaults
       '@deepseek-ai/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
@@ -7651,6 +7660,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@deepseek-ai/dsh-session-defaults':
+        specifier: workspace:*
+        version: link:../../preset/session-defaults
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -8086,6 +8098,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-permission-presets':
         specifier: workspace:*
         version: link:../ui-permission-presets
+      '@deepseek-ai/dsh-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../ui-plugin-manager
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -8098,6 +8113,12 @@ importers:
       '@deepseek-ai/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
+      '@deepseek-ai/dsh-prompt-presets':
+        specifier: workspace:*
+        version: link:../../preset/prompt-presets
+      '@deepseek-ai/dsh-scenario-kits':
+        specifier: workspace:*
+        version: link:../../preset/scenario-kits
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

@@ -14,6 +14,12 @@
   ],
   "references": [
     {
+      "path": "../ui-session-defaults"
+    },
+    {
+      "path": "../../preset/session-defaults"
+    },
+    {
       "path": "../locale/tsconfig.client.json"
     },
     {

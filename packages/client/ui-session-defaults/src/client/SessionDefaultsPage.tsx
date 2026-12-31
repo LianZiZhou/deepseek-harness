@@ -4,16 +4,13 @@ import {
   ActionMenu, Button, IconRefreshOutlineRegular, PageBlank, PageCard, PageHeading, PageRowsSkeleton, PageSaveBar, useRowOrder,
   type RowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { AgentPresetSettingsState } from '@deepseek-ai/dsh-client-ui-agent-preset/client'
-import type { PermissionCatalogState, PermissionDefaults, PermissionModeMap } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
+import type { PermissionDefaults } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_ORDER, hasDefaults, valuesAt, withValuesAt } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type {
   DefaultsScope, DefaultsScopeKind, EditableScope, ModelRoute, SessionDefaults, SessionDefaultsSettings, SessionDefaultsView, StartText,
 } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { buildCatalog } from './catalog.ts'
 import { Composer, type EditedLayer, type Highlight } from './Composer.tsx'
 import { FIELDS } from './fields.ts'
 import { isEditable, scopeKey, type ComposerField } from './layers.ts'
@@ -23,30 +20,17 @@ import { contextFor, placeOf, previewOf, rowsOf, unusedOf, type LayerRow, type P
 import { ScopeBar } from './ScopeBar.tsx'
 import { Strip } from './Strip.tsx'
 import { Unused } from './Unused.tsx'
+import { useCatalog, type CatalogInjected } from './use-catalog.ts'
 import css from './SessionDefaultsPage.module.css'
 
-/** 工作区列表里页面用到的部分。 */
-export interface WorkspaceTitles {
-  readonly items: readonly { readonly workspaceId: WorkspaceId; readonly title: string }[]
-}
-
 /** 页面的数据来源和操作。 */
-export interface SessionDefaultsPageInjected {
-  hooks: {
-    page: HostObservable<SessionDefaultsPageState>
-    modes: HostObservable<AgentPresetSettingsState>
-    permissions: HostObservable<PermissionCatalogState>
-    permissionModes: HostObservable<PermissionModeMap>
-    models: HostObservable<ModelCatalogState>
-    workspaces: HostObservable<WorkspaceTitles>
-  }
+export interface SessionDefaultsPageInjected extends CatalogInjected {
+  hooks: CatalogInjected['hooks'] & { page: HostObservable<SessionDefaultsPageState> }
   /** 读取各层和模式名单。 */
   load: () => void
   edit: SessionDefaultsController['edit']
   revert: () => void
   save: () => void
-  modeName: (id: string) => string
-  permissionChoice: PermissionDefaults['choice']
   /** 需要确认的权限在写入草稿之前先问用户。 */
   confirmPermission: PermissionDefaults['confirm']
   /** 主视图正在显示的工作区；没有时用列表中的第一个。 */
@@ -87,25 +71,14 @@ interface Selection {
   readonly context: PreviewContext | undefined
 }
 
-function Editor({
-  confirmPermission, currentWorkspace, edit, modeName, permissionChoice, revert, save, settings, state, t, view,
-  useModels, useModes, usePermissionModes, usePermissions, useWorkspaces,
-}: SessionDefaultsPageProps & {
+function Editor(props: SessionDefaultsPageProps & {
   readonly state: SessionDefaultsPageState
   readonly view: SessionDefaultsView
   readonly settings: SessionDefaultsSettings
 }): ReactNode {
-  const modes = useModes(value => value)
-  const permissions = usePermissions(value => value)
-  const permissionModes = usePermissionModes(value => value)
-  const models = useModels(value => value)
-  const workspaces = useWorkspaces(value => value.items)
+  const { confirmPermission, currentWorkspace, edit, revert, save, settings, state, t, view } = props
   const { groups, writable } = view
-  const catalog = useMemo(
-    () => buildCatalog({ modes, modeName, permissions, permissionChoice, models, workspaces, groups }),
-    // permissionChoice 和 modeName 的结果随权限注册表和文案变化，所以依赖里有 permissionModes 和 t。
-    [modes, modeName, permissions, permissionChoice, permissionModes, models, workspaces, groups, t],
-  )
+  const catalog = useCatalog(props, groups)
   const [opened] = useState(currentWorkspace)
   const [selection, setSelection] = useState<Selection>({ scope: { kind: 'user' }, context: undefined })
   const [highlight, setHighlight] = useState<Highlight>({})
@@ -120,7 +93,7 @@ function Editor({
   }, [catalog, opened, scope, selection.context, settings, view])
   const { context } = settled
   const route = previewOf(settled, t).route
-  const rows = useMemo(() => rowsOf(settled, route, t), [route, settled, t])
+  const rows = useMemo(() => rowsOf({ order: settings.order, context, catalog }, route, t), [catalog, context, route, settings.order, t])
 
   const kinds = useMemo(() => [...settings.order].reverse(), [settings.order])
   const reorder = useCallback((next: readonly DefaultsScopeKind[]): void => {

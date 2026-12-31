@@ -9,6 +9,15 @@
   ],
   "references": [
     {
+      "path": "../ui-plugin-manager/tsconfig.client.json"
+    },
+    {
+      "path": "../../preset/scenario-kits"
+    },
+    {
+      "path": "../../preset/prompt-presets"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {
@@ -40,9 +49,6 @@
     },
     {
       "path": "../store"
-    },
-    {
-      "path": "../ui-agent-preset/tsconfig.client.json"
     },
     {
       "path": "../ui-conversation/tsconfig.client.json"
