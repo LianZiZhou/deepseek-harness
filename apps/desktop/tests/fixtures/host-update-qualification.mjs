@@ -1,5 +1,6 @@
 /** Built Host qualification; the profile and all session data belong to the caller's private directory. */
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -24,10 +25,11 @@ const running = await runProfile({ environment: loadLayeredEnv('dsh'), profile: 
   patchFiles: [], args: ['--no-open', '--port', '0'] })
 const control = installDesktopUpdateTaskControl(running.ctx)
 const host = { updateTasks: async action => desktopActiveWork(await control(action)), dispose: () => running.shutdown.shutdown(0) }
-const applicationUrl = running.ctx.connection.authenticatedUrl(`http://127.0.0.1:${running.ctx.webServer.port}`)
-const exchange = await fetch(applicationUrl, { redirect: 'manual' })
-const cookie = exchange.headers.get('set-cookie')?.split(';', 1)[0]
-assert.ok(cookie)
+const applicationUrl = `http://127.0.0.1:${running.ctx.webServer.port}`
+const desktopAuthentication = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-host-authentication-desktop')).href)
+const secret = randomBytes(32).toString('base64url')
+await running.ctx.plugin(desktopAuthentication, { readSecret: () => secret }).await()
+const cookie = `dsh-desktop-session=${secret}`
 const apiUrl = new URL('/api/qualification', applicationUrl)
 try {
   const ctx = await ready.promise
@@ -82,7 +84,9 @@ try {
       const pending = fetch(new URL('/api/update-qualification', applicationUrl), { method: 'POST', headers: { cookie } })
         .then(async response => ({ status: response.status, body: await response.text() }))
       try {
-        await entered.promise
+        await Promise.race([entered.promise, pending.then(({ status }) => {
+          throw new Error(`Qualification request returned HTTP ${String(status)} before reaching its handler`)
+        })])
         assert.equal(await host.updateTasks('inspect'), null)
         let drained = false
         const locking = host.updateTasks('lock').then(active => { drained = true; return active })
@@ -107,7 +111,9 @@ try {
       observed.push(target)
     }
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Hold the qualification model request' }], source: { kind: 'user' } }))
-    const request = await entered.promise
+    const request = await Promise.race([entered.promise, agent.whenIdle().then(() => {
+      throw new Error('Agent stopped before starting the qualification model request')
+    })])
     assert.equal(agent.status, 'running')
     assert.equal(await host.updateTasks('inspect'), 'session')
     assert.equal(request.signal.aborted, false)
@@ -166,7 +172,7 @@ try {
     }
 
     ctx.effect(() => ctx.jobs.attachController('update-qualification'))
-    for (const owner of [undefined, agent]) {
+    for (const owner of [undefined, agent.id]) {
       let child
       let done
       const id = ctx.jobs.start({ kind: 'update-qualification', label: 'Private Node process waiting for stdin EOF', owner,
