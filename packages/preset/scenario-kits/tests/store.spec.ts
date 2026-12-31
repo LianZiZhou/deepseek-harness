@@ -231,7 +231,7 @@ describe('project defaults', () => {
     const agent = bench.agent()
     bench.ctx.emit('agent/created', { agent, source: 'startup' })
     await vi.waitFor(() => { expect(bench.presetSelections.get(String(agent.session.id))).toBe('standard') })
-    expect((await bench.store.sessionState(agent)).kit).toBe('coding')
+    expect(await bench.store.sessionState(agent)).toMatchObject({ kit: 'coding', chosen: false })
 
     const child = bench.agent(undefined, { origin: 'subagent', parentSession: agent.session.id, delegationDepth: 1 })
     bench.ctx.emit('agent/created', { agent: child, source: 'startup' })
@@ -243,14 +243,16 @@ describe('project defaults', () => {
 })
 
 describe('applying a kit', () => {
-  it('records the kit and its expansion, composes a blank Session, turns templates on, and refreshes its capability set', async () => {
+  it('records the kit and its expansion, composes a blank Session, adds templates, and refreshes its capability set', async () => {
     const bench = await harness({ kits: { coding: CODING, frontend: FRONTEND }, alwaysOn: { skills: ['office'] } }, SUPPLIED)
     const agent = bench.agent()
+    bench.ctx.emit('agent/created', { agent, source: 'startup' })
     const result = await bench.store.apply(agent, 'frontend')
     expect(result).toMatchObject({ kit: 'frontend', agentPreset: 'applied', expansion: { chain: ['frontend', 'coding'] } })
     expect(bench.presetSelections.get(String(agent.session.id))).toBe('standard')
     const templates = await bench.ctx.sessionProjections.register(promptTemplatesProjectionDefinition)
-    expect(templates.stateOf(agent.session).manual?.on).toEqual(['house-style', 'frontend-notes'])
+    const stack = (active: string[]) => ({ active, manual: { on: [], off: [], only: false } })
+    expect(templates.stateOf(agent.session)).toEqual(stack(['frontend-notes', 'house-style']))
     expect(bench.library.layerOf(agent.session)).toEqual({
       skills: { mode: 'only', items: ['git', 'react'], keep: ['office'] },
       mcp: { mode: 'only', items: ['browser'], keep: [] },
@@ -259,9 +261,9 @@ describe('applying a kit', () => {
     expect(bench.library.refreshes.at(-1)).toMatchObject({ session: agent.session, notify: [] })
 
     await bench.store.apply(agent, 'coding')
-    expect(templates.stateOf(agent.session).manual?.on).toEqual(['house-style'])
+    expect(templates.stateOf(agent.session)).toEqual(stack(['house-style']))
     await bench.store.apply(agent, null)
-    expect(templates.stateOf(agent.session).manual?.on).toEqual([])
+    expect(templates.stateOf(agent.session)).toEqual(stack([]))
     expect(bench.library.layerOf(agent.session)).toBeUndefined()
     expect(agent.session.snapshotEvents().flatMap(event => event.type === 'scenario-kit/applied' ? [event.data.kit] : [])).toEqual(['frontend', 'coding', null])
   })

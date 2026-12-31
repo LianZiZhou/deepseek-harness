@@ -193,6 +193,8 @@ export interface ScenarioKitSessionState {
   readonly kit: string | null
   /** The recorded expansion, or `null` when the Session runs no kit. */
   readonly expansion: ScenarioKitExpansion | null
+  /** 套件是否由用户在会话里选择；为 false 时来自默认值，或者会话没有套件。 */
+  readonly chosen: boolean
   /** The Workspace that contains the Session's working directory. */
   readonly workspaceId?: WorkspaceId
   /** That Workspace's default kit. */
@@ -229,7 +231,7 @@ export interface ScenarioKitImportReport {
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap {
-    scenarioKit: ScenarioKitRecord
+    scenarioKit: ScenarioKitState
   }
   interface SessionProjectionMap {
     /** The kit the Session runs and its recorded expansion. */
@@ -241,8 +243,14 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 export interface ScenarioKitRecord {
   readonly kit: string | null
   readonly expansion: ScenarioKitExpansion | null
-  /** Whether the Session recorded any kit choice, `null` included, so a project default no longer applies to it. */
+  /** 套件是否由用户在会话里选择，包括选择不使用套件。为 true 时默认套件不再影响会话。 */
   readonly chosen: boolean
+}
+
+/** 会话投影保存的状态，比客户端读到的记录多一项内部标记。 */
+export interface ScenarioKitState extends ScenarioKitRecord {
+  /** 记录来自较早的版本，它把套件的模板写成了会话里手动打开的模板。 */
+  readonly templateToggles: boolean
 }
 
 declare module '@deepseek-ai/cordis' {
