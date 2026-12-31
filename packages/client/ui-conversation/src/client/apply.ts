@@ -627,5 +627,5 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     maxConcurrentFileUploads: fileUploadLimit,
   })
   ctx.use(todoDockEntry)
-  ctx.use(queueDockEntry)
+  ctx.use(queueDockEntry, { confirmRemoval: draftPreferences.confirm })
 }
