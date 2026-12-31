@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { ConversationContentProps, ConversationViewsProps, InputZone } from '../contract/slots.ts'
+import { KeptDraftNotice } from '../drafts/KeptDraftNotice.tsx'
 import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
 import css from './ConversationRoot.module.css'
 
@@ -23,7 +25,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const {
     sessionId, phase, hero, useSession, useSessions, useSessionStatus,
     useWorkspaces, useInput, useComposerBlock, useWorkspaceMark, renderSlot, renderSlotChain,
-    moveDraft, t, useFactorySlot,
+    moveDraft, useKeptDraft, openDraft, dismissKeptDraft, onWorkspaceSelected, t, useFactorySlot,
   } = props
   const session = useSession(snapshot => snapshot)
   const Views = useFactorySlot('views', ConversationSessionView)
@@ -38,6 +40,15 @@ export function ConversationContent(props: ConversationContentProps) {
   // send; its reason is already localized by whoever raised it.
   const composerBlock = useComposerBlock(block => block)
   const marked = useWorkspaceMark(registered => registered)
+  const keptDraft = useKeptDraft(id => id)
+  const keptIn = keptDraft === null ? undefined : workspaces.items.find(workspace => workspace.sessionIds.includes(keptDraft))
+  const embedded = props.variant === 'embedded'
+  const keptWorkspaceId = keptIn?.workspaceId
+  const openKeptDraft = useCallback((id: SessionId): void => {
+    // 嵌入的聊天框由它的所有者切换 Workspace，不能改动主视图；失败也由所有者报告。
+    if (embedded && keptWorkspaceId !== undefined) void onWorkspaceSelected(keptWorkspaceId, () => {}).catch(() => {})
+    else openDraft(id)
+  }, [embedded, keptWorkspaceId, onWorkspaceSelected, openDraft])
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
@@ -135,7 +146,7 @@ export function ConversationContent(props: ConversationContentProps) {
         onPick: (workspaceId) => {
           setPickerOpen(false)
           setPendingWorkspaceId(workspaceId)
-          void props.onWorkspaceSelected(workspaceId, moveDraft).catch(() => {
+          void onWorkspaceSelected(workspaceId, moveDraft).catch(() => {
             setPendingWorkspaceId(current => current === workspaceId ? undefined : current)
           })
         },
@@ -179,6 +190,10 @@ export function ConversationContent(props: ConversationContentProps) {
     <div className={clsx(css.composerStack, hero && css.composerHero)}>
       {hero && <HeroShell t={t} renderSlot={renderSlot} headline={props.headline} standalone={props.variant !== 'embedded'} />}
       {hero && heroWorkspaceRow}
+      {hero && keptDraft !== null && (
+        <KeptDraftNotice from={keptDraft} open={openKeptDraft} dismiss={dismissKeptDraft} t={t}
+          workspace={keptIn === undefined ? undefined : workspaceDisplayTitle(keptIn.title, t('workspace.defaultName'))} />
+      )}
       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
       {inputBar}
     </div>

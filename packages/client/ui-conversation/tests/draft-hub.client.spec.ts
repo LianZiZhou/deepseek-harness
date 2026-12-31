@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { $nodesOfType } from 'lexical'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
-import type { InputTriggerController } from '../src/client/contract/input.ts'
+import type { DraftAttachmentId, InputTriggerController } from '../src/client/contract/input.ts'
 import { ReferenceChipNode } from '../src/client/input/editor/chip-node.tsx'
 import { TextRefNode } from '../src/client/input/editor/text-ref.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
@@ -308,4 +308,45 @@ it('unsubscribes the lexicon and refuses the old binding after Session disposal'
   expect(b.shell.draftSnapshot).toBe(draft)
   expect(b.shell.requestDraftInitialization({ prompt: 'late edit', clearPreviousDraft: true })).toBe('blocked')
   expect(() => b.hub.requestDraftInitialization(b.binding, { prompt: 'late edit' })).toThrow('retained Session binding')
+})
+
+it('finds an existing shell without creating one and reports its edits and attachments', async () => {
+  const b = await storedSession('')
+  expect(b.hub.liveShell(b.id)).toBeUndefined()
+  expect(b.hub.liveShell('unknown' as SessionId)).toBeUndefined()
+  const shell = b.hub.shellFor(b.binding)
+  expect(b.hub.liveShell(b.id)).toBe(shell)
+  const changed = vi.fn()
+  const stop = b.hub.subscribeDrafts(changed)
+  shell.setDraft('typed')
+  expect(changed).toHaveBeenCalled()
+  changed.mockClear()
+  shell.addAttachments(['file-1' as DraftAttachmentId])
+  expect(changed).toHaveBeenCalled()
+  stop()
+  changed.mockClear()
+  shell.setDraft('')
+  expect(changed).not.toHaveBeenCalled()
+})
+
+it('points at a draft that stayed behind until this one changes or the note is closed', async () => {
+  const b = await fixture('own text')
+  const from = 'left-behind' as SessionId
+  const kept = (): SessionId | null => b.shell.keptDraft.getSnapshot()
+  b.shell.dismissKeptDraft()
+  expect(kept()).toBeNull()
+  b.shell.showKeptDraft(from)
+  b.shell.notify('info', 'command result')
+  expect(kept()).toBe(from)
+  b.shell.setDraft('own text, edited')
+  expect(kept()).toBeNull()
+
+  b.shell.showKeptDraft(from)
+  b.shell.addAttachments(['file-1' as DraftAttachmentId])
+  expect(kept()).toBeNull()
+
+  b.shell.showKeptDraft(from)
+  b.shell.dismissKeptDraft()
+  expect(kept()).toBeNull()
+  expect(b.shell.notices.getSnapshot()?.text).toBe('command result')
 })

@@ -7,7 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { CommandPopup } from '@deepseek-ai/dsh-client-commands/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { SessionEventLikeEntry, SessionEventSource, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import {
   createSnapshotStore, type ObservableSnapshot, type SnapshotStore,
 } from '@deepseek-ai/dsh-client-store'
@@ -26,7 +26,7 @@ import type { InputSubmitMode, MessageSubmission, MessageSubmissionState } from 
 import type { ComposerBlock } from '../contract/composer-blocks.ts'
 import { serializeDraftPrompt } from './prompt.ts'
 import { SubmitMachine } from './machine.ts'
-import { resolveDraftInput, snapshotDraft } from '../draft.ts'
+import { isDraftFrozen as frozen, resolveDraftInput, snapshotDraft } from '../draft.ts'
 import { DraftEditorRuntime } from './editor/runtime.ts'
 import type { EditorProjection } from './editor/projection.ts'
 
@@ -92,11 +92,6 @@ function guardOf(phase: InputState['phase']): 'plain' | 'claimed' | 'frozen' {
     case 'claimed': return 'claimed'
     default: return 'frozen' // adjudicating / submitting / sending
   }
-}
-
-/** Whether an attempt owns the draft: the editor and attachments are read-only until it settles. */
-function frozen(phase: InputState['phase']): boolean {
-  return phase === 'adjudicating' || phase === 'submitting' || phase === 'sending'
 }
 
 /** Whether two projections differ in content (selection and caret excluded). */
@@ -169,6 +164,8 @@ export class SessionInputShell implements SessionInput {
   readonly state: SnapshotStore<InputState>
   /** Latest surfaced notice (null after clear); the bar renders errors as banners and information inline. */
   readonly notices: SnapshotStore<InputNotice | null> = createSnapshotStore<InputNotice | null>(null)
+  /** 切换 Workspace 时没能跟过来的草稿所在的 Session；没有要说明的草稿时为 null。 */
+  readonly keptDraft: SnapshotStore<SessionId | null> = createSnapshotStore<SessionId | null>(null)
   /** @inheritdoc */
   readonly recall: SnapshotStore<ComposerRecall> = createSnapshotStore<ComposerRecall>(EMPTY_RECALL)
   /** The shell-owned editor (text + chip truth); the composer binds its contenteditable to it. */
@@ -200,6 +197,8 @@ export class SessionInputShell implements SessionInput {
   private rev = 0
   private readonly unregister: () => void
   private noticeSeq = 0
+  /** {@link keptDraft} 出现时的草稿；草稿一变，提示就不再成立。 */
+  private keptBeside: { readonly rev: number; readonly attachmentIds: readonly DraftAttachmentId[] } | undefined
   private setAsideSeq = 0
   private lastPublishedDraft: DraftSnapshot | undefined
   private draftSnapshotCache: { revision: number; value: DraftSnapshot } | undefined
@@ -682,6 +681,22 @@ export class SessionInputShell implements SessionInput {
   }
 
   /**
+   * 说明用户刚写的草稿因为这里已有草稿而留在原处；这里的草稿一变或开始发送就自动收起。
+   * @param from - 仍保存着那份草稿的 Session。
+   */
+  showKeptDraft(from: SessionId): void {
+    this.keptBeside = { rev: this.rev, attachmentIds: this.attachmentIds }
+    this.keptDraft.set(from)
+  }
+
+  /** 收起 {@link showKeptDraft} 的说明。 */
+  dismissKeptDraft(): void {
+    if (this.keptBeside === undefined) return
+    this.keptBeside = undefined
+    this.keptDraft.set(null)
+  }
+
+  /**
    * Return the keyboard to the composer with the caret its editor last held;
    * a bare DOM focus on the contenteditable would land the caret at the start instead.
    */
@@ -1014,6 +1029,10 @@ export class SessionInputShell implements SessionInput {
   private publish(): void {
     const next = this.compose()
     this.state.set(next)
+    const beside = this.keptBeside
+    if (beside !== undefined && (beside.rev !== this.rev || beside.attachmentIds !== this.attachmentIds || frozen(next.phase))) {
+      this.dismissKeptDraft()
+    }
     const draft = this.draftSnapshot
     if (draft !== this.lastPublishedDraft) {
       this.lastPublishedDraft = draft
