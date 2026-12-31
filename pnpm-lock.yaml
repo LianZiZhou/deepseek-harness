@@ -21963,6 +21963,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-capability-library':
+        specifier: workspace:*
+        version: link:../../workspace/capability-library
       '@deepseek-ai/dsh-config-editor':
         specifier: workspace:*
         version: link:../../boot/config-editor
@@ -21978,6 +21981,12 @@ importers:
       '@deepseek-ai/dsh-permission-presets':
         specifier: workspace:*
         version: link:../../interaction/permission-presets
+      '@deepseek-ai/dsh-prompt-presets':
+        specifier: workspace:*
+        version: link:../prompt-presets
+      '@deepseek-ai/dsh-scenario-kits':
+        specifier: workspace:*
+        version: link:../scenario-kits
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

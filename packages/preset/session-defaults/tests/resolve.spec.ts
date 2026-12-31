@@ -2,7 +2,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { describe, expect, it } from 'vitest'
 import { conflictsOf, DEFAULT_ORDER, orderProblem, planLayers, resolveDefaults } from '../src/resolve.ts'
-import type { DefaultsContext, SessionDefaults, SessionDefaultsSettings } from '../src/types.ts'
+import type { DefaultsContext, DefaultsData, SessionDefaults, SessionDefaultsSettings } from '../src/types.ts'
 
 const workspaceId = brandString<WorkspaceId>('ws-1')
 const groupId = brandString<WorkspaceGroupId>('group-1')
@@ -14,8 +14,12 @@ function settings(part: Partial<SessionDefaultsSettings>): SessionDefaultsSettin
   return { order: DEFAULT_ORDER, user: {}, groups: {}, workspaces: {}, providers: {}, ...part }
 }
 
+function data(part: Partial<SessionDefaultsSettings>, base: SessionDefaults = baseline): DefaultsData {
+  return { settings: settings(part), baseline: base, kits: {}, sharedKits: {} }
+}
+
 function resolve(part: Partial<SessionDefaultsSettings>, context: DefaultsContext = { workspaceId, groupId }) {
-  return resolveDefaults(planLayers(settings(part), baseline, context).layers)
+  return resolveDefaults(planLayers(data(part), context).layers)
 }
 
 describe('default order', () => {
@@ -27,7 +31,7 @@ describe('default order', () => {
   })
 
   it('leaves a field empty that no layer and no deployment value sets', () => {
-    expect(resolveDefaults(planLayers(settings({ user: { agentPreset: 'chat' } }), {}, {}).layers)).toEqual({
+    expect(resolveDefaults(planLayers(data({ user: { agentPreset: 'chat' } }, {}), {}).layers)).toEqual({
       agentPreset: { value: 'chat', contributions: [{ scope: { kind: 'user' }, value: 'chat', effect: 'applied' }] },
     })
   })
@@ -58,10 +62,10 @@ describe('default order', () => {
 
 describe('model layers', () => {
   it('follow the model that a workspace selects, not the default model', () => {
-    const plan = planLayers(settings({
+    const plan = planLayers(data({
       workspaces: { [workspaceId]: { model: pro } },
       providers: { deepseek: { models: { flash: { permission: 'flash' }, pro: { permission: 'pro' } } } },
-    }), baseline, { workspaceId })
+    }), { workspaceId })
     expect(plan.route).toEqual(pro)
     expect(resolveDefaults(plan.layers).permission?.value).toBe('pro')
   })
@@ -77,7 +81,7 @@ describe('model layers', () => {
   })
 
   it('are absent while no layer names a model', () => {
-    const plan = planLayers(settings({ providers: { deepseek: { defaults: { permission: 'provider' } } } }), { permission: 'ask' }, {})
+    const plan = planLayers(data({ providers: { deepseek: { defaults: { permission: 'provider' } } } }, { permission: 'ask' }), {})
     expect(plan.route).toBeUndefined()
     expect(resolveDefaults(plan.layers).permission?.value).toBe('ask')
   })
@@ -108,7 +112,7 @@ describe('changed order', () => {
   it('reports user values hidden by the default layer when it is dragged to the top', () => {
     const resolved = resolve({ user: { permission: 'user' }, order: ['user', 'group', 'workspace', 'provider', 'model', 'default'] })
     expect(resolved.permission?.value).toBe('ask')
-    expect(conflictsOf(resolved)).toEqual([{ field: 'permission', applied: { kind: 'default' }, overridden: [{ kind: 'user' }] }])
+    expect(conflictsOf(resolved)).toEqual([{ field: 'permission', applied: { scope: { kind: 'default' } }, overridden: [{ scope: { kind: 'user' } }] }])
   })
 })
 
@@ -129,7 +133,7 @@ describe('starting text', () => {
       workspaces: { [workspaceId]: { startText: { mode: 'append', text: 'C' } } },
     })
     expect(resolved.startText?.value).toBe('B\nC')
-    expect(conflictsOf(resolved)).toEqual([{ field: 'startText', applied: { kind: 'workspace', workspaceId }, overridden: [{ kind: 'user' }] }])
+    expect(conflictsOf(resolved)).toEqual([{ field: 'startText', applied: { scope: { kind: 'workspace', workspaceId } }, overridden: [{ scope: { kind: 'user' } }] }])
   })
 
   it('is cleared by an empty replacement', () => {
@@ -147,8 +151,8 @@ describe('conflicts', () => {
     })
     expect(conflictsOf(resolved)).toEqual([{
       field: 'permission',
-      applied: { kind: 'model', ...flash },
-      overridden: [{ kind: 'user' }, { kind: 'workspace', workspaceId }],
+      applied: { scope: { kind: 'model', ...flash } },
+      overridden: [{ scope: { kind: 'user' } }, { scope: { kind: 'workspace', workspaceId } }],
     }])
     expect(resolved.permission?.contributions.map(entry => entry.effect)).toEqual(['overridden', 'overridden', 'same', 'overridden', 'applied'])
   })

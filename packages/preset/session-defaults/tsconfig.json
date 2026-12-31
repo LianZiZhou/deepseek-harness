@@ -42,6 +42,15 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../preset/prompt-presets"
+    },
+    {
+      "path": "../../preset/scenario-kits"
+    },
+    {
+      "path": "../../workspace/capability-library"
+    },
+    {
       "path": "../../core/session"
     },
     {
