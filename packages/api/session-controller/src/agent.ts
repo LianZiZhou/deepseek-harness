@@ -342,7 +342,7 @@ export class ApiSessionAgentController {
   /**
    * Create a Session for a new conversation, reusing the named blank Session
    * while it is still reusable. A reused Session runs the requested preset, or
-   * the configured default when the request names none; the preset it recorded
+   * the one the registry chooses for a new Session when the request names none; the preset it recorded
    * is not resolved, and a change is logged as `agent-preset/selected` before
    * the Agent is published. A named Session that has started a turn, fails the
    * caller's placement rule, or is written by another owner stays unchanged,
@@ -359,7 +359,7 @@ export class ApiSessionAgentController {
    */
   async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
     const named = request.sessionId
-    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(request.agentPreset)))
+    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeNew(request)))
     return this.inOrder(named, async () => this.created(await this.claim(named, request)))
   }
 
@@ -402,6 +402,18 @@ export class ApiSessionAgentController {
         await presets.mount(agentCtx, resolvedId)
       },
     }
+  }
+
+  /**
+   * 为一次新会话请求选定预设：请求指定的预设，否则由注册表按 `agent-preset/new-session` 选择。
+   * @param request - 新会话请求。
+   * @param reused - 将被重新使用的空白会话。
+   */
+  private async composeNew(request: ApiSessionCreateRequest, reused?: SessionId): Promise<ApiSessionComposition> {
+    const chosen = request.agentPreset ?? (await this.ctx.get('agentPresets')?.resolveForNewSession({
+      cwd: request.cwd, ...reused === undefined ? {} : { sessionId: reused },
+    }))?.id
+    return this.composeAgent(chosen)
   }
 
   private liveAgent(sessionId: SessionId): ApiSessionAgentResult | undefined {
@@ -470,7 +482,7 @@ export class ApiSessionAgentController {
       if (!await this.namesDirectory(live.session.header.cwd, request.cwd)) {
         throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd)
       }
-      const composition = await this.composeAgent(request.agentPreset)
+      const composition = await this.composeNew(request, sessionId)
       return await this.reuseLive(live, request, composition) ?? this.createMinted(request.cwd, composition)
     }
     let observation: SessionObservation
@@ -478,7 +490,7 @@ export class ApiSessionAgentController {
       observation = await this.ctx.sessionQuery.observeSession(sessionId)
     } catch (error: unknown) {
       if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
-      return this.createAgent(sessionId, request.cwd, await this.composeAgent(request.agentPreset))
+      return this.createAgent(sessionId, request.cwd, await this.composeNew(request))
     }
     let reusable: boolean
     {
@@ -492,7 +504,7 @@ export class ApiSessionAgentController {
       // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       reusable = request.reusable(sessionId) && !observed.events.some(event => event.type === 'turn/start')
     }
-    const composition = await this.composeAgent(request.agentPreset)
+    const composition = await this.composeNew(request, reusable ? sessionId : undefined)
     if (!reusable) return this.createMinted(request.cwd, composition)
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {

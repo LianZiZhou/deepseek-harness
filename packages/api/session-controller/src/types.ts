@@ -268,7 +268,7 @@ export interface SessionCreateRequest {
   readonly cwd?: string
   /** Blank Session to reuse while it is reusable, or the identity of a new Session when none is stored under it. */
   readonly sessionId?: SessionId
-  /** Preset the Session runs, replacing a reused Session's recorded preset; the configured default when omitted. */
+  /** Preset the Session runs, replacing a reused Session's recorded preset; the registry chooses one when omitted. */
   readonly agentPreset?: string
 }
 

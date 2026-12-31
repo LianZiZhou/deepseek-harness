@@ -67,6 +67,14 @@ export interface AgentPresetDocument {
   readonly description?: string
 }
 
+/** 一次没有指定预设的新会话请求。 */
+export interface NewSessionPresetRequest {
+  /** 请求的工作目录，按请求中的写法。 */
+  readonly cwd: string
+  /** 将被重新使用的空白会话；新建会话时缺省。 */
+  readonly sessionId?: SessionId
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The request omitted a preset and the deployment has no default. */
@@ -91,6 +99,16 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * 为没有指定预设的新会话选择 Agent 预设；没有监听者回答时使用注册表的默认预设。
+     * 只在创建新会话或重新使用空白会话时询问，恢复和分叉会话沿用各自记录的预设。
+     * 回答的预设不存在或无法使用、或者监听者失败时，注册表写日志并使用默认预设。
+     * @mode waterfall
+     * @param request - 新会话的目录，以及将被重新使用的空白会话。
+     * @param next - 询问下一个监听者；最后得到 undefined。
+     * @returns 预设 id，或 undefined 表示不指定。
+     */
+    'agent-preset/new-session'(request: NewSessionPresetRequest, next: () => Promise<string | undefined>): Promise<string | undefined>
     /**
      * One session committed a different agent preset to its durable log.
      * Consumers invalidate only state derived from that session's composition.
