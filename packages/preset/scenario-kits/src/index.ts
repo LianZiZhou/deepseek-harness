@@ -217,6 +217,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
         return directory === undefined ? undefined : readSharedDefault(directory)
       },
       privateDefaults: () => this.kits.projectDefaults,
+      suppliedDefaults: () => this.kits.suppliedDefaults(),
       clearPrivateDefaults: () => this.kits.clearProjectDefaults(),
       capabilityLayer: expansion => this.layerOf(expansion),
     }

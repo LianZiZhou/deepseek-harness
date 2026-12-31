@@ -27,6 +27,21 @@ describe('the private default kits of the workspaces', () => {
     expect(ctx.scenarioKits.config.projectDefaults.get()).toEqual({ supplied: 'writing' })
   })
 
+  it('previews a draft as it would apply once saved', async () => {
+    const { ctx } = await profile({ kits: {
+      bundle: { kits: KITS, projectDefaults: { project: 'writing', supplied: 'writing' } },
+      user: { kits: KITS, projectDefaults: { project: 'coding', supplied: 'writing' } },
+    } })
+    const { settings, revision } = await ctx.sessionDefaults.read()
+    expect(settings.workspaces).toEqual({ project: { kit: 'coding' }, supplied: { kit: 'writing' } })
+    const draft = { ...settings, workspaces: {} }
+    const { resolved: { kit } } = await ctx.sessionDefaults.preview({ workspaceId, settings: draft })
+    const saved = await ctx.sessionDefaults.save({ settings: draft, expectedRevision: revision })
+    // 保存清除了用户的改动，部署提供的默认套件重新生效。
+    expect(saved.settings.workspaces).toEqual({ project: { kit: 'writing' }, supplied: { kit: 'writing' } })
+    expect(kit?.value).toBe('writing')
+  })
+
   it('are read and written here through scenario-kits', async () => {
     const { ctx, patch } = await profile({ kits: { bundle: { kits: KITS } }, config: { workspaces: { project: { permission: 'ask' } } } })
     await ctx.scenarioKits.setProjectDefault({ workspaceId, kit: 'coding', layer: 'private' })

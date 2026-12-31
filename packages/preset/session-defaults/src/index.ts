@@ -26,10 +26,11 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type {} from '@deepseek-ai/dsh-workspace'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import { KitLink } from './kit-link.ts'
-import { placeOf } from './place.ts'
+import { KitLink, type KitDraft } from './kit-link.ts'
+import { placeIn, placeOf } from './place.ts'
 import { planPromptPresets } from './prompt-preset-plan.ts'
 import { DefaultsPlanner, type Situation } from './planner.ts'
+import { previewSession } from './preview.ts'
 import {
   DEFAULT_ORDER, layersUsing, orderProblem, resolveDefaults, valuesAt, withoutTarget, withValuesAt, type DefaultsTarget,
 } from './resolve.ts'
@@ -47,6 +48,8 @@ import type {
   KitDefaults,
   ProviderDefaults,
   SessionDefaults,
+  SessionDefaultsPreview,
+  SessionDefaultsPreviewRequest,
   SessionDefaultsSaveRequest,
   SessionDefaultsSettings,
   SessionDefaultsView,
@@ -117,7 +120,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     super(ctx, 'sessionDefaults')
     this.selfCtx = ctx
     this.stored = new StoredSettings(ctx, config, ctx.fiber.entry?.options.id ?? NAMESPACE)
-    this.planner = new DefaultsPlanner(ctx, this.kits, () => config.catalogWaitMs.get(), () => { this.refresh() })
+    this.planner = new DefaultsPlanner(ctx, this.kits, () => config.catalogWaitMs.get(), () => { this.refreshPreview() })
     this.templates = new TemplateSource(
       session => this.kits.recordOf(session),
       session => this.projection.stateOf(session) !== null,
@@ -135,14 +138,13 @@ export default class SessionDefaultsService extends TypertRemoteService {
     // 各层由专门的界面编辑，不生成通用表单。
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
     ctx.on('loader/volatile-update', () => { this.reload() })
-    const refresh = (): void => { this.refresh() }
-    ctx.on('settings/document-updated', refresh)
-    ctx.on('permission-presets/catalog-changed', refresh)
-    ctx.on('prompt-preset/changed', refresh)
+    ctx.on('settings/document-updated', () => { this.refresh() })
+    ctx.on('permission-presets/catalog-changed', () => { this.refreshPreview() })
+    ctx.on('prompt-preset/changed', () => { this.refreshPreview() })
     ctx.on('scenario-kit/changed', () => { this.refreshKits() })
     const reread = (): void => {
       this.planner.invalidate()
-      this.refresh()
+      this.refreshPreview()
     }
     ctx.on('llm/adapters-updated', reread)
     ctx.on('llm/models-updated', reread)
@@ -187,10 +189,35 @@ export default class SessionDefaultsService extends TypertRemoteService {
    */
   @Remote('save')
   async save(request: SessionDefaultsSaveRequest): Promise<SessionDefaultsView> {
-    const reason = orderProblem(request.settings.order)
-    if (reason !== undefined) throw new RemoteError('session-defaults/invalid', `session-defaults: ${reason}`, { reason })
+    checkOrder(request.settings)
     await this.write(request.settings, request.expectedRevision)
     return this.view()
+  }
+
+  /**
+   * 得出一个新会话的完整结果，不写入任何会话或设置。请求中的草稿代替已保存的内容，按保存时的规则校验。
+   * 供应商没有及时回答时，结果中的模型暂时保持原样；得到回答后会发出 `session-defaults/changed`。
+   * @param request - 新会话的位置、用户自己选的模型和套件，以及草稿。
+   * @returns 会话得到的值和每个值的来源、冲突、生效的套件、提示词预设，以及全部技能和 MCP 服务器。
+   * @throws RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`
+   *   或 `capability-library/invalid-shared-layer`。
+   */
+  @Remote('preview')
+  async preview(request: SessionDefaultsPreviewRequest): Promise<SessionDefaultsPreview> {
+    const { selfCtx: ctx, planner, kits } = this
+    const { workspaceId, kit, settings, draftKit, draftPromptPreset } = request
+    if (settings !== undefined) checkOrder(settings)
+    if (workspaceId !== undefined && ctx.workspaceRegistry.get(workspaceId) === undefined) {
+      throw new RemoteError('session-defaults/unknown-workspace', `session-defaults: no Workspace has id "${workspaceId}"`, { workspaceId })
+    }
+    const { data, place } = await this.situationAt(workspaceId === undefined ? {} : placeIn(ctx, workspaceId), {
+      settings: settings && kits.asSaved(settings), kit: draftKit,
+    })
+    return previewSession({ ctx, planner, kits }, {
+      data,
+      place: kit === undefined ? place : { ...place, kit: kit ?? '' },
+      draftPromptPreset: draftPromptPreset?.id,
+    }, request)
   }
 
   private async write(settings: SessionDefaultsSettings, expectedRevision = this.stored.revision): Promise<void> {
@@ -271,11 +298,16 @@ export default class SessionDefaultsService extends TypertRemoteService {
     })
   }
 
-  /** 套件或项目文件变了。项目文件的内容不在 {@link fingerprint} 里，所以总是通知使用者。 */
-  private refreshKits(): void {
-    this.reported.clear()
+  /** 变化的内容只影响预览，不在 {@link fingerprint} 里，所以总是通知使用者。 */
+  private refreshPreview(): void {
     this.published = ''
     this.refresh()
+  }
+
+  /** 套件或项目文件变了。 */
+  private refreshKits(): void {
+    this.reported.clear()
+    this.refreshPreview()
   }
 
   /** 接手默认套件：工作区的本机默认套件保存在这里，用户在会话里换套件之后让会话跟上。 */
@@ -419,15 +451,17 @@ export default class SessionDefaultsService extends TypertRemoteService {
     return { data: { ...data, kits: { ...data.kits, [kit]: expansion } }, place: { ...place, kit }, appliedKit: kit }
   }
 
-  private async situationAt(place: DefaultsContext): Promise<Situation> {
+  private async situationAt(
+    place: DefaultsContext, drafts: { readonly settings?: SessionDefaultsSettings | undefined; readonly kit?: KitDraft | undefined } = {},
+  ): Promise<Situation> {
     const { workspaceId } = place
     const shared = workspaceId === undefined ? undefined : await this.kits.sharedDefault(workspaceId)
     return {
       place,
       data: {
-        settings: this.layers(),
+        settings: drafts.settings ?? this.layers(),
         baseline: this.baseline(),
-        kits: this.kits.expansions(),
+        kits: this.kits.expansions(drafts.kit),
         sharedKits: workspaceId === undefined || shared === undefined ? {} : { [workspaceId]: shared },
       },
     }
@@ -466,6 +500,11 @@ export default class SessionDefaultsService extends TypertRemoteService {
     this.reported.add(message)
     this.selfCtx.logger.warn(`session-defaults: ${message}`)
   }
+}
+
+function checkOrder({ order }: SessionDefaultsSettings): void {
+  const reason = orderProblem(order)
+  if (reason !== undefined) throw new RemoteError('session-defaults/invalid', `session-defaults: ${reason}`, { reason })
 }
 
 /** 套件的一项值现在就是会话的值。 */

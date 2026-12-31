@@ -90,6 +90,11 @@ export interface DrivenKits {
    */
   privateDefaults(): Readonly<Record<string, string>>
   /**
+   * 读取 {@link clearPrivateDefaults} 之后仍然存在的、由部署提供的本机默认套件。
+   * @returns 套件 id，以工作区 id 为键。
+   */
+  suppliedDefaults(): Readonly<Record<string, string>>
+  /**
    * 驱动方保存 {@link privateDefaults} 之后，从本包的设置中清除它们。
    * @returns 清除完成时兑现。
    */

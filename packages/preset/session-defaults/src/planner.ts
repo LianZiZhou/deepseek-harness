@@ -26,7 +26,7 @@ export interface Situation {
   /** 会话已经应用的套件，不再检查它能否使用。 */
   readonly appliedKit?: string
   /** 尚未保存的提示词预设，视为已经保存。 */
-  readonly draftPromptPreset?: string
+  readonly draftPromptPreset?: string | undefined
 }
 
 /** 只用可以使用的套件排出的层。 */

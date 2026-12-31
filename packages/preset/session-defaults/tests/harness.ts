@@ -213,10 +213,11 @@ export async function harness(
       await idle()
       return result
     },
-    /** 像会话接口那样创建会话：没有指定模式时询问扩展点，没有指定模型时跟随默认模型。 */
+    /** 像会话接口那样创建会话：没有指定模式时询问扩展点，得到的模式不能使用时用默认模式，没有指定模型时跟随默认模型。 */
     async create(id: string, request: { cwd?: string; agentPreset?: string; agentOptions?: ModelSelection; origin?: 'subagent' } = {}): Promise<AgentHandle> {
       const cwd = request.cwd ?? project
-      const agentPreset = request.agentPreset ?? await ctx.waterfall('agent-preset/new-session', { cwd }, () => Promise.resolve(undefined)) ?? modes.default
+      const chosen = request.agentPreset ?? await ctx.waterfall('agent-preset/new-session', { cwd }, () => Promise.resolve(undefined))
+      const agentPreset = chosen === undefined || chosen === 'faulty' || !modes.known.includes(chosen) ? modes.default : chosen
       return ctx.agents.create({
         sessionId: brandString<SessionId>(id),
         agentOptions: request.agentOptions ?? agentOptions,

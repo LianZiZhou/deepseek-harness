@@ -244,7 +244,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，使用者重新读取。
+     * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。
      * @mode emit
      */
     'session-defaults/changed'(): void
@@ -257,6 +257,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session-defaults/conflict': { readonly revision: number }
     /** 设置不能使用，例如层的次序缺少或重复某一层。 */
     'session-defaults/invalid': { readonly reason: string }
+    /** 预览的工作区没有登记。 */
+    'session-defaults/unknown-workspace': { readonly workspaceId: WorkspaceId }
     /** 部署没有设置服务，或者更高的配置层固定了这些设置。 */
     'session-defaults/read-only': { readonly reason: string }
   }
