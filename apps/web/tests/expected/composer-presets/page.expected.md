@@ -1,0 +1,74 @@
+- dialog "设置":
+  - text: 设置
+  - navigation:
+    - button "通用设置"
+    - button "会话模式"
+    - button "聊天框预设"
+    - button "上下文注入"
+    - button "上下文压缩"
+    - button "闲置上下文"
+    - button "限流恢复"
+    - button "草稿"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - banner:
+    - heading "聊天框预设" [level=2]
+    - button "更多操作"
+  - radiogroup "编辑哪一层":
+    - radio "全局" [checked]
+    - radio "分组" [disabled]
+    - radio "工作区"
+    - radio "供应商"
+    - radio "模型"
+  - button "预览的工作区：first": first
+  - button "会话模式：极简模式": 极简模式
+  - button "会话模式：来自全局"
+  - button "预览用的模型"
+  - text: 用大模型回答
+  - button "开场文字：来自Acme Large"
+  - textbox "开场文字":
+    - /placeholder: 点这里写开场文字
+    - text: 先读 README
+  - button "叠加在下面几层之后"
+  - button "开场文字：来自全局"
+  - button "权限：仅可查看": 仅可查看
+  - button "权限：来自全局，盖住了Acme Large"
+  - button "模型：Acme Large": Acme Large
+  - button "模型：来自全局"
+  - text: 优先
+  - button "层的次序"
+  - text: 模式 权限 模型 强度 开场
+  - list:
+    - listitem "全局":
+      - button "移动「全局」"
+      - button "全局" [pressed]
+      - button "会话模式：极简模式": 极简模式
+      - button "权限：仅可查看": 仅可查看
+      - button "模型：Acme Large": Acme Large
+      - button "开场文字：先读 README": 先读 README
+    - listitem "Acme Large":
+      - button "移动「Acme Large」"
+      - button "Acme Large"
+      - button "权限：完全权限（被全局盖住）": 完全权限
+      - button "开场文字：用大模型回答": 用大模型回答
+    - listitem "Acme":
+      - button "移动「Acme」"
+      - button "Acme"
+    - listitem "first":
+      - button "移动「first」"
+      - button "first"
+    - listitem "分组":
+      - button "移动「分组」"
+      - button "分组" [disabled]
+    - listitem "默认":
+      - button "移动「默认」"
+      - text: 默认
+      - button "默认值的来源"
+      - button "会话模式：标准模式（被全局盖住）" [disabled]: 标准模式
+      - button "权限：工作区内修改（被全局盖住）" [disabled]: 工作区内修改
+      - button "模型：Origin Large（被全局盖住）" [disabled]: Origin Large
+  - status: 「全局」移到第 1 位，共 6 层
+  - status: 改动未保存
+  - button "还原"
+  - button "保存"

@@ -3,6 +3,7 @@
   - navigation:
     - button "General"
     - button "Session modes"
+    - button "Composer presets"
     - button "Context injections"
     - button "Context compaction"
     - button "Idle context"
