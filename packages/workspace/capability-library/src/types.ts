@@ -665,6 +665,30 @@ export interface CapabilitySessionLayer {
   readonly mcp?: CapabilitySessionList
 }
 
+/** {@link CapabilityPreviewItem} 的请求。 */
+export interface CapabilityPreviewRequest {
+  /** 会话所在的工作区；省略时会话不属于任何工作区。 */
+  readonly workspaceId?: WorkspaceId
+  /** 会话层，从低到高。 */
+  readonly layers: readonly CapabilitySessionLayer[]
+}
+
+/**
+ * 决定一项能否使用的最高的一层：`default` 表示没有任何设置，因此可用；`project-file` 表示项目自己的文件提供了它，也没有其他设置；
+ * `library` 是全局开关，包括 MCP 管理器里该服务器的 `enabled`；`private` 和 `shared` 是工作区的覆盖；
+ * `session-layer` 是请求中的第 `index` 个会话层。
+ */
+export type CapabilityDecision =
+  | { readonly by: 'default' | 'project-file' | 'library' | CapabilityLayer }
+  | { readonly by: 'session-layer'; readonly index: number }
+
+/** 一项在假设的新会话里的结果。 */
+export interface CapabilityPreviewItem
+  extends CapabilityRef, Pick<CapabilityItemView, 'scope' | 'present' | 'mcpStatus'> {
+  readonly enabled: boolean
+  readonly decidedBy: CapabilityDecision
+}
+
 /**
  * One server a project's `.dsh/mcp.json` defines. A stdio `cwd` is relative to the project root, which is also the
  * default; values may use `${credential:REF}` templates.

@@ -27,7 +27,7 @@ import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { WorkspaceId, type EnvironmentId, type EnvironmentStore, type Workspace } from '@deepseek-ai/dsh-workspace'
 import type WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
-import CapabilityLibrary, { type CapabilitySessionLayer } from '../src/index.ts'
+import CapabilityLibrary, { type CapabilityPreviewItem, type CapabilitySessionLayer } from '../src/index.ts'
 import { mcpSource, skillDirectorySource } from '../src/sources.ts'
 import { cloneSkill, commitSkill, git as gitIn } from './helpers/git-fixture.ts'
 
@@ -725,6 +725,65 @@ describe('Session layers', () => {
     await library.refreshSession(agent.session, [])
     expect(ctx.tools.getAll(agent).map(entry => entry.name)).toEqual(['mcp__github__issues'])
     expect(await preStep(ctx, agent)).toMatchObject({ messages: [] })
+  })
+})
+
+describe('previewSession', () => {
+  it('names the layer that decides each item, and agrees with a Session created under the same layers', async () => {
+    const { ctx, library, workspace, root, home } = await setup({ servers: { github: { enabled: false }, linear: {}, listed: {} } })
+    for (const name of ['alpha', 'beta', 'delta', 'gamma', 'other']) await putSkill(join(home, 'agents', 'skills', name), name)
+    ctx.skills.register({ name: 'in-project', description: 'In project', source: 'project-dsh', content: 'body' })
+    await writeProjectMcpFile(root, { repo: githubServer })
+    await library.setGlobalEnabled({ items: [skill('alpha')], enabled: false })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('beta')], value: 'off', layer: 'shared' })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('delta')], value: 'off', layer: 'private' })
+    const request = { workspaceId: workspace.id }
+    const results = (items: readonly CapabilityPreviewItem[]) => items.map(({ name, enabled, decidedBy }) => [name, enabled, decidedBy])
+
+    expect(results(await library.previewSession({ ...request, layers: [] }))).toEqual([
+      ['github', false, { by: 'library' }],
+      ['linear', true, { by: 'default' }],
+      ['listed', true, { by: 'default' }],
+      ['repo', true, { by: 'project-file' }],
+      ['alpha', false, { by: 'library' }],
+      ['beta', false, { by: 'shared' }],
+      ['delta', false, { by: 'private' }],
+      ['gamma', true, { by: 'default' }],
+      ['in-project', true, { by: 'project-file' }],
+      ['other', true, { by: 'default' }],
+    ])
+
+    const layers: CapabilitySessionLayer[] = [
+      { skills: { mode: 'only', items: ['alpha'], keep: ['gamma'] }, mcp: { mode: 'only', items: ['listed'] } },
+      { skills: { mode: 'add', items: ['beta'] } },
+    ]
+    const preview = await library.previewSession({ ...request, layers })
+    expect(results(preview)).toEqual([
+      ['github', false, { by: 'session-layer', index: 0 }],
+      ['linear', false, { by: 'session-layer', index: 0 }],
+      ['listed', true, { by: 'session-layer', index: 0 }],
+      ['repo', true, { by: 'project-file' }],
+      ['alpha', true, { by: 'session-layer', index: 0 }],
+      ['beta', true, { by: 'session-layer', index: 1 }],
+      ['delta', false, { by: 'session-layer', index: 0 }],
+      ['gamma', true, { by: 'default' }],
+      ['in-project', true, { by: 'project-file' }],
+      ['other', false, { by: 'session-layer', index: 0 }],
+    ])
+    expect(preview.find(({ name }) => name === 'github')).toEqual({
+      kind: 'mcp', name: 'github', scope: 'global', present: true, mcpStatus: 'disabled', enabled: false, decidedBy: { by: 'session-layer', index: 0 },
+    })
+
+    for (const layer of layers) library.registerSessionLayer(() => layer)
+    const effective = await library.effective((await agentIn(ctx, root)).session)
+    expect(preview.map(item => effective.enabled(item))).toEqual(preview.map(({ enabled }) => enabled))
+  })
+
+  it('covers a Session outside every Workspace and refuses an unknown one', async () => {
+    const { library, workspace } = await setup({ servers: { github: {} } })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('github')], value: 'off', layer: 'private' })
+    expect(await library.previewSession({ layers: [] })).toMatchObject([{ name: 'github', enabled: true, decidedBy: { by: 'default' } }])
+    await expect(library.previewSession({ workspaceId: WorkspaceId('gone'), layers: [] })).rejects.toMatchObject({ code: 'capability-library/unknown-workspace' })
   })
 })
 
