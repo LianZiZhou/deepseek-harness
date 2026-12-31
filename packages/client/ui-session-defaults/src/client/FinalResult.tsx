@@ -235,8 +235,11 @@ export function Skipped({ skipped, value: { session }, catalog, names, t }: Show
  * @param props - 结果和文案。
  * @returns 提示条；全部能用时没有内容。
  */
-export function KitNotes({ value: { kit }, t }: Pick<ShownResult, 't' | 'value'>): ReactNode {
-  const disabled = kit?.disabled?.map(({ name }) => name) ?? []
+export function KitNotes({ value: { kit }, listed = false, t }: Pick<ShownResult, 't' | 'value'> & {
+  /** 旁边已列出每个技能和服务器的最终状态；套装会重新打开它列出的项目，所以不再说明它们在套装之外是关闭的。 */
+  readonly listed?: boolean
+}): ReactNode {
+  const disabled = listed ? [] : kit?.disabled?.map(({ name }) => name) ?? []
   const untrusted = kit?.untrusted ?? []
   return (
     <>
