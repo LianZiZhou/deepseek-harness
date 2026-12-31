@@ -636,10 +636,11 @@ Source: [`packages/preset/scenario-kits/src/index.ts`](../../packages/preset/sce
 /**
  * 得出一个新会话的完整结果，不写入任何会话或设置。请求中的草稿代替已保存的内容，按保存时的规则校验。
  * 供应商没有及时回答时，结果中的模型暂时保持原样；得到回答后会发出 `session-defaults/changed`。
- * @param request - 新会话的位置、用户自己选的模型和套件，以及草稿。
+ * @param request - 新会话的位置、用户自己选的模型和套件，以及草稿，包括技能和 MCP 服务器的开关。
  * @returns 会话得到的值和每个值的来源、冲突、生效的套件、提示词预设，以及全部技能和 MCP 服务器。
- * @throws RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`
- *   或 `capability-library/invalid-shared-layer`。
+ * @throws RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`、
+ *   `capability-library/invalid-shared-layer`、`capability-library/unknown-group`、`capability-library/unknown-workspace`
+ *   或 `capability-library/invalid-name`。
  */
 @Remote('preview') async preview(request: SessionDefaultsPreviewRequest): Promise<SessionDefaultsPreview>
 ```
@@ -757,11 +758,11 @@ Source: [`packages/preset/scenario-kits/src/types.ts`](../../packages/preset/sce
 
 #### `session-defaults/changed` — emit
 
-SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。
+SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限、提示词预设、技能或 MCP 服务器的开关变了，使用者重新读取。
 
 ```ts cordis-catalog
 /**
- * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。
+ * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，或者预览用到的模型、权限、提示词预设、技能或 MCP 服务器的开关变了，使用者重新读取。
  * @mode emit
  */
 'session-defaults/changed'(): void

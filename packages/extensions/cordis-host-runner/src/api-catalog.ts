@@ -680,7 +680,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `capability-library/invalid-shared-layer` when the project\'s shared layer is invalid.'],
       },
       {
-        signature: '@Remote(\'list\') async list(request: CapabilityListRequest): Promise<CapabilityListValue>',
+        signature: '@Remote(\'list\') list(request: CapabilityListRequest): Promise<CapabilityListValue>',
         description: 'List every Skill and MCP server the library knows with its state in one project or without a project. Skills come from the Skill registry as a Session in the project\'s directory would discover them; MCP servers come from the MCP manager; an item that only stored settings name is listed with `present: false`.',
         parameters: [{ name: 'request', description: 'the project, when any, and the call-count window.' }],
         returns: 'the project, its root, and the items sorted by kind and name.',
@@ -697,6 +697,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Write one override choice for several items of one project in the chosen layer; `inherit` removes the layer\'s override. The private layer is stored in DSH home; the shared layer is `<projectRoot>/.dsh/capabilities.json`, which an empty layer deletes. New Sessions of the project use the result; with `applyNow`, live Sessions of the project whose set changes switch now and their models receive one notice before their next request.',
         parameters: [{ name: 'request', description: 'Workspace, items, choice, layer, and whether to apply now.' }],
         throws: ['RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.'],
+      },
+      {
+        signature: '@Remote(\'layers\') layers(): Promise<CapabilityLayersValue>',
+        description: '读取各分组和各工作区保存在本机的全部开关。已删除的分组和工作区不列出，它们保存的层也不生效。',
+        parameters: [],
+        returns: '不为空的层，以及保存时需要的版本。',
+      },
+      {
+        signature: '@Remote(\'saveLayers\') async saveLayers(request: CapabilityLayersSaveRequest): Promise<CapabilityLayersValue>',
+        description: '一次保存多个分组和工作区的改动，要么全部写入，要么一项也不写入。新会话使用新的结果，已有的会话不变； 有会话在运行的项目随即启动或停止它自己的 MCP 服务器。',
+        parameters: [{ name: 'request', description: '整层替换的改动，以及编辑所依据的版本。' }],
+        returns: '保存之后的内容。',
+        throws: ['RemoteError `capability-library/layers-conflict`、`capability-library/unknown-group`、 `capability-library/unknown-workspace` 或 `capability-library/invalid-name`，均在写入之前。'],
       },
       {
         signature: '@Remote(\'setSkillSwitch\') async setSkillSwitch(request: CapabilitySkillSwitchRequest): Promise<CapabilitySkillSwitchValue>',
@@ -924,11 +937,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the disposer that removes the provider.',
       },
       {
+        signature: 'registerLayerOrder(read: () => CapabilityLayerOrder): () => void',
+        description: '提供分组层的位置。没有登记时，分组层低于项目自己的两层。登记和取消登记都会立即重新读取。',
+        parameters: [{ name: 'read', description: '读取当前的位置；同步运行，不能抛出错误。它的结果改变之后，登记方调用 {@link refreshLayers}。' }],
+        returns: '取消登记的函数。',
+        throws: ['Error 已经有登记时。'],
+      },
+      {
+        signature: 'async refreshLayers(): Promise<void>',
+        description: '重新读取分组层的位置、分组和成员。有变化时发出 `capability-library/changed`，并让有会话在运行的项目启动或停止它自己的 MCP 服务器；已有会话的技能和 MCP 服务器不变。',
+        parameters: [],
+        returns: '全部项目处理完之后完成；失败只写日志。',
+      },
+      {
         signature: 'async previewSession(request: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]>',
         description: '列出一个假设的新会话会有的全部技能和 MCP 服务器，以及各自由哪一层决定。不读写任何会话，也不启动服务器。',
-        parameters: [{ name: 'request', description: '会话所在的工作区，以及代替已登记的会话层使用的各层，从低到高。' }],
+        parameters: [{ name: 'request', description: '会话所在的工作区，代替已登记的会话层使用的各层，以及尚未保存的改动。' }],
         returns: '每一项的结果，与 {@link list} 的次序相同。',
-        throws: ['RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。'],
+        throws: ['RemoteError `capability-library/unknown-workspace`、`capability-library/unknown-group`、 `capability-library/invalid-name` 或 `capability-library/invalid-shared-layer`。'],
       },
       {
         signature: 'async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>',
@@ -5546,9 +5572,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote(\'preview\') async preview(request: SessionDefaultsPreviewRequest): Promise<SessionDefaultsPreview>',
         description: '得出一个新会话的完整结果，不写入任何会话或设置。请求中的草稿代替已保存的内容，按保存时的规则校验。 供应商没有及时回答时，结果中的模型暂时保持原样；得到回答后会发出 `session-defaults/changed`。',
-        parameters: [{ name: 'request', description: '新会话的位置、用户自己选的模型和套件，以及草稿。' }],
+        parameters: [{ name: 'request', description: '新会话的位置、用户自己选的模型和套件，以及草稿，包括技能和 MCP 服务器的开关。' }],
         returns: '会话得到的值和每个值的来源、冲突、生效的套件、提示词预设，以及全部技能和 MCP 服务器。',
-        throws: ['RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid` 或 `capability-library/invalid-shared-layer`。'],
+        throws: ['RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`、 `capability-library/invalid-shared-layer`、`capability-library/unknown-group`、`capability-library/unknown-workspace` 或 `capability-library/invalid-name`。'],
       },
     ],
   },
@@ -8428,6 +8454,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'capability-library/changed',
+    mode: 'emit',
+    signature: '\'capability-library/changed\'(): void',
+    summary: '全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。',
+    description: '全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。',
+    parameters: [],
+  },
+  {
     name: 'commands/change',
     mode: 'emit',
     signature: '\'commands/change\'(): void',
@@ -8991,8 +9025,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'session-defaults/changed',
     mode: 'emit',
     signature: '\'session-defaults/changed\'(): void',
-    summary: 'SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。',
-    description: 'SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。',
+    summary: 'SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限、提示词预设、技能或 MCP 服务器的开关变了，使用者重新读取。',
+    description: 'SessionDefaultsView 中除 `revision` 以外的内容变了，或者预览用到的模型、权限、提示词预设、技能或 MCP 服务器的开关变了，使用者重新读取。',
     parameters: [],
   },
   {
@@ -9977,7 +10011,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityDecision',
-    declaration: 'export type CapabilityDecision = {\n    readonly by: \'default\' | \'project-file\' | \'library\' | CapabilityLayer;\n} | {\n    readonly by: \'session-layer\';\n    readonly index: number;\n};',
+    declaration: 'export type CapabilityDecision = {\n    readonly by: \'default\' | \'project-file\' | \'library\' | CapabilityLayer;\n} | {\n    readonly by: \'group\';\n    readonly groupId: WorkspaceGroupId;\n} | {\n    readonly by: \'session-layer\';\n    readonly index: number;\n};',
   },
   {
     name: 'CapabilityGlobalRequest',
@@ -9989,7 +10023,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CapabilityItemView',
-    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly mcpStatus?: McpManagedServerStatus[\'state\'];\n    readonly skill?: {\n        readonly origin: string;\n        readonly directory?: string;\n        readonly conflicts: readonly string[];\n        readonly installedAt?: number;\n    };\n    readonly endpoint?: string;\n    readonly icon?: string;\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
+    declaration: 'export interface CapabilityItemView extends CapabilityRef {\n    readonly mcpStatus?: McpManagedServerStatus[\'state\'];\n    readonly skill?: {\n        readonly origin: string;\n        readonly directory?: string;\n        readonly conflicts: readonly string[];\n        readonly installedAt?: number;\n    };\n    readonly endpoint?: string;\n    readonly icon?: string;\n    readonly description?: string;\n    readonly source: CapabilitySource;\n    readonly scope: \'global\' | \'project\';\n    readonly bundled: boolean;\n    readonly removable: boolean;\n    readonly present: boolean;\n    readonly globalSwitch?: \'mcp-manager\';\n    readonly globalEnabled: boolean;\n    readonly overrides: {\n        readonly private?: CapabilityOverride;\n        readonly shared?: CapabilityOverride;\n        readonly group?: CapabilityOverride;\n    };\n    readonly effective: boolean;\n    readonly calls: number;\n}',
   },
   {
     name: 'CapabilityKind',
@@ -10000,12 +10034,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CapabilityLayer = \'private\' | \'shared\';',
   },
   {
+    name: 'CapabilityLayerChanges',
+    declaration: 'export type CapabilityLayerChanges = Partial<CapabilityLayerMaps>;',
+  },
+  {
+    name: 'CapabilityLayerMaps',
+    declaration: 'export interface CapabilityLayerMaps {\n    readonly groups: Readonly<Record<string, CapabilityOverrides>>;\n    readonly workspaces: Readonly<Record<string, CapabilityOverrides>>;\n}',
+  },
+  {
+    name: 'CapabilityLayerOrder',
+    declaration: 'export type CapabilityLayerOrder = \'project-first\' | \'group-first\';',
+  },
+  {
+    name: 'CapabilityLayersRevision',
+    declaration: 'export type CapabilityLayersRevision = Branded<\'CapabilityLayersRevision\'>;',
+  },
+  {
+    name: 'CapabilityLayersSaveRequest',
+    declaration: 'export interface CapabilityLayersSaveRequest extends CapabilityLayerChanges {\n    readonly expectedRevision: CapabilityLayersRevision;\n}',
+  },
+  {
+    name: 'CapabilityLayersValue',
+    declaration: 'export interface CapabilityLayersValue extends CapabilityLayerMaps {\n    readonly revision: CapabilityLayersRevision;\n}',
+  },
+  {
     name: 'CapabilityListRequest',
     declaration: 'export interface CapabilityListRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly days?: number;\n}',
   },
   {
     name: 'CapabilityListValue',
-    declaration: 'export interface CapabilityListValue {\n    readonly workspaceId?: WorkspaceId;\n    readonly projectRoot?: string;\n    readonly items: readonly CapabilityItemView[];\n    readonly installTargets: readonly SkillInstallFolder[];\n    readonly remoteIcons: boolean;\n    readonly autoUpdate: boolean;\n}',
+    declaration: 'export interface CapabilityListValue {\n    readonly workspaceId?: WorkspaceId;\n    readonly projectRoot?: string;\n    readonly group?: {\n        readonly id: WorkspaceGroupId;\n        readonly title: string;\n        readonly aboveProject: boolean;\n    };\n    readonly items: readonly CapabilityItemView[];\n    readonly installTargets: readonly SkillInstallFolder[];\n    readonly remoteIcons: boolean;\n    readonly autoUpdate: boolean;\n}',
   },
   {
     name: 'CapabilityOverride',
@@ -10020,12 +10078,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CapabilityOverrideRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly items: readonly CapabilityRef[];\n    readonly value: CapabilityOverrideChoice;\n    readonly layer: CapabilityLayer;\n    readonly applyNow?: boolean;\n}',
   },
   {
+    name: 'CapabilityOverrides',
+    declaration: 'export interface CapabilityOverrides {\n    readonly skills: Readonly<Record<string, CapabilityOverride>>;\n    readonly mcp: Readonly<Record<string, CapabilityOverride>>;\n}',
+  },
+  {
     name: 'CapabilityPreviewItem',
-    declaration: 'export interface CapabilityPreviewItem extends CapabilityRef, Pick<CapabilityItemView, \'scope\' | \'present\' | \'mcpStatus\'> {\n    readonly enabled: boolean;\n    readonly decidedBy: CapabilityDecision;\n}',
+    declaration: 'export interface CapabilityPreviewItem extends CapabilityItemView {\n    readonly enabled: boolean;\n    readonly decidedBy: CapabilityDecision;\n    readonly overridden: readonly CapabilityDecision[];\n}',
   },
   {
     name: 'CapabilityPreviewRequest',
-    declaration: 'export interface CapabilityPreviewRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly layers: readonly CapabilitySessionLayer[];\n}',
+    declaration: 'export interface CapabilityPreviewRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly layers: readonly CapabilitySessionLayer[];\n    readonly changes?: CapabilityLayerChanges;\n    readonly order?: CapabilityLayerOrder;\n}',
   },
   {
     name: 'CapabilityRef',
@@ -11101,7 +11163,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Domain',
-    declaration: 'export interface Domain<S extends DomainSpec> {\n    readonly name: string;\n    readonly global: DomainGlobalHandleOf<S>;\n    table<N extends keyof S[\'tables\'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>;\n    close(): Promise<void>;\n}',
+    declaration: 'export interface Domain<S extends DomainSpec> {\n    readonly name: string;\n    readonly global: DomainGlobalHandleOf<S>;\n    table<N extends keyof S[\'tables\'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>;\n    batch(writes: readonly DomainWrite<S>[]): Promise<void>;\n    close(): Promise<void>;\n}',
   },
   {
     name: 'DomainChanged',
@@ -11133,7 +11195,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DomainImpl',
-    declaration: 'export class DomainImpl {\n    readonly name: string;\n    constructor(private readonly ctx: Context, spec: DomainSpec, private readonly unit: KvUnit, records: Map<string, Map<string, unknown>>, globalValue: unknown, private readonly onClosed: () => void);\n    get global(): DomainGlobal<unknown>;\n    table(name: string): KvTable<string, unknown>;\n    close(): Promise<void>;\n}',
+    declaration: 'export class DomainImpl {\n    readonly name: string;\n    constructor(private readonly ctx: Context, spec: DomainSpec, private readonly unit: KvUnit, records: Map<string, Map<string, unknown>>, globalValue: unknown, private readonly onClosed: () => void);\n    get global(): DomainGlobal<unknown>;\n    table(name: string): KvTable<string, unknown>;\n    batch(writes: readonly KvRecordWrite[]): Promise<void>;\n    close(): Promise<void>;\n}',
   },
   {
     name: 'DomainSpec',
@@ -11142,6 +11204,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DomainTableSpec',
     declaration: 'export interface DomainTableSpec<K extends string = string, V = unknown> {\n    readonly valueSchema: ZodType<V>;\n    readonly __key?: K;\n}',
+  },
+  {
+    name: 'DomainWrite',
+    declaration: 'export type DomainWrite<S extends DomainSpec> = {\n    [N in keyof S[\'tables\'] & string]: {\n        readonly operation: \'put\';\n        readonly table: N;\n        readonly key: TableKeyOf<S, N>;\n        readonly value: TableValueOf<S, N>;\n    } | {\n        readonly operation: \'delete\';\n        readonly table: N;\n        readonly key: TableKeyOf<S, N>;\n    };\n}[keyof S[\'tables\'] & string];',
   },
   {
     name: 'DraftProblem',
@@ -11153,7 +11219,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DrivenKits',
-    declaration: 'export interface DrivenKits {\n    readonly dispose: () => void;\n    expansions(draft?: {\n        readonly kit: string;\n        readonly document: ScenarioKit;\n    }): Readonly<Record<string, ScenarioKitExpansion>>;\n    inspect(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<ScenarioKitPreview>;\n    blocking(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<readonly ScenarioKitReferent[]>;\n    recordOf(session: Session): ScenarioKitRecord;\n    recordDefault(agent: Agent, kit: string | null, options: {\n        readonly withoutPermission: boolean;\n    }): Promise<void>;\n    sharedDefault(workspaceId: WorkspaceId): Promise<string | undefined>;\n    privateDefaults(): Readonly<Record<string, string>>;\n    suppliedDefaults(): Readonly<Record<string, string>>;\n    clearPrivateDefaults(): Promise<void>;\n    capabilityLayer(expansion: ScenarioKitExpansion): CapabilitySessionLayer;\n}',
+    declaration: 'export interface DrivenKits {\n    readonly dispose: () => void;\n    expansions(draft?: {\n        readonly kit: string;\n        readonly document: ScenarioKit;\n    }): Readonly<Record<string, ScenarioKitExpansion>>;\n    inspect(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, resources?: readonly CapabilityItemView[]): Promise<ScenarioKitPreview>;\n    blocking(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<readonly ScenarioKitReferent[]>;\n    recordOf(session: Session): ScenarioKitRecord;\n    recordDefault(agent: Agent, kit: string | null, options: {\n        readonly withoutPermission: boolean;\n    }): Promise<void>;\n    sharedDefault(workspaceId: WorkspaceId): Promise<string | undefined>;\n    privateDefaults(): Readonly<Record<string, string>>;\n    suppliedDefaults(): Readonly<Record<string, string>>;\n    clearPrivateDefaults(): Promise<void>;\n    capabilityLayer(expansion: ScenarioKitExpansion): CapabilitySessionLayer;\n}',
   },
   {
     name: 'DroppedPromptPreset',
@@ -12792,12 +12858,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface KvFacet {\n    open(descriptor: KvUnitDescriptor): Promise<KvUnit>;\n}',
   },
   {
+    name: 'KvRecordWrite',
+    declaration: 'export type KvRecordWrite = {\n    readonly operation: \'put\';\n    readonly table: string;\n    readonly key: string;\n    readonly value: unknown;\n} | {\n    readonly operation: \'delete\';\n    readonly table: string;\n    readonly key: string;\n};',
+  },
+  {
     name: 'KvTable',
     declaration: 'export interface KvTable<K extends string, V> {\n    get(key: K): V | undefined;\n    entries(): IterableIterator<[\n        K,\n        V\n    ]>;\n    keys(): IterableIterator<K>;\n    readonly size: number;\n    put(key: K, value: V): Promise<void>;\n    delete(key: K): Promise<boolean>;\n    deleteMany(keys: readonly K[]): Promise<number>;\n    update(key: K, fn: (current: V) => V): Promise<V>;\n}',
   },
   {
     name: 'KvUnit',
-    declaration: 'export interface KvUnit {\n    loadAll(): Promise<{\n        tables: Record<string, Record<string, unknown>>;\n        global: unknown;\n    }>;\n    putRecord(table: string, key: string, value: unknown): Promise<void>;\n    deleteRecord(table: string, key: string): Promise<void>;\n    deleteRecords(table: string, keys: readonly string[]): Promise<void>;\n    backupRecord?(table: string, key: string): Promise<string>;\n    setGlobal(value: unknown): Promise<void>;\n    close(): Promise<void>;\n}',
+    declaration: 'export interface KvUnit {\n    loadAll(): Promise<{\n        tables: Record<string, Record<string, unknown>>;\n        global: unknown;\n    }>;\n    putRecord(table: string, key: string, value: unknown): Promise<void>;\n    deleteRecord(table: string, key: string): Promise<void>;\n    deleteRecords(table: string, keys: readonly string[]): Promise<void>;\n    writeRecords?(writes: readonly KvRecordWrite[]): Promise<void>;\n    backupRecord?(table: string, key: string): Promise<string>;\n    setGlobal(value: unknown): Promise<void>;\n    close(): Promise<void>;\n}',
   },
   {
     name: 'KvUnitDescriptor',
@@ -13929,11 +13999,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PreviewedCapability',
-    declaration: 'export interface PreviewedCapability extends Omit<CapabilityPreviewItem, \'decidedBy\'> {\n    readonly decidedBy: PreviewedCapabilityDecision;\n}',
+    declaration: 'export interface PreviewedCapability extends Pick<CapabilityPreviewItem, \'kind\' | \'name\' | \'scope\' | \'present\' | \'mcpStatus\' | \'globalSwitch\' | \'globalEnabled\' | \'overrides\' | \'enabled\'> {\n    readonly decidedBy: PreviewedCapabilityDecision;\n    readonly overridden: readonly PreviewedCapabilityDecision[];\n}',
   },
   {
     name: 'PreviewedCapabilityDecision',
-    declaration: 'export type PreviewedCapabilityDecision = {\n    readonly by: \'default\' | \'project-file\' | \'library\' | CapabilityLayer;\n} | {\n    readonly by: \'kit\';\n    readonly kit: string;\n};',
+    declaration: 'export type PreviewedCapabilityDecision = {\n    readonly by: \'default\' | \'project-file\' | \'library\' | CapabilityLayer;\n} | {\n    readonly by: \'group\';\n    readonly groupId: WorkspaceGroupId;\n} | {\n    readonly by: \'kit\';\n    readonly kit: string;\n};',
   },
   {
     name: 'PreviewedKit',
@@ -15165,7 +15235,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionDefaultsPreviewRequest',
-    declaration: 'export interface SessionDefaultsPreviewRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly route?: ModelRoute;\n    readonly kit?: string | null;\n    readonly settings?: SessionDefaultsSettings;\n    readonly draftKit?: {\n        readonly id: string;\n        readonly document: ScenarioKit;\n    };\n    readonly draftPromptPreset?: {\n        readonly id: string;\n        readonly document: PromptPresetInput;\n    };\n}',
+    declaration: 'export interface SessionDefaultsPreviewRequest {\n    readonly workspaceId?: WorkspaceId;\n    readonly route?: ModelRoute;\n    readonly kit?: string | null;\n    readonly settings?: SessionDefaultsSettings;\n    readonly capabilities?: CapabilityLayerChanges;\n    readonly draftKit?: {\n        readonly id: string;\n        readonly document: ScenarioKit;\n    };\n    readonly draftPromptPreset?: {\n        readonly id: string;\n        readonly document: PromptPresetInput;\n    };\n}',
   },
   {
     name: 'SessionDefaultsSaveRequest',

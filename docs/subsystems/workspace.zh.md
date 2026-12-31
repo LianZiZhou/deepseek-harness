@@ -358,7 +358,7 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  * @returns the project, its root, and the items sorted by kind and name.
  * @throws RemoteError for an unknown Workspace, an invalid day count, or an invalid shared layer.
  */
-@Remote('list') async list(request: CapabilityListRequest): Promise<CapabilityListValue>
+@Remote('list') list(request: CapabilityListRequest): Promise<CapabilityListValue>
 
 /**
  * Set the library-wide switch of several items. New Sessions use the result; with `applyNow`, every live Session
@@ -377,6 +377,22 @@ async effective(session: Session): Promise<EffectiveCapabilities>
  * @throws RemoteError for an unknown Workspace, an invalid item name, or an invalid existing shared layer, before any write.
  */
 @Remote('setProjectOverride') async setProjectOverride(request: CapabilityOverrideRequest): Promise<void>
+
+/**
+ * 读取各分组和各工作区保存在本机的全部开关。已删除的分组和工作区不列出，它们保存的层也不生效。
+ * @returns 不为空的层，以及保存时需要的版本。
+ */
+@Remote('layers') layers(): Promise<CapabilityLayersValue>
+
+/**
+ * 一次保存多个分组和工作区的改动，要么全部写入，要么一项也不写入。新会话使用新的结果，已有的会话不变；
+ * 有会话在运行的项目随即启动或停止它自己的 MCP 服务器。
+ * @param request - 整层替换的改动，以及编辑所依据的版本。
+ * @returns 保存之后的内容。
+ * @throws RemoteError `capability-library/layers-conflict`、`capability-library/unknown-group`、
+ * `capability-library/unknown-workspace` 或 `capability-library/invalid-name`，均在写入之前。
+ */
+@Remote('saveLayers') async saveLayers(request: CapabilityLayersSaveRequest): Promise<CapabilityLayersValue>
 
 /**
  * 按本次发现结果修改一个技能开关层，过滤已消失、同名、来源变化及无需写入的项。
@@ -667,10 +683,26 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 registerSessionLayer(provider: CapabilitySessionLayerProvider): () => void
 
 /**
+ * 提供分组层的位置。没有登记时，分组层低于项目自己的两层。登记和取消登记都会立即重新读取。
+ * @param read - 读取当前的位置；同步运行，不能抛出错误。它的结果改变之后，登记方调用 {@link refreshLayers}。
+ * @returns 取消登记的函数。
+ * @throws Error 已经有登记时。
+ */
+registerLayerOrder(read: () => CapabilityLayerOrder): () => void
+
+/**
+ * 重新读取分组层的位置、分组和成员。有变化时发出 `capability-library/changed`，并让有会话在运行的项目启动或停止它自己的
+ * MCP 服务器；已有会话的技能和 MCP 服务器不变。
+ * @returns 全部项目处理完之后完成；失败只写日志。
+ */
+async refreshLayers(): Promise<void>
+
+/**
  * 列出一个假设的新会话会有的全部技能和 MCP 服务器，以及各自由哪一层决定。不读写任何会话，也不启动服务器。
- * @param request - 会话所在的工作区，以及代替已登记的会话层使用的各层，从低到高。
+ * @param request - 会话所在的工作区，代替已登记的会话层使用的各层，以及尚未保存的改动。
  * @returns 每一项的结果，与 {@link list} 的次序相同。
- * @throws RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。
+ * @throws RemoteError `capability-library/unknown-workspace`、`capability-library/unknown-group`、
+ * `capability-library/invalid-name` 或 `capability-library/invalid-shared-layer`。
  */
 async previewSession(request: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]>
 
@@ -1545,6 +1577,27 @@ resolveBySession(sessionId: SessionId): Workspace | undefined
 Types: [SessionId](core.zh.md)
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="capability-library-events"></a>
+
+### `capability-library/*` events
+
+<a id="capability-librarychanged--emit"></a>
+
+#### `capability-library/changed` — emit
+
+全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
+
+```ts cordis-catalog
+/**
+ * 全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。
+ * 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
+ * @mode emit
+ */
+'capability-library/changed'(): void
+```
+
+Source: [`packages/workspace/capability-library/src/types.ts`](../../packages/workspace/capability-library/src/types.ts)
 
 <a id="workspace-events"></a>
 

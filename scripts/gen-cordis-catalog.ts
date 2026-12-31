@@ -325,6 +325,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'prompt-preset': 'prompt-presets.md',
   'scenario-kit': 'prompt-presets.md',
   'session-defaults': 'prompt-presets.md',
+  'capability-library': 'workspace.md',
   'api-authorization': 'credentials.md',
   'api-session': 'session.md',
   'approval': 'approval.md',
