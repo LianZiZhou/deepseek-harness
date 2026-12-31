@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/preset/session-defaults/README.md
 /:
-  en: e084e4bccb0d43c9
-  zh: c7772a7206e9bd8d
+  en: ec709564adcc01a0
+  zh: f2496de6e41832e4
 /deepseek-ai-dsh-session-defaults:
   en: 33f1d4e45afc6dac
   zh: 647e760a0dbd40b3
 /deepseek-ai-dsh-session-defaults/summary:
-  en: 298182c34777c5c1
-  zh: c63370f1f184429f
+  en: bf43c3b27a979b83
+  zh: b2e19a7178fa3a52
 /deepseek-ai-dsh-session-defaults/table-of-contents:
   en: d152484eb41ac6b4
   zh: f14f34fce35a8d90
@@ -18,23 +18,29 @@
   en: ce0198747bc3ddfc
   zh: 8e44ad7545411048
 /deepseek-ai-dsh-session-defaults/use-this-package/configure:
-  en: 36799a110c9b4704
-  zh: 9eec730cc899b47f
+  en: 86ddb149567a20b9
+  zh: 1b34e1e37263bed2
 /deepseek-ai-dsh-session-defaults/use-this-package/combine-the-layers:
-  en: 271335e3bf58b751
-  zh: f26090983a359d8a
+  en: f934ff7acc09c317
+  zh: c8985d12dfbccc01
+/deepseek-ai-dsh-session-defaults/use-this-package/set-a-kit-as-a-default:
+  en: 12d937e1f2184d87
+  zh: 526b2c65a5096ccb
+/deepseek-ai-dsh-session-defaults/use-this-package/preview-a-new-session:
+  en: aead9df7a36d84d1
+  zh: 0e2cc1105ea0404e
 /deepseek-ai-dsh-session-defaults/use-this-package/know-when-a-value-applies:
-  en: b5814d68a835fecf
-  zh: c17bb8643bca635b
+  en: ee11a07954e1103d
+  zh: 6b351555db8cd714
 /deepseek-ai-dsh-session-defaults/understand-the-implementation:
-  en: fe7d75ce0866946d
-  zh: 273e41c4f2418b4c
+  en: 08c708c7adf4c521
+  zh: 8cf3a0ac014df3ee
 /deepseek-ai-dsh-session-defaults/understand-the-implementation/source-map:
-  en: f06e20e32464f9f5
-  zh: 614a7d94774194f8
+  en: c7d5214f35e5907c
+  zh: 371fbcf29e33d0b7
 /deepseek-ai-dsh-session-defaults/further-exploration:
-  en: c600add9e7fe3654
-  zh: 11b1b98dcee510ba
+  en: 86d9fe5038090e75
+  zh: 2426d074b8315de6
 /deepseek-ai-dsh-session-defaults/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -42,17 +48,17 @@
   en: 77954a3564312383
   zh: 5559b868f3537bcb
 /deepseek-ai-dsh-session-defaults/model-experience/session-start/what-the-model-sees:
-  en: 12ecd60d114328d1
-  zh: 0d229e50a56cbd8c
+  en: 286d467400ced1ed
+  zh: 2ac8bd64ba965ef3
 /deepseek-ai-dsh-session-defaults/model-experience/session-start/token-effect:
-  en: 7360216f2f912cfc
-  zh: 64f573bce1db1b4d
+  en: 35117321c3f007e8
+  zh: e7f8964c697e9973
 /deepseek-ai-dsh-session-defaults/model-experience/session-start/kv-cache-effect:
-  en: 40f6c793a9554b12
-  zh: 258b92a56d12497a
+  en: 2e99f76ce8a30e05
+  zh: 04ff64c0962dafa2
 /deepseek-ai-dsh-session-defaults/known-limitations-and-deferred-work:
-  en: ef2b54737436fbcd
-  zh: 9a2489d81515219f
+  en: 4d143308823c7b20
+  zh: a4c4594838189339
 /deepseek-ai-dsh-session-defaults/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 9c6918ce849f6c93

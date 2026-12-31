@@ -24,14 +24,17 @@
   en: 1d6a730b07b04824
   zh: a1f0c6f806e85817
 /deepseek-ai-dsh-prompt-presets/use-this-package/choose-presets-for-a-session:
-  en: 4a2eefb99cac09d6
-  zh: 44c31deb969b449f
+  en: d2ed3e2a2d1de1b3
+  zh: 94f105703662e828
 /deepseek-ai-dsh-prompt-presets/use-this-package/select-by-model-automatically:
   en: fa3d3b2beb32ac4d
   zh: fa192485901beb74
 /deepseek-ai-dsh-prompt-presets/use-this-package/stack-several-presets:
-  en: 815c978b794cfd02
-  zh: fe392b8a02ec7a75
+  en: 6ca41d5c01cadebd
+  zh: 602c087bc3dbc833
+/deepseek-ai-dsh-prompt-presets/use-this-package/add-presets-from-another-plugin:
+  en: 57827e5d7bcf8527
+  zh: 4bac2778ed025857
 /deepseek-ai-dsh-prompt-presets/use-this-package/preview-before-committing:
   en: 29b576f5fcce0753
   zh: 08f145b14e3b4ec7
@@ -45,8 +48,8 @@
   en: 14cbbbfc0ed231c6
   zh: 82d07e98b263f477
 /deepseek-ai-dsh-prompt-presets/understand-the-implementation/source-map:
-  en: 8af679cdcfcc8936
-  zh: 59b082988e7832db
+  en: 3b12764febe762a4
+  zh: 5d90cb1d85f37dbf
 /deepseek-ai-dsh-prompt-presets/understand-the-implementation/the-committed-prompt-check:
   en: 9ce9d827148c5330
   zh: f708ee5c5fd317b7

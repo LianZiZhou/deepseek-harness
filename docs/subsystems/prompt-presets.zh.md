@@ -181,6 +181,30 @@ interface PromptPresetStackItem {
 }
 ```
 
+其他插件可以通过 `registerDefaultsSource` 为顶层会话添加预设；[新会话默认值](../../packages/preset/session-defaults/README.zh.md)和[场景套装](../../packages/preset/scenario-kits/README.zh.md)就是这样做的。[README](../../packages/preset/prompt-presets/README.zh.md#add-presets-from-another-plugin) 说明何时读取来源，以及它的预设怎样与匹配的预设组合。
+
+```ts type-equiv
+/** 新会话默认值为一个会话添加的模板。 */
+interface PromptTemplateDefaults {
+  /** `replace` 不再使用按模型匹配的模板和部署默认模板，`append` 在它们之外添加。 */
+  readonly mode: 'replace' | 'append'
+  /** 添加的模板 id；应用顺序仍由模板自己的 `order` 决定。 */
+  readonly templates: readonly string[]
+}
+```
+
+```ts type-equiv
+/** 一次模板解析的完整结果。 */
+interface PromptTemplateStackExplanation {
+  /** 会话运行的模板，按应用顺序。 */
+  readonly active: readonly PromptTemplateStackEntry[]
+  /** 没有运行的模板和原因。 */
+  readonly dropped: readonly DroppedPromptTemplate[]
+  /** 新会话默认值添加了、但没有保存或已停用的模板 id。 */
+  readonly unusable: readonly string[]
+}
+```
+
 ## 警告
 
 预设未能按原样完成的一切，都以判别式加上定位它的规则或小节的形式传递，绝不是句子：产品文案由 locale（语言环境）拥有，因此由客户端根据编码渲染措辞。`detail` 只携带不可本地化的引擎文本，例如正则表达式编译器的消息，并按原样展示。
