@@ -23,6 +23,9 @@
 /deepseek-ai-dsh-host-webserver/use-this-package/serving-https:
   en: 90352948bfdc1d99
   zh: 35d148bf3bfcf76f
+/deepseek-ai-dsh-host-webserver/use-this-package/serving-a-listener-owned-by-another-process:
+  en: 25fe94c306f89f89
+  zh: c368a275733f8fe7
 /deepseek-ai-dsh-host-webserver/use-this-package/registering-routes:
   en: cf35827f67a2b78f
   zh: f2259e857335d48f
@@ -30,8 +33,8 @@
   en: ecf4c346b11aa753
   zh: 55624b920b06e405
 /deepseek-ai-dsh-host-webserver/use-this-package/behavior-under-failure:
-  en: 1bfff905b600f694
-  zh: 73f3b7704af686dc
+  en: 7adae06adc57b39d
+  zh: ace1d3c951603df3
 /deepseek-ai-dsh-host-webserver/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: 4ed0861911abaf5d
@@ -39,11 +42,11 @@
   en: 66e4cf637f553ddf
   zh: 47d6d5ea8f7c3ac8
 /deepseek-ai-dsh-host-webserver/understand-the-implementation/matching-and-lifecycle:
-  en: 8589aba0cbaa1c76
-  zh: babf3b27b0cdb35e
+  en: 9f799192248cd4a0
+  zh: 7982f0816e30ce24
 /deepseek-ai-dsh-host-webserver/understand-the-implementation/source-map:
-  en: 74d52603280aad0d
-  zh: caf86b42a134b829
+  en: 29aec08219a215c9
+  zh: 82e42f82d8d0d563
 /deepseek-ai-dsh-host-webserver/further-exploration:
   en: 75eae86778f0fc15
   zh: d87775b660e58c9f

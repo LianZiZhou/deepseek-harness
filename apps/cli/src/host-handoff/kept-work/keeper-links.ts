@@ -50,7 +50,12 @@ export class KeeperLinks {
       if (!parsed.success) return
       const message = parsed.data
       if (message.type === 'keepers') for (const keeper of message.keepers) this.announced.set(keeper.keeper, keeper)
-      else if (message.type === 'keeper-gone') this.ends.get(message.keeper)?.gone()
+      else if (message.type === 'keeper-gone') {
+        // It can end before this Host connects to it.
+        const announced = this.announced.get(message.keeper)
+        if (announced !== undefined) this.announced.set(message.keeper, { ...announced, lost: true })
+        this.ends.get(message.keeper)?.gone()
+      }
       else if (message.keeper === undefined) this.follower?.(message.frame)
       else this.ends.get(message.keeper)?.receive(message.frame)
     })

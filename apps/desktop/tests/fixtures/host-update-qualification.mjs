@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { installDesktopUpdateTaskControl } from '../../../desktop-host/lib/types/update-tasks.js'
+import { installDesktopUpdateTaskControl } from '@deepseek-ai/dsh/host-handoff'
 import { desktopActiveWork } from '../../lib/types/update-idle.js'
 import { ready } from './host-update-control.mjs'
 

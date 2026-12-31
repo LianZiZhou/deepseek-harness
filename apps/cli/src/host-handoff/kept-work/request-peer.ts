@@ -1,6 +1,7 @@
 /** Correlated requests in both directions over one lossless, ordered message channel. */
 
 import { randomUUID } from 'node:crypto'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 
 const frameSchema = z.discriminatedUnion('type', [
@@ -38,7 +39,7 @@ export type RequestHandlers<Requests extends RequestSet> = {
  */
 export function answerRequests<Requests extends RequestSet>(requests: Requests, handlers: RequestHandlers<Requests>): PeerHandler {
   return (method, params) => new Promise((resolve) => {
-    if (!Object.hasOwn(requests, method)) throw new Error(`unknown request "${method}"`)
+    if (!Object.hasOwn(requests, method)) throw new HarnessError(`unknown request "${method}"`, 'KEPT_WORK_REQUEST_UNKNOWN')
     const request = requests[method] as Requests[string]
     const handler = handlers[method] as (value: unknown) => unknown
     resolve(handler(request.params.parse(params)))
@@ -46,10 +47,9 @@ export function answerRequests<Requests extends RequestSet>(requests: Requests, 
 }
 
 /** The other side stopped answering, or this side stopped asking; the outcome of a pending request is unknown. */
-export class PeerGoneError extends Error {
+export class PeerGoneError extends HarnessError {
   constructor(message: string) {
-    super(message)
-    this.name = 'PeerGoneError'
+    super(message, 'KEPT_WORK_PEER_GONE')
   }
 }
 
@@ -83,7 +83,7 @@ export class RequestPeer {
     if (pending === undefined) return
     this.pending.delete(frame.id)
     if (frame.type === 'result') pending.resolve(frame.value)
-    else pending.reject(new Error(frame.message))
+    else pending.reject(new HarnessError(frame.message, 'KEPT_WORK_REQUEST_REJECTED'))
   }
 
   /**

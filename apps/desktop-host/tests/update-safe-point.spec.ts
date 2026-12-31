@@ -1,9 +1,10 @@
 /** Step holds and Session parking across two Host runs over the same directories. */
-import { rm } from 'node:fs/promises'
+import { cp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { parkedSessionsDomain, type AdoptedWork } from '@deepseek-ai/dsh/host-handoff'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
 import {
@@ -354,4 +355,111 @@ it.each([
   expect(second.calls).toHaveLength(0)
   expect(turnEnds(continued)).toEqual([PARKED, 'completed', 'completed'])
   expect(second.ctx.goals.get(continued)).toMatchObject({ id: goal.id, roundsStarted: 2 })
+})
+
+/** 在续跑已写入日志、暂存记录尚未删除时复制整个安装目录，相当于该 Host 此刻崩溃后留下的磁盘状态。 */
+async function resumeAndCrash(root: string, script: Script, options: Parameters<typeof boot>[2] = {}) {
+  const crashed = await installation()
+  const adopted = { adoptJobs: () => cp(root, crashed, { recursive: true }) } as Partial<AdoptedWork> as AdoptedWork
+  const host = await boot(root, script, { ...options, adopted })
+  await host.control('resume')
+  expect(await storedRecords(crashed)).toContain(SESSION)
+  expect(await storedRecords(root)).not.toContain(SESSION)
+  return { host, crashed }
+}
+
+it('continues a stopped turn once more when the Host crashed before its first step', async () => {
+  const root = await installation()
+  const first = await boot(root, [toolStep()])
+  await holdAfterTool(first, await first.create())
+  await parkAndStop(first)
+  const { host: second, crashed } = await resumeAndCrash(root, [textResponse('Released.')])
+  await settledAgent(second)
+
+  const third = await boot(crashed, [textResponse('Released.')])
+  await third.control('resume')
+  const agent = await settledAgent(third)
+  expect(third.calls).toHaveLength(0)
+  expect(third.adapter.requests).toHaveLength(1)
+  expect(conversation(third.adapter.requests[0])).toEqual(conversation(second.adapter.requests[0]))
+  expect(turnEnds(agent)).toEqual([PARKED, 'interrupted', 'completed'])
+  expect(await storedRecords(crashed)).not.toContain(SESSION)
+})
+
+it('keeps the queue order and delivers each message once after a crash during resume', async () => {
+  const root = await installation()
+  const first = await boot(root, [])
+  const parked = await first.create()
+  await first.control('hold')
+  parked.followup(say('Prepare the release'))
+  await first.waitForActivity(HELD)
+  parked.followup(say('Announce it'))
+  parked.followup(say('Archive it'))
+  await parkAndStop(first)
+  const replies = () => [textResponse('Prepared.'), textResponse('Announced.'), textResponse('Archived.')]
+  const { host: second, crashed } = await resumeAndCrash(root, replies())
+  await settledAgent(second)
+
+  const third = await boot(crashed, replies())
+  await third.control('resume')
+  const agent = await settledAgent(third)
+  expect(third.adapter.requests).toHaveLength(3)
+  expect(conversation(third.adapter.requests[2])).toEqual(conversation(second.adapter.requests[2]))
+  expect(agent.inbox.nextTurn).toEqual([])
+})
+
+it('continues a goal after a crash during resume', async () => {
+  const root = await installation()
+  const first = await boot(root, [toolStep()], { goals: true })
+  const parked = await first.create()
+  const goal = first.ctx.goals.create(parked, { objective: 'Ship the release', maxGoalRounds: 2 })
+  const call = await first.waitForCall(0)
+  await first.control('hold')
+  call.resolve(undefined)
+  await first.waitForActivity(HELD)
+  await parkAndStop(first)
+  const rounds = () => [textResponse('First round.'), textResponse('Second round.')]
+  const { crashed } = await resumeAndCrash(root, rounds(), { goals: true })
+
+  const third = await boot(crashed, rounds(), { goals: true })
+  await third.control('resume')
+  await vi.waitFor(() => { expect(third.adapter.requests).toHaveLength(2) })
+  expect(third.ctx.goals.get(await settledAgent(third))).toMatchObject({ id: goal.id, roundsStarted: 2 })
+})
+
+it('does not run a step again when the record outlived its continued turn', async () => {
+  const root = await installation()
+  const first = await boot(root, [toolStep()])
+  await holdAfterTool(first, await first.create())
+  await parkAndStop(first)
+  const records = await storedRecords(root)
+  const second = await boot(root, [textResponse('Released.')])
+  await second.control('resume')
+  await settledAgent(second)
+  await second.stop()
+  await writeFile(join(root, 'storage', `${parkedSessionsDomain.name}.json`), records)
+
+  const third = await boot(root, [])
+  await third.control('resume')
+  expect(third.adapter.requests).toHaveLength(0)
+  expect(await storedRecords(root)).not.toContain(SESSION)
+})
+
+it.each([
+  { mode: 'refuses in strict mode', strict: true, ends: [] },
+  { mode: 'goes on without it', strict: false, ends: [PARKED] },
+])('$mode to park beside a terminal that no later Host can continue', async ({ strict, ends }) => {
+  const host = await boot(await installation(), [toolStep()], { strict })
+  host.ctx.provide('subprocess', { hasRunningTerminals: () => true } as never)
+  const agent = await host.create()
+  agent.followup(say('Prepare the release'))
+  const call = await host.waitForCall(0)
+  await host.control('hold')
+  call.resolve(undefined)
+  await host.waitForActivity({ ...HELD, terminals: true, ending: { tasks: 0, terminals: true } })
+  await host.control('lock')
+  const parking = host.control('park')
+  if (strict) await expect(parking).rejects.toMatchObject({ code: 'DESKTOP_UPDATE_WORK_RUNNING' })
+  else await parking
+  expect(turnEnds(agent)).toEqual(ends)
 })

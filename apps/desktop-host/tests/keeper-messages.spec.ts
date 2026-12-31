@@ -5,10 +5,10 @@ import type { HandedOverJob, JobChunk, JobId, JobOutcome } from '@deepseek-ai/ds
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { WorkKeeper } from '../src/kept-work/keeper.ts'
-import { KeeperLinks, type KeeperChannel } from '../src/kept-work/keeper-links.ts'
-import { followerRequests, keeperRequests, type KeptUnits } from '../src/kept-work/messages.ts'
-import { answerRequests, PeerGoneError, RequestPeer, type PeerFrame, type RequestHandlers } from '../src/kept-work/request-peer.ts'
+import {
+  answerRequests, followerRequests, keeperRequests, KeeperLinks, PeerGoneError, RequestPeer, WorkKeeper,
+  type KeeperChannel, type KeptUnits, type PeerFrame, type RequestHandlers,
+} from '@deepseek-ai/dsh/host-handoff'
 
 afterEach(() => { vi.useRealTimers() })
 

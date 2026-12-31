@@ -5,11 +5,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { HandedOverTerminal } from '@deepseek-ai/dsh-api-terminal-controller'
 import type { WebTerminalInfo } from '@deepseek-ai/dsh-api-terminal-controller/types'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { AdoptedJobHandle, JobId, JobOutcome, JobTransferRecord } from '@deepseek-ai/dsh-jobs'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SubprocessOutcome, SubprocessTerminalHandle } from '@deepseek-ai/dsh-subprocess'
 import type { WorkKeeper } from './keeper.ts'
-import type { KeeperLinks } from './keeper-links.ts'
+import { DesktopUpdateTaskError } from '../update-task-error.ts'
+import type { AnnouncedKeeper, KeeperLinks } from './keeper-links.ts'
 import { followerRequests, keeperRequests, keptUnitsSchema, type KeptUnits, type TerminalKey } from './messages.ts'
 import { answerRequests, PeerGoneError, RequestPeer } from './request-peer.ts'
 import { transferableJobs } from './transferable.ts'
@@ -88,7 +90,7 @@ class KeptTerminal implements SubprocessTerminalHandle {
 
   /** Publish the exit state of a terminal that ended in the keeper. */
   ended(info: WebTerminalInfo): void {
-    this.end(info.state === 'failed' ? new Error(info.error ?? 'Terminal failed') : { exitCode: info.exitCode, signal: null })
+    this.end(info.state === 'failed' ? new HarnessError(info.error ?? 'Terminal failed', 'KEPT_WORK_TERMINAL_FAILED') : { exitCode: info.exitCode, signal: null })
   }
 }
 
@@ -175,7 +177,7 @@ class KeeperConnection {
   /** Refusing a report of a job that was returned makes the keeper repeat it to the next Host. */
   private followed(id: JobId): FollowedJob {
     const job = this.jobs.get(id)
-    if (job === undefined) throw new Error(`job ${id} is not followed here`)
+    if (job === undefined) throw new HarnessError(`job ${id} is not followed here`, 'KEPT_WORK_UNKNOWN')
     return job
   }
 
@@ -250,13 +252,33 @@ class KeeperConnection {
     this.peer.close(error)
     for (const { done } of this.jobs.values()) done.resolve(LOST)
     this.jobs.clear()
-    for (const terminal of this.terminals.values()) terminal.end(new Error('The process of this terminal ended with an earlier version of the application'))
+    for (const terminal of this.terminals.values()) {
+      terminal.end(new HarnessError('The process of this terminal ended with an earlier version of the application', 'KEPT_WORK_LOST'))
+    }
     this.terminals.clear()
   }
 }
 
 /** A job no registry of this process lists yet; without a connection its keeper is gone. */
 interface WaitingJob { readonly unit: KeptJobUnit; readonly connection: KeeperConnection | undefined }
+
+/**
+ * Check the announced keepers before the application starts, without contacting them or ending their work.
+ * @param keepers - announced keepers; those that already ended are ignored.
+ * @returns why this version cannot continue one of them; undefined when it can continue all.
+ */
+export function incompatibleKeepers(keepers: readonly AnnouncedKeeper[]): string | undefined {
+  for (const { keeper, units, lost } of keepers) {
+    if (!lost && !keptUnitsSchema.safeParse(units).success) return `keeper ${String(keeper)} describes its work in an unknown format`
+  }
+  return undefined
+}
+
+/** How {@link AdoptedWork} treats a keeper it cannot continue. */
+export interface AdoptedWorkOptions {
+  /** Fail {@link AdoptedWork.connect} and leave every keeper's work running, instead of ending that keeper's work. */
+  readonly strict?: boolean
+}
 
 /** Everything this Host continues from earlier Host processes. */
 export class AdoptedWork {
@@ -266,33 +288,44 @@ export class AdoptedWork {
   /**
    * @param ctx - booted Host context.
    * @param links - relayed connections to the keepers Main announced.
+   * @param options - treatment of a keeper that cannot be continued.
    */
-  constructor(private readonly ctx: Context, private readonly links: KeeperLinks) {}
+  constructor(private readonly ctx: Context, private readonly links: KeeperLinks, private readonly options: AdoptedWorkOptions = {}) {}
 
   /**
    * Take the place of the previous Host at every keeper and continue its terminals. Runs before the windows load,
-   * because they reattach their terminals by id at once. A keeper that cannot be continued ends its work.
+   * because they reattach their terminals by id at once. A keeper that cannot be continued ends its work, unless the
+   * options are strict.
    * @returns after every terminal is listed or was given up; failures are logged.
+   * @throws {@link DesktopUpdateTaskError} `DESKTOP_UPDATE_KEEPER_INCOMPATIBLE` in strict mode when a keeper cannot be
+   * continued; no terminal is followed then, and another Host can still take this one's place.
    */
   async connect(): Promise<void> {
-    await Promise.all(this.links.keepers.map(async ({ keeper, units, lost }) => {
-      if (lost) { this.reportLost(units); return }
+    const keepers = await Promise.all(this.links.keepers.map(async ({ keeper, units, lost }) => {
+      if (lost) return { units }
       const connection = new KeeperConnection(this.links, keeper)
-      let listed: KeptUnits
       try {
-        listed = await connection.list()
+        return { units, connection, listed: await connection.list() }
       } catch (error) {
+        // One that ended meanwhile has nothing left to continue.
+        if (this.options.strict === true && !this.links.keepers.some(known => known.keeper === keeper && known.lost)) {
+          throw new DesktopUpdateTaskError(
+            `desktop update: keeper ${String(keeper)} cannot be continued`, 'DESKTOP_UPDATE_KEEPER_INCOMPATIBLE', { cause: error },
+          )
+        }
         this.ctx.logger.warn(`desktop update: keeper ${String(keeper)} cannot be continued; its commands and terminals end`, error)
         connection.send('abandon', {})
-        this.reportLost(units)
-        return
+        return { units }
       }
+    }))
+    await Promise.all(keepers.map(async ({ units, connection, listed }) => {
+      if (connection === undefined) { this.reportLost(units); return }
       this.connections.push(connection)
       this.waiting.push(...listed.jobs.map(unit => ({ unit, connection })))
       const controller = this.ctx.get('terminalController')
       await Promise.all(listed.terminals.map(async (key) => {
         try {
-          if (controller === undefined) throw new Error('no terminal controller is loaded')
+          if (controller === undefined) throw new HarnessError('no terminal controller is loaded', 'KEPT_WORK_UNCLAIMED')
           await connection.followTerminal(controller, key)
         } catch (error) {
           this.ctx.logger.warn(`desktop update: terminal "${key.id}" cannot be continued`, error)
@@ -322,7 +355,9 @@ export class AdoptedWork {
       const { id, owner } = record
       try {
         if (owner !== undefined && this.ctx.get('agents')?.get(owner) === undefined) {
-          if (child || await resolveRoot(owner) === undefined) throw new Error(`its session "${owner}" is not running`)
+          if (child || await resolveRoot(owner) === undefined) {
+            throw new HarnessError(`its session "${owner}" is not running`, 'KEPT_WORK_UNCLAIMED')
+          }
         }
         if (connection !== undefined) await connection.followJob(jobs, id)
         else jobs.adopt(record, () => ({ cancel: () => {}, done: Promise.resolve(LOST) }))

@@ -1,7 +1,8 @@
 /**
  * Carries stopped turns and queued input across a Host restart. Parking stores one record per Session after its turn
- * ended at a step boundary; the next Host process continues each Session from its log and deletes the record first, so
- * a Session continues at most once.
+ * ended at a step boundary. The next Host process writes each continued turn to the Session log while the step gate is
+ * closed, and deletes the records before it opens the gate. A process that ends in between leaves a turn without a step,
+ * which the following process recognizes and continues again, so no step runs twice.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -10,12 +11,13 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-goal'
 import type { GoalId, GoalRef } from '@deepseek-ai/dsh-goal/types'
-import { SESSION_FORMAT_VERSION, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionEvent, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
 import { defineDomain, type Domain, type DomainTableSpec, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { agentPlacement } from './agent-placement.ts'
-import type { HeldStep, SafePointGate } from './safe-point.ts'
+import { HANDOFF_FORMATS } from './formats.ts'
+import { PARK_CAUSE, type HeldStep, type SafePointGate } from './safe-point.ts'
 import { hasQueuedInput, inspectUpdateActivity } from './update-activity.ts'
 import { DesktopUpdateTaskError } from './update-task-error.ts'
 
@@ -70,7 +72,7 @@ const sessionsTable: DomainTableSpec<SessionId, ParkedSession> = {
 /** Records of the Sessions parked by the latest update, keyed by Session. */
 export const parkedSessionsDomain = defineDomain({
   name: 'desktop_parked_sessions',
-  version: 1,
+  version: HANDOFF_FORMATS.parkedSessions,
   tables: { sessions: sessionsTable },
 })
 
@@ -101,15 +103,16 @@ export class ParkedSessions {
    * losing Session work. A failure leaves no record and continues every stopped turn, which then waits at the gate
    * again.
    * @param lock - admission lock the caller holds; losing it fails the operation.
+   * @param strict - also refuse while a terminal runs that no later Host can continue.
    * @returns after all records are stored and all Session logs are flushed.
    * @throws {@link DesktopUpdateTaskError} `DESKTOP_UPDATE_WORK_RUNNING` when a turn is between boundaries, a
    * subagent is reporting its result, or a maintenance task or background work runs; nothing changed then.
    */
-  async park(lock: AbortSignal): Promise<void> {
+  async park(lock: AbortSignal, strict = false): Promise<void> {
     // Held before the inspection: a child that settled afterwards would notify a parent whose record is stored.
     const releaseSettlements = this.ctx.get('subagents')?.holdSettlements()
     try {
-      await this.parkAgents(lock)
+      await this.parkAgents(lock, strict)
     } catch (error) {
       releaseSettlements?.()
       throw error
@@ -117,11 +120,11 @@ export class ParkedSessions {
     this.releaseSettlements = releaseSettlements
   }
 
-  private async parkAgents(lock: AbortSignal): Promise<void> {
+  private async parkAgents(lock: AbortSignal, strict: boolean): Promise<void> {
     await this.withRecords(async (table) => {
       const activity = await inspectUpdateActivity(this.ctx, this.gate)
       lock.throwIfAborted()
-      if (activity.agents !== activity.held || activity.ending.tasks > 0) {
+      if (activity.agents !== activity.held || activity.ending.tasks > 0 || (strict && activity.ending.terminals)) {
         throw new DesktopUpdateTaskError('desktop update: work that cannot be parked is still running', 'DESKTOP_UPDATE_WORK_RUNNING')
       }
       const agents = this.ctx.agents.list().filter(agent => agentPlacement(this.ctx, agent) !== undefined)
@@ -151,7 +154,7 @@ export class ParkedSessions {
    * day ago. One that fails to load is logged; a root keeps its record for the next call, and the parent of a subagent
    * is told that no result will follow.
    * @param adopt - lists kept jobs once their owners are live; continued turns do not enter a step before it settles.
-   * @returns after every continued turn has started and every skipped record is deleted.
+   * @returns after every continued turn is logged and the records of continued and skipped Sessions are deleted.
    */
   async resume(adopt: (resolveRoot: (id: SessionId) => Promise<Agent | undefined>) => Promise<void>): Promise<void> {
     try {
@@ -160,13 +163,14 @@ export class ParkedSessions {
         // Continued turns wait before their first step until all Sessions are live, so no subagent can finish while its
         // parent is still missing.
         this.gate.pin()
+        const continued: SessionId[] = []
         try {
           const depths = [...new Set(records.map(([, { child }]) => child?.depth ?? 0))].sort((a, b) => a - b)
           for (const depth of depths) {
             // Together: the previous process held all of these Sessions in memory at once.
             await Promise.all(records.filter(([, { child }]) => (child?.depth ?? 0) === depth).map(async ([sessionId, record]) => {
               try {
-                await this.resumeSession(table, sessionId, record)
+                if (await this.resumeSession(table, sessionId, record)) continued.push(sessionId)
               } catch (error) {
                 this.ctx.logger.warn(`desktop update: parked session "${sessionId}" could not continue`, error)
               }
@@ -174,7 +178,11 @@ export class ParkedSessions {
           }
           await adopt(id => this.resolveRoot(id))
         } finally {
-          this.gate.release()
+          // A stopping Host must not run a step of a turn whose record stays for the next process.
+          if (!this.stopping.aborted) {
+            await this.forgetContinued(table, continued)
+            this.gate.release()
+          }
         }
       })
     } finally {
@@ -274,23 +282,36 @@ export class ParkedSessions {
     }
   }
 
-  private async resumeSession(table: ParkedTable, sessionId: SessionId, record: ParkedSession): Promise<void> {
-    if (Date.now() - record.parkedAt > RECORD_LIFETIME_MS) { await this.forget(table, sessionId, 'the record expired'); return }
-    if (record.sessionFormat !== SESSION_FORMAT_VERSION) { await this.forget(table, sessionId, 'the Session format changed'); return }
+  /**
+   * Delete the records of continued Sessions while their turns still wait at the gate. A record that survives is
+   * skipped later, because the log then holds a step newer than it.
+   */
+  private async forgetContinued(table: ParkedTable, continued: readonly SessionId[]): Promise<void> {
+    try { await table.deleteMany(continued) }
+    catch (error) { this.ctx.logger.warn('desktop update: records of continued sessions remain stored', error) }
+  }
+
+  /** Continue one Session; false when its record was skipped and deleted. */
+  private async resumeSession(table: ParkedTable, sessionId: SessionId, record: ParkedSession): Promise<boolean> {
+    if (Date.now() - record.parkedAt > RECORD_LIFETIME_MS) return this.forget(table, sessionId, 'the record expired')
+    if (record.sessionFormat !== SESSION_FORMAT_VERSION) return this.forget(table, sessionId, 'the Session format changed')
     const root = await this.resolveRoot(record.child?.root ?? sessionId)
-    if (root === undefined) { await this.forget(table, sessionId, 'the Session no longer exists'); return }
+    if (root === undefined) return this.forget(table, sessionId, 'the Session no longer exists')
     const live = record.child === undefined ? root : this.ctx.agents.get(sessionId)
-    if (live !== undefined) { await this.continueSession(table, live, record); return }
+    if (live !== undefined) return this.continueSession(table, live, record)
     const { subagents } = this.ctx
-    let continued: boolean
+    let continued = false
     try {
-      continued = await subagents.continueChild(root, sessionId, child => this.continueSession(table, child, record), this.stopping)
+      const started = await subagents.continueChild(root, sessionId, async (child) => {
+        continued = await this.continueSession(table, child, record)
+      }, this.stopping)
+      if (!started) return await this.forget(table, sessionId, 'the subagent runs already')
     } catch (error) {
       // Its parent has been told that the subagent failed; a record would start it again later.
       if (!this.stopping.aborted) await table.delete(sessionId)
       throw error
     }
-    if (!continued) await this.forget(table, sessionId, 'the subagent runs already')
+    return continued
   }
 
   /**
@@ -309,23 +330,39 @@ export class ParkedSessions {
     return undefined
   }
 
-  private async forget(table: ParkedTable, sessionId: SessionId, reason: string): Promise<void> {
+  private async forget(table: ParkedTable, sessionId: SessionId, reason: string): Promise<false> {
     this.ctx.logger.info(`desktop update: parked session "${sessionId}" is not continued: ${reason}`)
     await table.delete(sessionId)
+    return false
   }
 
-  /** Return the recorded input to a live Agent, delete its record, and start its stopped turn. */
-  private async continueSession(table: ParkedTable, agent: Agent, record: ParkedSession): Promise<void> {
-    const unchanged = (): boolean => agent.status === 'idle'
-      && this.ctx.agents.turnBoundaryOf(agent.session).lastTurn === record.turn
-    if (unchanged()) await maintenanceFinished(agent)
-    if (!unchanged()) { await this.forget(table, agent.id, 'a newer turn exists'); return }
+  /**
+   * Return the recorded input to a live Agent and start its stopped turn, which waits at the gate. The record stays, so
+   * a process that ends before {@link forgetContinued} leaves a state this method accepts again.
+   * @returns false when the Session went on by itself; its record is deleted then.
+   */
+  private async continueSession(table: ParkedTable, agent: Agent, record: ParkedSession): Promise<boolean> {
+    const lastTurn = (): number => this.ctx.agents.turnBoundaryOf(agent.session).lastTurn
+    if (agent.status === 'idle') await maintenanceFinished(agent)
+    const turn = lastTurn()
+    const events = turn > record.turn || record.goal !== undefined ? await agent.session.readEvents() : []
+    const unchanged = (): boolean => agent.status === 'idle' && lastTurn() === turn
+    if (!unchanged() || ranSince(events, record.turn)) return this.forget(table, agent.id, 'a newer turn exists')
     if (!this.parkedHere.has(agent)) restoreInput(agent, record)
     await this.flush(agent)
     this.stopping.throwIfAborted()
-    await table.delete(agent.id)
-    // Input that arrived while the record was being deleted continued the Session.
-    if (unchanged()) this.continueAgent(agent, record)
+    // Input that arrived during the flush continued the Session.
+    if (!unchanged()) return true
+    this.continueAgent(agent, record.goal === undefined ? record : { ...record, goal: rearmedGoal(events, record.goal) })
+    try {
+      await this.flush(agent)
+    } catch (error) {
+      // Without a logged start, a later process could not tell that a step ran.
+      agent.cancel(PARK_CAUSE, { keepInbox: true })
+      await agent.whenIdle()
+      throw error
+    }
+    return true
   }
 
   /** Re-arm the goal and start the stopped turn's successor; an Agent that was idle only has its queue back. */
@@ -367,13 +404,45 @@ async function maintenanceFinished(agent: Agent): Promise<void> {
   finally { dispose() }
 }
 
-/** Queue the recorded messages the inbox lacks; Agent disposal discarded them with the previous process. */
+/**
+ * Whether a turn newer than the record entered a step or was ended by anything but its Host stopping. A turn that did
+ * neither is an unfinished continuation of the same record.
+ */
+function ranSince(events: readonly SessionEvent[], turn: number): boolean {
+  return events.some((event) => {
+    if (event.type === 'step/start') return event.data.turn > turn
+    if (event.type !== 'turn/end' || event.data.turn <= turn) return false
+    const { reason } = event.data
+    if (reason.kind !== 'aborted') return reason.kind !== 'interrupted'
+    const cause = reason.reason
+    return cause.kind !== 'disposed' && !(cause.kind === 'hook' && cause.reason === PARK_CAUSE.reason)
+  })
+}
+
+/** The recorded goal at the revision that unfinished continuations of the record left. */
+function rearmedGoal(events: readonly SessionEvent[], goal: GoalRef): GoalRef {
+  let { revision } = goal
+  for (const event of events) {
+    if (event.type !== 'goal/change' || event.data.operation !== 'resume') continue
+    if (event.data.goal.id === goal.id && event.data.goal.revision === revision + 1) revision++
+  }
+  return { id: goal.id, revision }
+}
+
+/**
+ * Queue the recorded messages ahead of newer input, in recorded order. Agent disposal discarded them with the previous
+ * process, unless an unfinished continuation has already returned some of them.
+ */
 function restoreInput(agent: Agent, record: ParkedSession): void {
   const { inbox } = agent
-  const queued = new Set([...inbox.nextStep, ...inbox.nextTurn].map(message => message.id))
-  const missing = (messages: readonly UserMessage[]): UserMessage[] => messages.filter(message => !queued.has(message.id))
-  const nextStep = missing(record.nextStep)
-  if (nextStep.length > 0) inbox.splice('next-step', 0, 0, nextStep)
-  const nextTurn = missing(record.nextTurn)
-  if (nextTurn.length > 0) inbox.splice('next-turn', 0, 0, nextTurn)
+  if (record.goal !== undefined) {
+    // The re-armed goal queues its round again.
+    for (const { id } of [...inbox.nextStep, ...inbox.nextTurn].filter(isGoalRound)) inbox.remove(id)
+  }
+  const leads = (queue: readonly UserMessage[], recorded: readonly UserMessage[]): boolean =>
+    recorded.every(({ id }, index) => queue[index]?.id === id)
+  if (leads(inbox.nextStep, record.nextStep) && leads(inbox.nextTurn, record.nextTurn)) return
+  for (const { id } of [...record.nextStep, ...record.nextTurn]) inbox.remove(id)
+  if (record.nextStep.length > 0) inbox.splice('next-step', 0, 0, [...record.nextStep])
+  if (record.nextTurn.length > 0) inbox.splice('next-turn', 0, 0, [...record.nextTurn])
 }

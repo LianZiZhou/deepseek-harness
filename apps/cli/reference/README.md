@@ -118,6 +118,19 @@ dsh web --help
 
 The production Web runner needs built package and frontend artifacts (`pnpm run build`). It prints the advertised `--public-url` when configured, otherwise the listener's bind-address URL with the listener's scheme (default `http://127.0.0.1:3080`, or `https://` when TLS is configured). The Host/Origin fence accepts the bind IP directly; a proxy or DNS authority still needs `--trusted-host`. The startup line and default-browser handoff wait for the complete Loader tree. A non-empty inherited `SSH_CONNECTION` or `SSH_TTY` suppresses browser opening, not the startup line. Immediately before a browser handoff it prints `dsh web: opening the default browser; pass --no-open to disable`; if the operating-system handoff fails, stderr names the reason and points to the startup URL while the server keeps running.
 
+<a id="web-host-handoff"></a>
+### Replace a running Web Host
+
+On a system with `SIGHUP`, start the Web profile with `DSH_WEB_HOT_UPGRADE=1 dsh web --no-open`. Send `SIGHUP` to the original `dsh` process, not to the worker shown in its readiness message. Without this setting the CLI starts the profile in its own process.
+
+The parent retains the listening port and starts a candidate from the same CLI entry. It checks protocol and storage format compatibility before asking the current Host to stop accepting work. A rejected candidate leaves the current Host in service. This command does not download an update or replace the parent.
+
+A running Agent pauses between steps. The replacement reopens its Session, restores queued input and takes control of transferable background commands and terminals. A foreground command or another operation that cannot pause can delay or prevent the handoff. A normal shutdown ends the retained processes.
+
+The port stays bound, but an established stream is not transferred. Clients reconnect. Do not automatically repeat a write whose outcome is unknown. Keep the listener address, authentication configuration and profile storage unchanged across replacements.
+
+### Shutdown and defaults
+
 Process shutdown gives the plugin tree up to five seconds to dispose. The first `SIGINT`/`SIGTERM` starts that graceful drain — `SIGTERM` is a supervisor's ordinary stop request and exits 0 on every surface, `SIGINT` reports 130; a second signal forces immediate exit. If one-shot normal completion is already stuck in disposal, the first `Ctrl+C` is the escalation and exits immediately instead of being swallowed.
 
 The base-backed modes treat the invoking directory as the default workspace root, load applicable `AGENTS.md` or `CLAUDE.md` instructions with a 65,536-byte render budget for each instruction chain, and use an in-memory SQLite session content index. The standalone `sdk-minimal` profile uses the invoking directory as its sandbox-policy root and includes `read_image`, but omits text filesystem tools, instruction discovery, and SQLite. An enabled HMR plugin watches both `cordis.patch.yml` layers (profile and home) and every `--patch` overlay file, and reapplies valid edits transactionally; without HMR, the process applies them once. A one-shot surface exits through its bounded shutdown, which disposes any live watchers.

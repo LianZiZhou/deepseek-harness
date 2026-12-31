@@ -118,6 +118,19 @@ dsh web --help
 
 生产 Web 运行器需要已构建的包和前端产物（`pnpm run build`）。配置了 `--public-url` 时打印公告地址，否则打印采用监听器协议的绑定地址 URL（默认为 `http://127.0.0.1:3080`，配置 TLS 时为 `https://`）。Host/Origin 栅栏直接接受绑定 IP；代理或 DNS authority 仍需 `--trusted-host`。启动日志与默认浏览器交接都会等待完整 Loader 配置树结算。继承的 `SSH_CONNECTION` 或 `SSH_TTY` 非空时会抑制浏览器打开，但仍打印启动 URL。浏览器交接前会打印 `dsh web: opening the default browser; pass --no-open to disable`；若操作系统交接失败，stderr 会说明原因并指向启动 URL，服务器仍继续运行。
 
+<a id="web-host-handoff"></a>
+### 替换运行中的 Web Host
+
+在支持 `SIGHUP` 的系统上，用 `DSH_WEB_HOT_UPGRADE=1 dsh web --no-open` 启动 Web profile。向最初启动的 `dsh` 进程发送 `SIGHUP`，不要发给就绪消息中的工作进程。不设置此变量时，CLI 在自身进程中启动 profile。
+
+父进程保留监听端口，从同一 CLI 入口启动候选进程。它先检查协议和存储格式兼容性，再通知当前 Host 停止接收工作。候选进程未通过检查时，当前 Host 继续服务。这项操作不下载更新，也不替换父进程。
+
+运行中的 Agent 在两个步骤之间暂停。新 Host 重新打开 Session，恢复排队的输入，并接管可移交的后台命令和终端。前台命令等不能暂停的工作可能推迟或阻止交接。正常退出会结束保留进程。
+
+交接期间端口保持监听，但已建立的流不会转移。客户端会重新连接。不要自动重试结果未知的写请求。换代前后应保持监听地址、认证配置和 profile 存储不变。
+
+### 关闭与默认设置
+
 进程关闭时，插件树最多有 5 秒完成 dispose。首次收到 `SIGINT` 或 `SIGTERM` 时会开始优雅排空：`SIGTERM` 是监督进程发出的常规停止请求，在所有运行模式下都以 0 退出；`SIGINT` 则报告 130。第二次收到信号时会立即强制退出。如果一次性运行在正常结束时已经卡在 dispose 阶段，第一次按下 `Ctrl+C` 就会直接升级为强制退出，而不会被忽略。
 
 基于 base 的模式都将运行命令时所在的目录作为默认 workspace 根目录，以每条指令链 65,536 字节的渲染预算加载适用的 `AGENTS.md` 或 `CLAUDE.md` 指令，并使用内存 SQLite 会话内容索引。独立的 `sdk-minimal` profile 把运行命令时所在的目录作为沙箱策略根目录并包含 `read_image`，但省略文本文件系统工具、指令发现与 SQLite。启用的 HMR 插件会监视 profile 与 home 两个 `cordis.patch.yml` 配置层以及每个 `--patch` overlay 文件的有效变更，并以事务方式重新应用；未启用 HMR 时只应用一次。一次性运行模式通过有界关闭流程退出，该流程会 dispose 所有实时监视器。

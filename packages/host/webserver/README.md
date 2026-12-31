@@ -56,6 +56,12 @@ Set `compression: 'gzip'` to wrap eligible socket-backed responses without chang
 
 `ctx.webServer.protocol` reads `'http:'` or `'https:'` for the bound listener, so a plugin that keys request policy — a session cookie's `Secure` flag, an origin check — on the transport reads one configuration-derived value instead of inspecting sockets or trusting forwarded headers. Clients still verify the certificate you supplied: this carrier ships no trust store, no HTTP-to-HTTPS redirect, and no HSTS header.
 
+### Serving a listener owned by another process
+
+A launcher that keeps the port open while Host processes replace each other provides `webConnectionSource` on the root context before the profile mounts. `WebServer` then binds nothing: it calls `listen({ host, port }, accept)` once per activation and serves every socket passed to `accept` through the same HTTP or TLS server, routes, and admission as its own connections. `ctx.webServer.port` and `getOrigin()` report the port in the returned lease, so Host and Origin checks see the public address. The source must call `accept` in the event that received the socket, before any byte is read. Without this service, each `WebServer` binds its own listener.
+
+`holdUpgrades()` closes every upgraded connection, waits for them to close, and answers new upgrades with 503 until the returned function is called; HTTP requests continue. Several holds can overlap, and upgrades resume after the last release.
+
 ### Registering routes
 
 WebServer events use the emitting WebServer as their Cordis subject. Ordinary listeners receive events only from the same `webServer` isolation; `{ global: true }` explicitly opts out. This applies to request handling, page injection, and entry-URL collection. Custom emitters must pass their WebServer instance as the subject too.
@@ -78,7 +84,7 @@ Index startup inputs are two layers, computed for the Peer the page speaks for. 
 
 ### Behavior under failure
 
-A listen failure (for example EADDRINUSE) rejects plugin initialization with the bind diagnostic, and unusable TLS material rejects it too, naming the config field and the resolved path but never the file's contents. An HTTP request whose handler or resource throws is answered 400 — or the socket destroyed when headers are already out — and logged as a warning; it never exits the process. An upgrade-handler exception or upgraded-socket transport error logs a warning and destroys its socket.
+A listen failure (for example EADDRINUSE) or a rejected `webConnectionSource.listen` rejects plugin initialization with the bind diagnostic, and unusable TLS material rejects it too, naming the config field and the resolved path but never the file's contents. An HTTP request whose handler or resource throws is answered 400 — or the socket destroyed when headers are already out — and logged as a warning; it never exits the process. An upgrade-handler exception or upgraded-socket transport error logs a warning and destroys its socket.
 
 -----
 
@@ -94,7 +100,7 @@ A listen failure (for example EADDRINUSE) rejects plugin initialization with the
 
 ### Matching and lifecycle
 
-`match(pathname)` consults the exact table first, then walks the prefix table for the longest match, then the fallback. Activation registers one effect that owns the whole acquisition — the TLS reads, the plain or secure server, and the bind — so a disposal that lands mid-initialization waits for the listener and then closes it rather than leaving it unowned. Disposal starts `close()` and `closeAllConnections()`, destroys every tracked upgraded socket and every raw TLS connection, and returns only after the server and those sockets have closed. Node's `closeAllConnections()` includes neither upgraded sockets nor a TLS socket whose handshake has not finished, so the service tracks both explicitly.
+`match(pathname)` consults the exact table first, then walks the prefix table for the longest match, then the fallback. Activation registers one effect that owns the whole acquisition — the TLS reads, the plain or secure server, and the bind — so a disposal that lands mid-initialization waits for the listener and then closes it rather than leaving it unowned. Disposal starts `close()` and `closeAllConnections()`, destroys every tracked upgraded socket and every raw TLS connection, and returns only after the server and those sockets have closed. Node's `closeAllConnections()` includes neither upgraded sockets nor a TLS socket whose handshake has not finished, so the service tracks both explicitly. With a `webConnectionSource`, disposal closes the lease first; the port stays open in the process that owns it.
 
 ### Source map
 
@@ -103,6 +109,7 @@ A listen failure (for example EADDRINUSE) rejects plugin initialization with the
 | [`src/index.ts`](src/index.ts) | `WebServer` service: route tables, fallback seat, index rendering, matching, TLS listener, lifecycle |
 | [`src/types.ts`](src/types.ts) | Type-only `IndexInjection` and `IndexInjectionPlacement` vocabulary shared with Client boot code (`./types` leaf) |
 | [`src/injections.ts`](src/injections.ts) | `renderIndexInjections` row rendering |
+| [`tests/socket-owner.ts`](tests/socket-owner.ts) | Fixture process that owns a listening socket and passes unread connections over IPC |
 | [`tests/tls-fixture.ts`](tests/tls-fixture.ts) | Generated TLS material for TLS-listener tests; another suite may materialize the same pair |
 
 </details>

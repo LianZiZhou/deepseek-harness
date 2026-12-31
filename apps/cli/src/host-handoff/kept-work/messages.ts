@@ -10,9 +10,10 @@ import type { JobId, JobOutcome, JobToolCall, JobTransferRecord } from '@deepsee
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SubprocessTerminalActivity, SubprocessTerminalForeground } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
+import { HANDOFF_FORMATS } from '../formats.ts'
 
 /** Raised when a message changes incompatibly; a Host that finds another version ends the kept work. */
-export const KEPT_WORK_VERSION = 1
+export const KEPT_WORK_VERSION = HANDOFF_FORMATS.keptWork
 
 const jobId = z.string().transform(brandString<JobId>)
 const sessionId = z.string().transform(brandString<SessionId>)

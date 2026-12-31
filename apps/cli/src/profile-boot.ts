@@ -201,13 +201,11 @@ export function prepareProfile(name: string, userLayer = true, fromDefaultProfil
   return profile
 }
 
-/** One profile's patch layers, in application order. */
+/** One loaded profile and its package resolution. */
 interface ComposedProfile {
   profile: Profile
   /** Immutable runtime resolution computed before any plugin imports. */
   resolution: RuntimeResolution
-  /** Absolute command-line overlay files, in argv order. */
-  overlayPaths: string[]
 }
 
 /**
@@ -218,14 +216,12 @@ interface ComposedProfile {
  * to every profile, so it outranks the per-profile layer), `--patch` overlays,
  * then the telemetry switch.
  * @param name - the profile name.
- * @param patchFiles - `--patch` overlay paths, in argv order.
  * @param fromDefaultProfile - shipped template that replaces the named profile.
  * @param resolvedProfile - application-owned profile and installation.
  * @returns the profile and its patch layers.
  */
 async function composeProfile(
   name: string,
-  patchFiles: readonly string[],
   fromDefaultProfile?: string,
   resolvedProfile?: ResolvedProfileRuntime,
 ): Promise<ComposedProfile> {
@@ -234,7 +230,7 @@ async function composeProfile(
   const resolutionOptions = { installAnchor: resolvedProfile?.installAnchor ?? INSTALL_ANCHOR, profile }
   const resolution = await createRuntimeResolution(resolutionOptions)
   reportBundlePluginWarnings(NAME, resolution)
-  return { profile, resolution, overlayPaths: patchFiles.map(file => resolve(file)) }
+  return { profile, resolution }
 }
 
 /** An application-owned profile and its independent installation fallback. */
@@ -261,6 +257,27 @@ export interface RunProfileOptions {
   args: readonly string[]
   /** Application-owned package runtime, scoped to plugin package operations. */
   packageManager?: ProfileContext['packageManager']
+  /** Provides launcher-owned services and listeners on the root context before any configured entry mounts. */
+  prepareContext?: ((ctx: Context) => void | Promise<void>) | undefined
+}
+
+/**
+ * Describe the launcher facts that plugins of one profile invocation read. Writes nothing.
+ * @param options - invocation being booted or checked.
+ * @param profile - its loaded profile.
+ * @returns the context provided as `profileContext`.
+ */
+export function createProfileContext(options: RunProfileOptions, profile: Profile): ProfileContext {
+  return {
+    name: options.profile, runtimeVersion: getDshRuntimeVersion(),
+    ...(options.packageManager === undefined ? {} : { packageManager: options.packageManager }),
+    dir: profile.dir, patchPath: profile.patchPath,
+    installAnchor: options.resolvedProfile?.installAnchor ?? INSTALL_ANCHOR,
+    startedBundles: profile.layers.map(layer => layer.packageName),
+    cwd: process.cwd(), home: resolveDshHome(),
+    overlayPaths: options.patchFiles.map(file => resolve(file)),
+    telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: process.env.DSH_TELEMETRY_MODE,
+  }
 }
 
 /**
@@ -304,9 +321,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     if (failures.length > 1) throw new AggregateError(failures, 'dsh: profile cleanup failed')
   })()
   try {
-    const composed = await composeProfile(
-      options.profile, options.patchFiles, options.fromDefaultProfile, options.resolvedProfile,
-    )
+    const composed = await composeProfile(options.profile, options.fromDefaultProfile, options.resolvedProfile)
     const appReady = createAppReady()
     const shutdown = createProcessShutdown(dispose)
     const signalShutdown = new AbortController()
@@ -326,16 +341,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     })
 
     const rootConfig = join(composed.profile.dir, PROFILE_ROOT_FILENAME)
-    const profileContext: ProfileContext = {
-      name: options.profile, runtimeVersion: getDshRuntimeVersion(),
-      ...(options.packageManager === undefined ? {} : { packageManager: options.packageManager }),
-      dir: composed.profile.dir, patchPath: composed.profile.patchPath,
-      installAnchor: options.resolvedProfile?.installAnchor ?? INSTALL_ANCHOR,
-      startedBundles: composed.profile.layers.map(layer => layer.packageName),
-      cwd: process.cwd(), home: resolveDshHome(),
-      overlayPaths: composed.overlayPaths,
-      telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: process.env.DSH_TELEMETRY_MODE,
-    }
+    const profileContext = createProfileContext(options, composed.profile)
     const patches = readProfilePatches(NAME, profileContext, composed.profile, console.warn)
     const ctx = await boot(NAME, rootConfig, patches, async (hostCtx) => {
       app.current = hostCtx
@@ -353,6 +359,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
         exit: code => void shutdown.shutdown(code),
         ready: appReady.service,
       })
+      await options.prepareContext?.(hostCtx)
     })
     app.current = ctx
     if (!signalShutdown.signal.aborted

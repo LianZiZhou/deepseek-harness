@@ -414,6 +414,25 @@ getAdvertisedUrl(): string
 
 Source: [`packages/bundle/web-app/src/index.ts`](../../packages/bundle/web-app/src/index.ts)
 
+<a id="ctxwebconnectionsource--webconnectionsource"></a>
+
+### `ctx.webConnectionSource` — `WebConnectionSource`
+
+Supplies accepted connections while another process owns the listening socket. A launcher provides it as `webConnectionSource` before the profile mounts; without it, each WebServer binds its own listener.
+
+```ts cordis-catalog
+/**
+ * Request delivery of the connections accepted at one address.
+ * @param address - configured bind address and port; port zero accepts any port.
+ * @param accept - takes ownership of a connection. Call it in the event that received the socket, before any byte
+ * is read from it.
+ * @returns the lease, once the address is bound; rejects when it cannot be served.
+ */
+listen(address: Pick<Config, 'host' | 'port'>, accept: (socket: Socket) => void): Promise<WebConnectionLease>
+```
+
+Source: [`packages/host/webserver/src/index.ts`](../../packages/host/webserver/src/index.ts)
+
 <a id="ctxwebserver--webserver"></a>
 
 ### `ctx.webServer` — `WebServer`
@@ -444,6 +463,12 @@ register(route: WebRoute | WebResourceRoute): () => void
  * @returns the disposer removing the route.
  */
 registerUpgrade(route: WebUpgradeRoute): () => void
+
+/**
+ * Close every upgraded connection and answer new upgrades with 503 until released. HTTP requests are unaffected.
+ * @returns the idempotent release, once the upgraded connections have closed.
+ */
+async holdUpgrades(): Promise<() => void>
 
 /**
  * Claim the fallback seat: the handler or resource answering every request
