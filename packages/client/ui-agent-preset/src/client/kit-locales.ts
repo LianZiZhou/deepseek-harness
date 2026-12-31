@@ -29,6 +29,8 @@ export type ScenarioKitKey =
   | 'row.untrusted'
   | 'row.disabled'
   | 'referent.agent-preset'
+  | 'referent.permission'
+  | 'referent.model'
   | 'referent.prompt-template'
   | 'referent.skill'
   | 'referent.mcp'
@@ -166,6 +168,8 @@ export const en: Record<ScenarioKitKey, string> = {
   'row.untrusted': 'Untrusted: {count}',
   'row.disabled': 'Off in library: {count}',
   'referent.agent-preset': 'mode {name}',
+  'referent.permission': 'permission {name}',
+  'referent.model': 'model {name}',
   'referent.prompt-template': 'prompt preset {name}',
   'referent.skill': 'Skill {name}',
   'referent.mcp': 'MCP server {name}',
@@ -304,6 +308,8 @@ export const zh = {
   'row.untrusted': '{count} 项待信任',
   'row.disabled': '{count} 项已关闭',
   'referent.agent-preset': '模式 {name}',
+  'referent.permission': '权限 {name}',
+  'referent.model': '模型 {name}',
   'referent.prompt-template': '提示词预设 {name}',
   'referent.skill': '技能 {name}',
   'referent.mcp': 'MCP 服务器 {name}',
@@ -442,6 +448,8 @@ export const ja = {
   'row.untrusted': '信頼待ち {count} 件',
   'row.disabled': '無効 {count} 件',
   'referent.agent-preset': 'モード {name}',
+  'referent.permission': '権限 {name}',
+  'referent.model': 'モデル {name}',
   'referent.prompt-template': 'プロンプトプリセット {name}',
   'referent.skill': 'スキル {name}',
   'referent.mcp': 'MCP サーバー {name}',
@@ -580,6 +588,8 @@ export const es = {
   'row.untrusted': 'Sin confianza: {count}',
   'row.disabled': 'Desactivados: {count}',
   'referent.agent-preset': 'modo {name}',
+  'referent.permission': 'permiso {name}',
+  'referent.model': 'modelo {name}',
   'referent.prompt-template': 'preajuste de prompt {name}',
   'referent.skill': 'habilidad {name}',
   'referent.mcp': 'servidor MCP {name}',
@@ -718,6 +728,8 @@ export const fr = {
   'row.untrusted': 'Non approuvés : {count}',
   'row.disabled': 'Désactivés : {count}',
   'referent.agent-preset': 'mode {name}',
+  'referent.permission': 'autorisation {name}',
+  'referent.model': 'modèle {name}',
   'referent.prompt-template': 'préréglage de prompt {name}',
   'referent.skill': 'compétence {name}',
   'referent.mcp': 'serveur MCP {name}',
@@ -856,6 +868,8 @@ export const de = {
   'row.untrusted': 'Nicht vertraut: {count}',
   'row.disabled': 'Deaktiviert: {count}',
   'referent.agent-preset': 'Modus {name}',
+  'referent.permission': 'Berechtigung {name}',
+  'referent.model': 'Modell {name}',
   'referent.prompt-template': 'Prompt-Voreinstellung {name}',
   'referent.skill': 'Skill {name}',
   'referent.mcp': 'MCP-Server {name}',
@@ -994,6 +1008,8 @@ export const ru = {
   'row.untrusted': 'Без доверия: {count}',
   'row.disabled': 'Отключено: {count}',
   'referent.agent-preset': 'режим {name}',
+  'referent.permission': 'разрешение {name}',
+  'referent.model': 'модель {name}',
   'referent.prompt-template': 'предустановка промпта {name}',
   'referent.skill': 'навык {name}',
   'referent.mcp': 'MCP-сервер {name}',
@@ -1132,6 +1148,8 @@ export const pt = {
   'row.untrusted': 'Sem confiança: {count}',
   'row.disabled': 'Desativados: {count}',
   'referent.agent-preset': 'modo {name}',
+  'referent.permission': 'permissão {name}',
+  'referent.model': 'modelo {name}',
   'referent.prompt-template': 'predefinição de prompt {name}',
   'referent.skill': 'Skill {name}',
   'referent.mcp': 'servidor MCP {name}',

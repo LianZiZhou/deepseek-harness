@@ -5,7 +5,7 @@
 
 import z from '@deepseek-ai/schemastery'
 import { scanKits } from './expand.ts'
-import type { ScenarioKit, ScenarioKitIcon, ScenarioKitList } from './types.ts'
+import type { ScenarioKit, ScenarioKitIcon, ScenarioKitList, ScenarioKitModel, ScenarioKitStartText } from './types.ts'
 
 /** The `[a-z0-9][a-z0-9-]*` grammar a kit id must match. */
 export const KIT_ID = /^[a-z0-9][a-z0-9-]*$/
@@ -18,6 +18,16 @@ const listSchema: z<ScenarioKitList> = z.object({
   items: z.array(z.string()).default([]),
 }) as z<ScenarioKitList>
 
+const modelSchema = z.object({
+  provider: z.string().required(),
+  model: z.string().required(),
+}) as z<ScenarioKitModel>
+
+const startTextSchema = z.object({
+  mode: z.union([z.const('replace' as const), z.const('append' as const)]).default('replace'),
+  text: z.string().default(''),
+}) as z<ScenarioKitStartText>
+
 /** Runtime schema for one stored kit. */
 export const ScenarioKitSchema: z<ScenarioKit> = z.object({
   name: z.string().required(),
@@ -26,6 +36,10 @@ export const ScenarioKitSchema: z<ScenarioKit> = z.object({
   extends: z.string(),
   includes: (z.array(z.string()) as z<string[] | undefined>).default(undefined),
   agentPreset: z.string(),
+  permission: z.string(),
+  model: (modelSchema as z<ScenarioKitModel | undefined>).default(undefined),
+  reasoningEffort: z.string(),
+  startText: (startTextSchema as z<ScenarioKitStartText | undefined>).default(undefined),
   promptTemplates: z.array(z.string()),
   // An object schema defaults to `{}`; an absent list must stay absent, because a list without a mode is meaningless.
   skills: (listSchema as z<ScenarioKitList | undefined>).default(undefined),
@@ -38,6 +52,8 @@ export interface KitLimits {
   readonly maxKits: number
   /** Most entries one kit list or template list holds. */
   readonly maxItems: number
+  /** 起始文本最多的字符数。 */
+  readonly maxStartTextLength: number
 }
 
 /** Why a kit is unusable. */
@@ -86,6 +102,15 @@ export function documentViolation(kit: string, document: ScenarioKit, limits: Ki
     const repeated = items.find((item, index) => items.indexOf(item) !== index)
     if (repeated !== undefined) return `${field} lists "${repeated}" twice`
   }
-  if (document.agentPreset?.trim() === '') return 'agentPreset is empty'
+  const names: [string, string | undefined][] = [
+    ['agentPreset', document.agentPreset],
+    ['permission', document.permission],
+    ['model.provider', document.model?.provider],
+    ['model.model', document.model?.model],
+    ['reasoningEffort', document.reasoningEffort],
+  ]
+  const blank = names.find(([, name]) => name?.trim() === '')
+  if (blank !== undefined) return `${blank[0]} is empty`
+  if ((document.startText?.text.length ?? 0) > limits.maxStartTextLength) return `startText holds more than ${limits.maxStartTextLength} characters`
   return undefined
 }

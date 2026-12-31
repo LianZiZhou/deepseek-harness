@@ -20,6 +20,22 @@ export interface ScenarioKitList {
   readonly items: readonly string[]
 }
 
+/** 套件为新会话选择的模型。 */
+export interface ScenarioKitModel {
+  /** 供应商 id。 */
+  readonly provider: string
+  /** 该供应商的模型 id。 */
+  readonly model: string
+}
+
+/** 套件在新会话聊天框里预先填好的文字。 */
+export interface ScenarioKitStartText {
+  /** `replace` 丢弃套件之前已有的文字，`append` 接在它后面。 */
+  readonly mode: 'replace' | 'append'
+  /** 文字内容；空字符串与 `replace` 一起使用时只丢弃之前的文字。 */
+  readonly text: string
+}
+
 /** The glyph a kit card and the kit picker show; a closed set the Web client maps to its icons. */
 export type ScenarioKitIcon = 'layers' | 'code' | 'globe' | 'database' | 'terminal' | 'mail' | 'plan' | 'users'
 
@@ -39,6 +55,14 @@ export interface ScenarioKit {
   readonly includes?: readonly string[]
   /** Agent preset id a blank Session is composed under. */
   readonly agentPreset?: string
+  /** 空白会话使用的权限预设名。 */
+  readonly permission?: string
+  /** 空白会话使用的模型。 */
+  readonly model?: ScenarioKitModel
+  /** 推理强度 id，由模型定义；没有 `model` 时用于会话已有的模型。 */
+  readonly reasoningEffort?: string
+  /** 新会话聊天框里预先填好的文字，由 session-defaults 填入。 */
+  readonly startText?: ScenarioKitStartText
   /** 当前套件开启的提示词模板，在依赖项之后去重。 */
   readonly promptTemplates?: readonly string[]
   /** Skill 与继承项合并，模式以当前套件为准。 */
@@ -52,6 +76,11 @@ export interface ScenarioKitExpansion {
   /** 展开顺序的逆序，首项始终是当前套件。 */
   readonly chain: readonly string[]
   readonly agentPreset?: string
+  readonly permission?: string
+  readonly model?: ScenarioKitModel
+  readonly reasoningEffort?: string
+  /** 按展开顺序合并的文字；其中任何一个套件使用 `replace` 时，结果也是 `replace`。 */
+  readonly startText?: ScenarioKitStartText
   /** Prompt template ids, ancestors first, each once. */
   readonly promptTemplates: readonly string[]
   readonly skills?: ScenarioKitList
@@ -59,9 +88,9 @@ export interface ScenarioKitExpansion {
 }
 
 /** Kind of one name a kit refers to. */
-export type ScenarioKitReferentKind = 'agent-preset' | 'prompt-template' | 'skill' | 'mcp'
+export type ScenarioKitReferentKind = 'agent-preset' | 'permission' | 'model' | 'prompt-template' | 'skill' | 'mcp'
 
-/** One name a kit's expansion refers to that this deployment does not supply. */
+/** One name a kit's expansion refers to that this deployment does not supply; a model is named `provider/model`. */
 export interface ScenarioKitReferent {
   readonly kind: ScenarioKitReferentKind
   readonly name: string
@@ -70,7 +99,10 @@ export interface ScenarioKitReferent {
 /** 未保存套件的展开结果及当前环境缺少的资源。 */
 export interface ScenarioKitPreview {
   readonly expansion: ScenarioKitExpansion
+  /** 缺少其中任何一项时套件不能应用。 */
   readonly missing: readonly ScenarioKitReferent[]
+  /** 供应商目录里没有的模型。套件仍可应用，只跳过模型和推理强度；目录没有回答时不列出。 */
+  readonly unavailable?: readonly ScenarioKitReferent[]
   /** 套件生效前能力库关闭的资源，与完全缺失的资源区分。 */
   readonly disabled?: readonly ScenarioKitReferent[]
   /** 项目中的 MCP 定义尚未获信任或已更改。 */
@@ -142,6 +174,19 @@ export type ScenarioKitAgentPresetOutcome =
   /** The kit names no Agent preset. */
   | 'none'
 
+/** 应用套件时会话的一项设置得到的结果。 */
+export type ScenarioKitFieldOutcome =
+  /** 已写入会话。 */
+  | 'applied'
+  /** 会话原来就是这个值。 */
+  | 'unchanged'
+  /** 会话已经开始，保持原值。 */
+  | 'locked'
+  /** 当前环境不能使用这个值，会话保持原值。 */
+  | 'unavailable'
+  /** 套件没有指定这一项。 */
+  | 'none'
+
 /** The kit one Session runs, as its log records it, with the context a picker shows. */
 export interface ScenarioKitSessionState {
   /** The recorded kit, or `null` when the Session runs none. */
@@ -159,6 +204,9 @@ export interface ScenarioKitApplyResult {
   readonly kit: string | null
   readonly expansion: ScenarioKitExpansion | null
   readonly agentPreset: ScenarioKitAgentPresetOutcome
+  readonly permission: ScenarioKitFieldOutcome
+  readonly model: ScenarioKitFieldOutcome
+  readonly reasoningEffort: ScenarioKitFieldOutcome
 }
 
 /** 仅按所选项目检查缺失资源，导入的套件仍保存在用户配置中。 */

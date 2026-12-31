@@ -24,6 +24,10 @@ import PromptPresetStore from '@deepseek-ai/dsh-prompt-presets'
 import type { PromptPreset } from '@deepseek-ai/dsh-prompt-presets'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
+import type { ModelSelection } from '@deepseek-ai/dsh-agent'
+import type LlmService from '@deepseek-ai/dsh-llm'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type PermissionPresetService from '@deepseek-ai/dsh-permission-presets'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type CapabilityLibrary from '@deepseek-ai/dsh-capability-library'
 import type { CapabilityRef, CapabilitySessionLayer, CapabilitySessionLayerProvider, EffectiveCapabilities, ProjectMcpDefinitionHash } from '@deepseek-ai/dsh-capability-library'
@@ -50,11 +54,16 @@ export interface RawConfig {
   alwaysOn?: { skills?: string[]; mcp?: string[] }
   maxKits?: number
   maxItems?: number
+  maxStartTextLength?: number
+  catalogWaitMs?: number
 }
 
 /** What the doubles supply. */
 export interface Supplied {
   agentPresets?: string[]
+  permissions?: string[]
+  /** 供应商目录里的模型，以 `provider/model` 为键，值是可选的推理强度；`pending` 表示目录一直不回答。 */
+  models?: Record<string, readonly string[]> | 'pending'
   promptTemplates?: Record<string, PromptPreset>
   skills?: string[]
   mcp?: string[]
@@ -88,6 +97,8 @@ export interface Harness {
   /** Agent preset selections, by Session id; a Session listed in `locked` refuses. */
   readonly presetSelections: Map<string, string>
   readonly locked: Set<string>
+  /** 各会话当前的权限预设，以会话 id 为键。 */
+  readonly permissions: Map<string, string>
   /** Mint one fake Agent over a fresh Session in the project directory. */
   agent: (id?: string, meta?: SessionHeaderMeta) => Agent
 }
@@ -135,6 +146,7 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
 
   const workspace = { id: WorkspaceId('w1'), defaultEnvironmentId: brandString<EnvironmentId>('env-w1') } as Workspace
   const presetSelections = new Map<string, string>()
+  const permissions = new Map<string, string>()
   const locked = new Set<string>()
   const providers = new Set<CapabilitySessionLayerProvider>()
   const refreshes: LibraryDouble['refreshes'] = []
@@ -169,6 +181,26 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
         return Promise.resolve(id)
       },
     } as Pick<AgentPresetRegistry, 'list' | 'presetForSession' | 'select'> as AgentPresetRegistry)
+    root.provide('permissionPresets', {
+      names: supplied.permissions ?? [],
+      current: (session: Session) => permissions.get(String(session.id)) ?? 'ask',
+      set: (session: Session, preset: string) => {
+        if (preset === 'refused') throw new Error('this preset cannot be selected now')
+        permissions.set(String(session.id), preset)
+      },
+    } as Pick<PermissionPresetService, 'names' | 'current' | 'set'> as PermissionPresetService)
+    const { models = {} } = supplied
+    const effortsOf = (provider: string, model: string): Promise<readonly string[] | undefined> =>
+      models === 'pending' ? new Promise(() => {}) : Promise.resolve(models[`${provider}/${model}`])
+    root.provide('llm', {
+      isModelInCatalog: async (provider: string, model: string) => await effortsOf(provider, model) !== undefined,
+      resolveModelInfo: async (provider: string, model: string) => {
+        const efforts = await effortsOf(provider, model)
+        if (efforts === undefined) throw new Error(`no model "${model}"`)
+        const levels = efforts.map(id => ({ id: brandString<ReasoningEffortId>(id), name: id }))
+        return { provider, id: model, name: model, reasoning: { efforts: levels } }
+      },
+    } as Pick<LlmService, 'isModelInCatalog' | 'resolveModelInfo'> as LlmService)
     const library: Pick<CapabilityLibrary, 'registerSessionLayer' | 'refreshSession' | 'effective' | 'projectMcp' | 'list'> = {
       list: () => Promise.resolve({
         installTargets: [], remoteIcons: false, autoUpdate: false,
@@ -224,17 +256,14 @@ export async function harness(config: RawConfig = {}, supplied: Supplied = {}, o
     const session = ctx.sessions.prepare(data, { mode: 'create' })
     ctx.sessions.enter(session)
     ctx.sessions.announce(session)
-    return {
-      id: session.id,
-      session,
-      options: {},
-      model: { current: () => ({ provider: 'test', model: 'test-model' }) },
-    } as Pick<Agent, 'id' | 'session' | 'options'> & { model: Pick<Agent['model'], 'current'> } as Agent
+    let selected: ModelSelection = { provider: 'test', model: 'test-model' }
+    const model: Agent['model'] = { current: () => selected, select: (selection) => { selected = { ...selection } } }
+    return { id: session.id, session, options: {}, model } as Pick<Agent, 'id' | 'session' | 'options' | 'model'> as Agent
   }
   const started = ctx.get('scenarioKits') !== undefined
   return {
     ctx, get store() { return ctx.scenarioKits }, started, home, project, workspace, patchPath: profile.patchPath,
-    library, presetSelections, locked, agent,
+    library, presetSelections, locked, permissions, agent,
   }
 }
 
