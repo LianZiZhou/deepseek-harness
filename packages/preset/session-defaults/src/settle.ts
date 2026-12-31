@@ -113,9 +113,8 @@ export function followModel(state: ModelState, target: ModelTarget): FollowedMod
   const stays = current !== undefined && sameRoute(current, route)
   const recordedEffort = applied.reasoningEffort
   const last = stays && recordedEffort !== undefined && sameRoute(recordedEffort, route) ? recordedEffort.effort : undefined
-  const untouched: readonly (string | undefined)[] = last === undefined
-    ? [undefined, target.defaultEffort, ...recorded ? [] : [baseline.reasoningEffort]]
-    : [last]
+  const inherited = recorded ? [] : [baseline.reasoningEffort]
+  const untouched: readonly (string | undefined)[] = last === undefined ? [undefined, target.defaultEffort, ...inherited] : [last]
   const effortOwn = stays && !untouched.includes(current.reasoningEffort)
   const keepsEffort = effortOwn || (stays && !effortGiven && last === undefined)
   const selected = keepsEffort ? current.reasoningEffort : target.effort

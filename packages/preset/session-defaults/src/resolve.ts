@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-session-defaults/resolve
  */
 import type {
+  ContributionEffect,
   DefaultsBaseline,
   DefaultsConflict,
   DefaultsContext,
@@ -56,6 +57,13 @@ export function sameRoute(left: ModelRoute, right: ModelRoute): boolean {
  * @returns 层和所依据的模型。
  */
 export function planLayers(settings: SessionDefaultsSettings, baseline: DefaultsBaseline, context: DefaultsContext): Required<PlannedLayers>
+/**
+ * 基线值可能没有模型时，结果也可能没有模型。
+ * @param settings - 用户保存的全部层。
+ * @param baseline - 部署和现有设置给出的值。
+ * @param context - 会话的位置；`route` 是会话已经确定的模型。
+ * @returns 层；定出了模型时还有所依据的模型。
+ */
 export function planLayers(settings: SessionDefaultsSettings, baseline: SessionDefaults, context: DefaultsContext): PlannedLayers
 export function planLayers(settings: SessionDefaultsSettings, baseline: SessionDefaults, context: DefaultsContext): PlannedLayers {
   const { groupId, workspaceId } = context
@@ -142,13 +150,11 @@ function highest<Value>(
   })
   const winner = given.at(-1)
   if (winner === undefined) return undefined
-  return {
-    value: winner.value,
-    contributions: given.map(entry => ({
-      ...entry,
-      effect: entry === winner ? 'applied' : same(entry.value, winner.value) ? 'same' : 'overridden',
-    })),
+  const effectOf = (entry: typeof winner): ContributionEffect => {
+    if (entry === winner) return 'applied'
+    return same(entry.value, winner.value) ? 'same' : 'overridden'
   }
+  return { value: winner.value, contributions: given.map(entry => ({ ...entry, effect: effectOf(entry) })) }
 }
 
 function stackText(layers: readonly DefaultsLayer[]): ResolvedField<string, StartText> | undefined {

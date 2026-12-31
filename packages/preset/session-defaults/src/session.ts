@@ -66,7 +66,11 @@ export const sessionDefaultsProjectionDefinition = {
   },
   wire: {
     viewSchema,
-    view: state => state === null ? null : state.applied?.startText === undefined ? {} : { startText: state.applied.startText },
+    view: (state) => {
+      if (state === null) return null
+      const startText = state.applied?.startText
+      return startText === undefined ? {} : { startText }
+    },
   },
   stateVersion: 1,
 } satisfies ProjectionDefinition<'sessionDefaults', BlankSessionState | null>
