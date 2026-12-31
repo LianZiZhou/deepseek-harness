@@ -36,9 +36,10 @@ interface PlannedChoice<Value> {
  * @throws RemoteError `capability-library/invalid-shared-layer`，项目文件中的能力覆盖不可用时。
  */
 export async function previewSession(
-  { ctx, planner, kits }: PreviewTools, situation: Situation,
-  { route: picked, draftPromptPreset }: Pick<SessionDefaultsPreviewRequest, 'route' | 'draftPromptPreset'>,
+  tools: PreviewTools, situation: Situation, request: Pick<SessionDefaultsPreviewRequest, 'route' | 'draftPromptPreset'>,
 ): Promise<SessionDefaultsPreview> {
+  const { ctx, planner, kits } = tools
+  const { route: picked, draftPromptPreset } = request
   const { data: { baseline, kits: expansions }, place: { workspaceId } } = situation
   const current: Readonly<ModelSelection> = picked ?? ctx.agentDefaultModel.currentSelection()
   const plan = await planner.model(situation, { current, recorded: picked !== undefined, applied: {}, baseline })

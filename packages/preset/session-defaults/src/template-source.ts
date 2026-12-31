@@ -22,9 +22,9 @@ export interface SessionPlace {
  * @param resolved - 解析结果。
  * @returns 添加的预设；没有添加、也没有替换时为 undefined。
  */
-export function templatesOf({ promptPresets }: ResolvedDefaults): PromptTemplateDefaults | undefined {
-  if (promptPresets === undefined) return undefined
-  const { mode, items } = promptPresets.value
+export function templatesOf(resolved: ResolvedDefaults): PromptTemplateDefaults | undefined {
+  if (resolved.promptPresets === undefined) return undefined
+  const { mode, items } = resolved.promptPresets.value
   return mode === 'append' && items.length === 0 ? undefined : { mode, templates: items }
 }
 
@@ -73,7 +73,8 @@ export class TemplateSource {
    * @param agent - 会话的 Agent。
    * @param place - 会话的位置。
    */
-  async place({ session, model }: Agent, place: SessionPlace): Promise<void> {
+  async place(agent: Agent, place: SessionPlace): Promise<void> {
+    const { session, model } = agent
     const previous = this.places.get(session)
     const answer = this.answerAt(session, place, model.current())
     if (answer === 'pending') return
