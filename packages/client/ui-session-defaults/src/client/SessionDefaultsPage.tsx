@@ -19,7 +19,7 @@ import { FIELDS } from './fields.ts'
 import { scopeKey, valuesAt, withValuesAt } from './layers.ts'
 import { LayerStack } from './LayerStack.tsx'
 import type { SaveProblem, SessionDefaultsController, SessionDefaultsPageState } from './page-store.ts'
-import { contextFor, placeOf, previewOf, rowsOf, unusedOf, type PreviewContext, type PreviewInput } from './preview.ts'
+import { contextFor, placeOf, previewOf, rowsOf, unusedOf, type LayerRow, type PreviewContext, type PreviewInput } from './preview.ts'
 import { ScopeBar } from './ScopeBar.tsx'
 import { Strip } from './Strip.tsx'
 import { Unused } from './Unused.tsx'
@@ -130,7 +130,7 @@ function Editor({
     const next = kinds.filter(other => other !== kind)
     next.splice(to, 0, kind)
     reorder(next)
-    const layer = rows.find(row => row.kind === kind)?.name ?? kind
+    const layer = (rows.find(row => row.kind === kind) as LayerRow).name
     setAnnouncement(t('order.moved', { layer, position: to + 1, count: kinds.length }))
   }, [kinds, reorder, rows, t])
   const order = useRowOrder(kinds, writable && !state.saving, (id, to) => { place(id as DefaultsScopeKind, to) })

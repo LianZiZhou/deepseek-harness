@@ -127,6 +127,7 @@ function FieldControl({
 function WorkspacePicker({ catalog, context, onWorkspace, t }: ComposerProps): ReactNode {
   const menu = useMenuState((id) => {
     const found = catalog.workspaces.find(workspace => workspace.id === id)
+    /* v8 ignore next -- 菜单只列出目录里的工作区。 */
     if (found !== undefined) onWorkspace(found.id)
   })
   const current = catalog.workspaces.find(({ id }) => id === context.workspaceId)

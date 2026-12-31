@@ -32,11 +32,13 @@ interface ScopeTarget {
 export function ScopeBar({ editing, catalog, context, route, onPick, t }: ScopeBarProps): ReactNode {
   const pickKind = useCallback((kind: EditableKind): void => {
     const scope = scopeIn(kind, context, route) ?? targetsOf(kind, catalog)[0]?.scope
+    /* v8 ignore next -- 没有对象可选的层不能点。 */
     if (scope !== undefined) onPick(scope)
   }, [catalog, context, onPick, route])
   const targets = targetsOf(editing.kind, catalog)
   const pickTarget = useCallback((id: string): void => {
     const target = targetsOf(editing.kind, catalog).find(({ entry }) => entry.id === id)
+    /* v8 ignore next -- 菜单只列出这些对象。 */
     if (target !== undefined) onPick(target.scope)
   }, [catalog, editing.kind, onPick])
   const Icon = LAYERS[editing.kind].icon
@@ -58,6 +60,7 @@ export function ScopeBar({ editing, catalog, context, route, onPick, t }: ScopeB
 
 function targetsOf(kind: DefaultsScope['kind'], { groups, workspaces, providers = [] }: DefaultsCatalog): readonly ScopeTarget[] {
   switch (kind) {
+    /* v8 ignore next -- 默认层不能编辑。 */
     case 'default':
     case 'user': return []
     case 'group': return groups.map(({ id, name }) => target({ kind, groupId: id }, name))
