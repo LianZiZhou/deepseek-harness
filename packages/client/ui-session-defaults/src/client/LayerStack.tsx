@@ -83,7 +83,9 @@ function LayerButton({ row: { kind, scope, name }, current, onPick, t }: {
     )
   }
   return (
-    <button type="button" className={css.layer} disabled={scope === undefined} aria-pressed={current} onClick={() => { if (scope !== undefined) onPick(scope) }}>
+    <button type="button" className={css.layer} disabled={scope === undefined} aria-pressed={current}
+      /* v8 ignore next -- 没有对象的层不能点。 */
+      onClick={() => { if (scope !== undefined) onPick(scope) }}>
       <Icon size={16} /><span className={css.name}>{name}</span>
     </button>
   )

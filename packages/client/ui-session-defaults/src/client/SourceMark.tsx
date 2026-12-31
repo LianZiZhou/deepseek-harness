@@ -26,6 +26,7 @@ export interface SourceMarkProps {
 export function SourceMark({ field, sources, editing, onJump, t }: SourceMarkProps): ReactNode {
   const menu = useMenuState((key) => {
     const source = sources.find(entry => entry.key === key)
+    /* v8 ignore next -- 菜单只列出这些来源。 */
     if (source !== undefined) onJump(source.scope)
   })
   const top = appliedSource(sources)
