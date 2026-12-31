@@ -78,6 +78,7 @@ describe.skipIf(MODE === 'record')('web e2e: prompt preset section editing', () 
     const button = (root: Locator, name: string) => root.getByRole('button', { name, exact: true })
     await library.getByRole('navigation').getByRole('button', { name: /^Prompt presets/ }).click()
     await button(library, 'Review notes').click()
+    await button(library, 'Prompt text').click()
     const preview = library.getByRole('region', { name: 'Preview' })
     const row = (id: string) => preview.getByRole('listitem').filter({ has: page.getByText(id, { exact: true }) })
     const inspect = async (id: string) => {

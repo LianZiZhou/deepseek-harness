@@ -65,21 +65,25 @@ async function openPage(panel: Locator, name: string): Promise<void> {
   await panel.getByRole('heading', { level: 2, name: new RegExp(`^${name}`) }).waitFor()
 }
 
+const ONLY = 'Use only these, turn off the rest'
+const ADD = 'Add to the workspace’s list'
+const LIST_MODE = new RegExp(`^(${ONLY}|${ADD}|Same as the included kits)$`)
+
 /** Choose how one list of the open kit changes the project's. */
 async function setMode(panel: Locator, list: string, mode: string): Promise<void> {
-  await panel.getByRole('radiogroup', { name: `How ${list} change` }).getByRole('radio', { name: mode, exact: true }).click()
+  await panel.getByRole('group', { name: list, exact: true }).getByRole('button', { name: LIST_MODE }).click()
+  await panel.page().getByRole('menuitem', { name: mode, exact: true }).click()
 }
 
-/** Open the picker of the last list that names its own items. */
+/** Open the picker of one list. */
 async function openPicker(page: Page, panel: Locator, list: string): Promise<Locator> {
-  await panel.getByRole('button', { name: 'Choose', exact: true }).last().click()
+  await panel.getByRole('button', { name: `Add to ${list}`, exact: true }).click()
   return page.getByRole('dialog', { name: list, exact: true })
 }
 
-/** One part of the result a task gets from the open kit. */
-function resultOf(panel: Locator, part: string): Locator {
-  return panel.getByRole('region', { name: 'Result', exact: true }).locator('dl > div')
-    .filter({ has: panel.page().locator('dt', { hasText: new RegExp(`^${part}$`) }) }).locator('dd')
+/** The complete session that the open kit results in. */
+function resultOf(panel: Locator): Locator {
+  return panel.getByRole('region', { name: 'Final result', exact: true })
 }
 
 it('shows each project its own Skill of a shared name and its own switch', async () => {
@@ -104,11 +108,10 @@ it('creates a kit from the project\'s Skills and MCP servers and keeps it after 
   await panel.getByRole('button', { name: 'New', exact: true }).click()
   const create = panel.getByRole('button', { name: 'Create', exact: true })
   expect(await create.isDisabled()).toBe(true)
-  await panel.getByText('Give the kit an ID', { exact: true }).waitFor()
+  await panel.getByText('Enter a name and an ID', { exact: true }).waitFor()
   await panel.getByRole('textbox', { name: 'ID', exact: true }).fill('audit')
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill('Audit')
 
-  await setMode(panel, 'Skills', 'Only these')
   let picker = await openPicker(page, panel, 'Skills')
   const query = picker.getByRole('searchbox')
   await query.fill('review')
@@ -121,15 +124,15 @@ it('creates a kit from the project\'s Skills and MCP servers and keeps it after 
   await picker.getByRole('button', { name: 'Deselect results' }).click()
   await picker.getByText('2 selected').waitFor()
   await picker.getByRole('button', { name: 'Done' }).last().click()
-  await setMode(panel, 'MCP servers', 'Add')
+  await setMode(panel, 'Skills', ONLY)
   picker = await openPicker(page, panel, 'MCP servers')
   await picker.getByRole('searchbox').fill('reports')
   await picker.getByRole('button', { name: 'Select all', exact: true }).click()
   await picker.getByText('2 selected').waitFor()
   await picker.getByRole('button', { name: 'Done' }).last().click()
 
-  await expect.poll(() => resultOf(panel, 'Skills').innerText()).toMatch(/^Only these\s+review\s+audit-code$/)
-  await expect.poll(() => resultOf(panel, 'MCP servers').innerText()).toMatch(/^Add\s+reports\s+reports-archive$/)
+  await resultOf(panel).getByText('Waiting for trust: reports, reports-archive', { exact: true }).waitFor()
+  await resultOf(panel).getByText('audit-code', { exact: true }).waitFor()
   await create.click()
   await page.getByText('Created Audit', { exact: true }).waitFor()
 
@@ -147,8 +150,8 @@ it('creates a kit from the project\'s Skills and MCP servers and keeps it after 
   expect(await panel.evaluate(root => [...root.querySelectorAll('section, ul, li, label')]
     .filter(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).overflowX !== 'hidden')
     .map(node => `${node.className} ${String(node.scrollWidth)} > ${String(node.clientWidth)}`))).toEqual([])
-  await panel.getByRole('radio', { name: 'Result', exact: true }).click()
-  await resultOf(panel, 'Skills').getByText('audit-code', { exact: true }).waitFor()
+  await panel.getByRole('radio', { name: 'Final result', exact: true }).click()
+  await resultOf(panel).getByText('audit-code', { exact: true }).waitFor()
 })
 
 it('filters the picker without losing choices and asks before it drops a draft', async () => {
@@ -157,7 +160,6 @@ it('filters the picker without losing choices and asks before it drops a draft',
   await panel.getByRole('button', { name: 'New', exact: true }).click()
   await panel.getByRole('textbox', { name: 'ID', exact: true }).fill('checks')
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill('Checks')
-  await setMode(panel, 'Skills', 'Only these')
   const picker = await openPicker(page, panel, 'Skills')
   const items = picker.locator('[data-capability-item]')
   await picker.getByRole('tab', { name: 'Found locally' }).click()
@@ -198,7 +200,7 @@ it('filters the picker without losing choices and asks before it drops a draft',
   expect(await panel.getByRole('button', { name: 'Checks', exact: true }).count()).toBe(0)
 })
 
-it('expands a shared dependency once and follows the inclusion order', async () => {
+it('asks for a list setting when included kits disagree, and follows the inclusion order', async () => {
   const { page, panel } = await openNorthLibrary()
   await panel.locator('[data-capability-item=review]').getByRole('switch').click()
   await openPage(panel, 'Scenario kits')
@@ -217,27 +219,23 @@ it('expands a shared dependency once and follows the inclusion order', async () 
   await importer.getByRole('button', { name: 'Close', exact: true }).last().click()
 
   await panel.getByRole('button', { name: 'Base', exact: true }).click()
-  await panel.getByRole('button', { name: 'Add kit' }).click()
+  await panel.getByRole('button', { name: 'Add to Included kits', exact: true }).click()
   expect(await page.getByRole('menuitem', { name: /^(Base|Front|Back|Full)$/ }).count()).toBe(0)
   await page.keyboard.press('Escape')
   await panel.getByRole('button', { name: 'Scenario kits', exact: true }).last().click()
 
   await panel.getByRole('button', { name: 'Full', exact: true }).click()
-  await panel.getByRole('button', { name: 'Add kit' }).click()
+  await panel.getByRole('button', { name: 'Add to Included kits', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Back', exact: true }).click()
-  const result = panel.getByRole('region', { name: 'Result', exact: true })
-  await result.getByRole('alert').filter({ hasText: 'choose skills.mode explicitly (front: add, back: only)' }).waitFor()
-  await setMode(panel, 'Skills', 'Only these')
-  const order = resultOf(panel, 'Application order').getByRole('listitem')
-  await expect.poll(() => order.allInnerTexts()).toEqual(['Base', 'Front', 'Back', 'Full'])
-  await result.getByText('Included kits Base counts once, from Front, Back', { exact: true }).waitFor()
-  await result.getByText('Skills review counts once, from Front, Back', { exact: true }).waitFor()
-  const warning = await result.getByRole('status').innerText()
-  expect(warning).toContain('Off in the library before applying: Skill review')
-  expect(warning).toContain('Project MCP servers awaiting trust: reports')
+  await resultOf(panel).getByText('choose skills.mode explicitly (front: add, back: only)').waitFor()
+  await setMode(panel, 'Skills', ONLY)
+  const order = panel.getByRole('list', { name: 'Included kits', exact: true }).getByRole('listitem')
+  await expect.poll(() => order.allInnerTexts()).toEqual(['Front', 'Back'])
+  await resultOf(panel).getByText('Turned off in the Library: review', { exact: true }).waitFor()
+  await resultOf(panel).getByText('Waiting for trust: reports', { exact: true }).waitFor()
 
   await panel.getByRole('button', { name: 'Reorder Back' }).press('ArrowUp')
-  await expect.poll(() => order.allInnerTexts()).toEqual(['Base', 'Back', 'Front', 'Full'])
+  await expect.poll(() => order.allInnerTexts()).toEqual(['Back', 'Front'])
   await panel.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Saved Full', { exact: true }).waitFor()
   await panel.getByRole('button', { name: 'Scenario kits', exact: true }).last().click()
