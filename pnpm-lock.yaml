@@ -382,6 +382,9 @@ importers:
       '@deepseek-ai/dsh-acp-app':
         specifier: workspace:*
         version: link:../../packages/bundle/acp-app
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../packages/core/agent
       '@deepseek-ai/dsh-agent-instructions':
         specifier: workspace:*
         version: link:../../packages/context/agent-instructions
@@ -391,6 +394,12 @@ importers:
       '@deepseek-ai/dsh-answer-ui-bundle':
         specifier: workspace:*
         version: link:../../packages/experimental/answer-ui-bundle
+      '@deepseek-ai/dsh-api-session-controller':
+        specifier: workspace:*
+        version: link:../../packages/api/session-controller
+      '@deepseek-ai/dsh-api-terminal-controller':
+        specifier: workspace:*
+        version: link:../../packages/api/terminal-controller
       '@deepseek-ai/dsh-app-boot':
         specifier: workspace:*
         version: link:../../packages/boot/app-boot
@@ -403,6 +412,12 @@ importers:
       '@deepseek-ai/dsh-bg-supervisor':
         specifier: workspace:*
         version: link:../../packages/jobs/bg-supervisor
+      '@deepseek-ai/dsh-brand':
+        specifier: workspace:*
+        version: link:../../packages/util/brand
+      '@deepseek-ai/dsh-client-connection':
+        specifier: workspace:*
+        version: link:../../packages/client/connection
       '@deepseek-ai/dsh-client-ui-agent-preset':
         specifier: workspace:*
         version: link:../../packages/client/ui-agent-preset
@@ -415,6 +430,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-exec-host':
         specifier: workspace:*
         version: link:../../packages/experimental/client-ui-exec-host
+      '@deepseek-ai/dsh-client-ui-settings-general':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-general
       '@deepseek-ai/dsh-cmdline':
         specifier: workspace:*
         version: link:../../packages/boot/cmdline
@@ -445,6 +463,9 @@ importers:
       '@deepseek-ai/dsh-cua-mcp':
         specifier: workspace:*
         version: link:../../packages/computer-use/cua-mcp
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../packages/util/error
       '@deepseek-ai/dsh-experimental-auto-review':
         specifier: workspace:*
         version: link:../../packages/experimental/auto-review
@@ -499,9 +520,15 @@ importers:
       '@deepseek-ai/dsh-home-paths':
         specifier: workspace:*
         version: link:../../packages/util/home-paths
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: workspace:*
+        version: link:../../packages/host/webserver
       '@deepseek-ai/dsh-http-proxy':
         specifier: workspace:*
         version: link:../../packages/util/http-proxy
+      '@deepseek-ai/dsh-jobs':
+        specifier: workspace:*
+        version: link:../../packages/jobs/jobs
       '@deepseek-ai/dsh-jobs-local':
         specifier: workspace:*
         version: link:../../packages/jobs/jobs-local
@@ -562,6 +589,9 @@ importers:
       '@deepseek-ai/dsh-sdk-preset':
         specifier: workspace:*
         version: link:../../packages/bundle/sdk-preset
+      '@deepseek-ai/dsh-session':
+        specifier: workspace:*
+        version: link:../../packages/core/session
       '@deepseek-ai/dsh-session-auto-resume':
         specifier: workspace:*
         version: link:../../packages/experimental/session-auto-resume
@@ -583,6 +613,15 @@ importers:
       '@deepseek-ai/dsh-skill-office':
         specifier: workspace:*
         version: link:../../packages/skill/skill-office
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: workspace:*
+        version: link:../../packages/storage/storage-domain
+      '@deepseek-ai/dsh-subagent':
+        specifier: workspace:*
+        version: link:../../packages/subagent/subagent
+      '@deepseek-ai/dsh-subprocess':
+        specifier: workspace:*
+        version: link:../../packages/subprocess/subprocess
       '@deepseek-ai/dsh-terminal':
         specifier: workspace:*
         version: link:../../packages/terminal/terminal
@@ -661,6 +700,9 @@ importers:
       '@deepseek-ai/dsh-tool-workspace-dependencies':
         specifier: workspace:*
         version: link:../../packages/skill/tool-workspace-dependencies
+      '@deepseek-ai/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../packages/util/values
       '@deepseek-ai/dsh-web-app':
         specifier: workspace:*
         version: link:../../packages/bundle/web-app
@@ -676,6 +718,9 @@ importers:
       node-addon-require-builtin:
         specifier: ^0.1.10
         version: 0.1.10
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@agentclientprotocol/sdk':
         specifier: 1.4.0
@@ -683,9 +728,6 @@ importers:
       '@deepseek-ai/dsh-acp':
         specifier: workspace:*
         version: link:../../packages/acp/acp
-      '@deepseek-ai/dsh-agent':
-        specifier: workspace:*
-        version: link:../../packages/core/agent
       '@deepseek-ai/dsh-agent-loop':
         specifier: workspace:*
         version: link:../../packages/core/agent-loop
@@ -701,9 +743,6 @@ importers:
       '@deepseek-ai/dsh-bash-local':
         specifier: workspace:*
         version: link:../../packages/shell/bash-local
-      '@deepseek-ai/dsh-brand':
-        specifier: workspace:*
-        version: link:../../packages/util/brand
       '@deepseek-ai/dsh-credentials-local':
         specifier: workspace:*
         version: link:../../packages/credentials/credentials-local
@@ -728,9 +767,6 @@ importers:
       '@deepseek-ai/dsh-host-frontend-static':
         specifier: workspace:*
         version: link:../../packages/host/frontend-static
-      '@deepseek-ai/dsh-host-webserver':
-        specifier: workspace:*
-        version: link:../../packages/host/webserver
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../packages/llm/llm
@@ -767,9 +803,6 @@ importers:
       '@deepseek-ai/dsh-sdk-client':
         specifier: workspace:*
         version: link:../../packages/sdk/client
-      '@deepseek-ai/dsh-session':
-        specifier: workspace:*
-        version: link:../../packages/core/session
       '@deepseek-ai/dsh-session-checkpoint-policy':
         specifier: workspace:*
         version: link:../../packages/session/session-checkpoint-policy
@@ -797,9 +830,6 @@ importers:
       '@deepseek-ai/dsh-skill-badge':
         specifier: workspace:*
         version: link:../../packages/experimental/skill-badge
-      '@deepseek-ai/dsh-subagent':
-        specifier: workspace:*
-        version: link:../../packages/subagent/subagent
       '@deepseek-ai/dsh-subagent-fork-in-process':
         specifier: workspace:*
         version: link:../../packages/subagent/subagent-fork-in-process
@@ -821,6 +851,9 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../packages/core/tools
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../packages/typert/protocol
       '@deepseek-ai/dsh-user-approval':
         specifier: workspace:*
         version: link:../../packages/interaction/user-approval
@@ -873,6 +906,9 @@ importers:
         specifier: ^8.21.3
         version: 8.21.3
     devDependencies:
+      '@deepseek-ai/dsh':
+        specifier: workspace:*
+        version: link:../cli
       '@deepseek-ai/dsh-app-boot':
         specifier: workspace:*
         version: link:../../packages/boot/app-boot
@@ -1035,9 +1071,6 @@ importers:
       '@deepseek-ai/dsh-app-boot':
         specifier: workspace:*
         version: link:../../packages/boot/app-boot
-      '@deepseek-ai/dsh-brand':
-        specifier: workspace:*
-        version: link:../../packages/util/brand
       '@deepseek-ai/dsh-client-connection':
         specifier: workspace:*
         version: link:../../packages/client/connection
@@ -1074,15 +1107,9 @@ importers:
       '@deepseek-ai/dsh-shared-texture':
         specifier: workspace:*
         version: link:../../packages/shared-texture/shared-texture
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: workspace:*
-        version: link:../../packages/storage/storage-domain
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../packages/subprocess/subprocess
-      '@deepseek-ai/dsh-util-values':
-        specifier: workspace:*
-        version: link:../../packages/util/values
       '@deepseek-ai/dsh-workspace':
         specifier: workspace:*
         version: link:../../packages/workspace/workspace
@@ -1102,18 +1129,15 @@ importers:
       '@deepseek-ai/dsh-api-remote-access':
         specifier: workspace:*
         version: link:../../packages/api/remote-access
-      '@deepseek-ai/dsh-api-session-controller':
-        specifier: workspace:*
-        version: link:../../packages/api/session-controller
       '@deepseek-ai/dsh-api-workspace-files':
         specifier: workspace:*
         version: link:../../packages/api/workspace-files
       '@deepseek-ai/dsh-bash-local':
         specifier: workspace:*
         version: link:../../packages/shell/bash-local
-      '@deepseek-ai/dsh-client-ui-settings-general':
+      '@deepseek-ai/dsh-brand':
         specifier: workspace:*
-        version: link:../../packages/client/ui-settings-general
+        version: link:../../packages/util/brand
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../../packages/fs/fs
@@ -1150,6 +1174,9 @@ importers:
       '@deepseek-ai/dsh-storage':
         specifier: workspace:*
         version: link:../../packages/storage/storage
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: workspace:*
+        version: link:../../packages/storage/storage-domain
       '@deepseek-ai/dsh-storage-json':
         specifier: workspace:*
         version: link:../../packages/storage/storage-json

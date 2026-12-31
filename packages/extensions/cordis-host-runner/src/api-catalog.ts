@@ -7379,6 +7379,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'webConnectionSource',
+    summary: 'Supplies accepted connections while another process owns the listening socket.',
+    description: 'Supplies accepted connections while another process owns the listening socket. A launcher provides it as `webConnectionSource` before the profile mounts; without it, each WebServer binds its own listener.',
+    methods: [
+      {
+        signature: 'listen(address: Pick<Config, \'host\' | \'port\'>, accept: (socket: Socket) => void): Promise<WebConnectionLease>',
+        description: 'Request delivery of the connections accepted at one address.',
+        parameters: [{ name: 'address', description: 'configured bind address and port; port zero accepts any port.' }, { name: 'accept', description: 'takes ownership of a connection. Call it in the event that received the socket, before any byte is read from it.' }],
+        returns: 'the lease, once the address is bound; rejects when it cannot be served.',
+      },
+    ],
+  },
+  {
     key: 'webhookRuntime',
     summary: 'Fire-and-forget rule runtime.',
     description: 'Fire-and-forget rule runtime. Session creation is the only built-in action.',
@@ -7420,6 +7433,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Register an exact-path HTTP upgrade route. Duplicate paths throw because one socket can have only one protocol owner.',
         parameters: [{ name: 'route', description: 'pathname and handler owning negotiation plus socket use.' }],
         returns: 'the disposer removing the route.',
+      },
+      {
+        signature: 'async holdUpgrades(): Promise<() => void>',
+        description: 'Close every upgraded connection and answer new upgrades with 503 until released. HTTP requests are unaffected.',
+        parameters: [],
+        returns: 'the idempotent release, once the upgraded connections have closed.',
       },
       {
         signature: 'registerFallback(fallback: WebRoute[\'handler\'] | WebFallback): () => void',
@@ -17278,6 +17297,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WebBootRelease',
     declaration: 'export interface WebBootRelease {\n    version: string;\n    commit?: string;\n}',
+  },
+  {
+    name: 'WebConnectionLease',
+    declaration: 'export interface WebConnectionLease {\n    readonly port: number;\n    close(): void;\n}',
   },
   {
     name: 'WebEntryUrl',

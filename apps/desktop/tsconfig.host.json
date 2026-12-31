@@ -9,6 +9,9 @@
   ],
   "references": [
     {
+      "path": "../cli"
+    },
+    {
       "path": "../desktop-host"
     },
     {

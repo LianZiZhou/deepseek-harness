@@ -58,11 +58,6 @@
     "d1f8d61793e7734af48508a0588c850dc8c4dd78b3fffc7b8ef088c6e7182340": 1,
     "ee61f4a57dbeffa7e8777677659eba48b996eebb1b9507f2dc7de971985844df": 1
   },
-  "apps/desktop-host/src/update-tasks.ts": {
-    "0f87a29b7696602171a636aa7bcecf45a2e40907ddc2d935b9cabe03ec451b93": 1,
-    "8a3a548b3daf0151037b3bf92aedc85967e97a9268f08926a9fa305ad3a03850": 1,
-    "e110dd3c87bca5bbf0969d61c790c6a5f1bb769b4d843db39587f06a93d12bd2": 2
-  },
   "apps/desktop-host/src/windows-cli-signals.ts": {
     "48574b438b0b01f5ace8d1ab425901353fc1287aca939fd64b6fee6b06bb81fd": 1
   },

@@ -33,9 +33,23 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
       process.exitCode = invocation.exitCode
       return
     case 'profile': {
-      const { runProfile } = await import('./profile-boot.ts')
+      const web = invocation.profile === 'web'
+      const worker = web && process.env.DSH_WEB_WORKER === '1' && process.send !== undefined
+      if (web && !worker && process.env.DSH_WEB_HOT_UPGRADE === '1') {
+        const { runWebSupervisor } = await import('./web-supervisor.ts')
+        process.exitCode = await runWebSupervisor()
+        return
+      }
+      if (worker) {
+        // 先移除内部开关，再为插件及工具冻结启动环境。
+        delete process.env.DSH_WEB_WORKER
+        delete process.env.DSH_WEB_HOT_UPGRADE
+      }
       try {
-        await runProfile({
+        const run = worker
+          ? (await import('./web-worker.ts')).runWebWorker
+          : (await import('./profile-boot.ts')).runProfile
+        await run({
           environment: loadLayeredEnv('dsh'),
           profile: invocation.profile,
           fromDefaultProfile: invocation.fromDefaultProfile,

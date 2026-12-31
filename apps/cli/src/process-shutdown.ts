@@ -7,6 +7,11 @@ export const PROCESS_SHUTDOWN_TIMEOUT_MS = 5_000
 export interface ProcessShutdown {
   /** Start or join graceful disposal before allowing natural completion with `code`. */
   shutdown(code: number): Promise<void>
+  /**
+   * Dispose the application without a time limit or a process exit, for a process that keeps other work afterwards.
+   * A later `shutdown` or `interrupt` joins this disposal under the usual limit. Rejects when disposal fails.
+   */
+  release(): Promise<void>
   /** Start graceful disposal followed by exit, or force exit when shutdown is already running. */
   interrupt(code: number): void
 }
@@ -26,9 +31,12 @@ export function createProcessShutdown(
   timeoutMs = PROCESS_SHUTDOWN_TIMEOUT_MS,
 ): ProcessShutdown {
   let pending: Promise<void> | undefined
+  let disposal: Promise<void> | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   let completed = false
   let forceExited = false
+
+  const disposeOnce = (): Promise<void> => disposal ??= Promise.resolve().then(dispose)
 
   const clearExitTimeout = (): void => {
     /* v8 ignore else -- shutdown() arms the timer before any asynchronous exit path can run. */
@@ -52,7 +60,7 @@ export function createProcessShutdown(
   const start = (code: number, forceAfterDispose: boolean): Promise<void> => {
     if (pending !== undefined) return pending
     timeout = setTimeout(() => { forceExitOnce(code) }, timeoutMs)
-    pending = Promise.resolve().then(dispose).then(
+    pending = disposeOnce().then(
       () => {
         if (forceAfterDispose) forceExitOnce(code)
         else completeOnce(code)
@@ -66,6 +74,7 @@ export function createProcessShutdown(
     shutdown(code) {
       return start(code, false)
     },
+    release: disposeOnce,
     interrupt(code) {
       if (pending !== undefined) {
         forceExitOnce(code)

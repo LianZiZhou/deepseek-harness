@@ -13,6 +13,11 @@ export type DesktopUpdateTaskErrorCode =
   | 'DESKTOP_UPDATE_WORK_RUNNING'
   /** Session persistence did not acknowledge a Session's log. */
   | 'DESKTOP_UPDATE_SESSION_UNSAVED'
+  /** Strict mode: an admitted request or a scheduled delivery did not finish in time; new ones are admitted again. */
+  | 'DESKTOP_UPDATE_REQUESTS_PENDING'
+  | 'DESKTOP_UPDATE_SCHEDULE_PENDING'
+  /** Strict mode: this version cannot continue the work of an earlier process, which keeps running. */
+  | 'DESKTOP_UPDATE_KEEPER_INCOMPATIBLE'
 
 /** A refused or failed update control action; the Host keeps running. */
 export class DesktopUpdateTaskError extends HarnessError {
@@ -21,9 +26,10 @@ export class DesktopUpdateTaskError extends HarnessError {
   /**
    * @param message - diagnostic reported to the shell.
    * @param code - failure class.
+   * @param options - underlying cause.
    */
   // oxlint-disable-next-line no-useless-constructor -- narrows `code` to the closed union
-  constructor(message: string, code: DesktopUpdateTaskErrorCode) {
-    super(message, code)
+  constructor(message: string, code: DesktopUpdateTaskErrorCode, options?: ErrorOptions) {
+    super(message, code, options)
   }
 }

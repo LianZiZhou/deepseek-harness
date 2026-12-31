@@ -19,6 +19,8 @@
     "lib/*.js.map",
     "lib/types/*.d.ts",
     "lib/types/*.d.ts.map",
+    "lib/types/host-handoff/**/*.d.ts",
+    "lib/types/host-handoff/**/*.d.ts.map",
     "docs",
     "src"
   ],
@@ -126,10 +128,24 @@
     "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*",
     "@deepseek-ai/dsh-session-auto-resume": "workspace:*",
     "@deepseek-ai/dsh-llm-audio-input": "workspace:*",
-    "@deepseek-ai/dsh-client-ui-exec-host": "workspace:*"
+    "@deepseek-ai/dsh-client-ui-exec-host": "workspace:*",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-brand": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-subagent": "workspace:*",
+    "@deepseek-ai/dsh-host-webserver": "workspace:*",
+    "@deepseek-ai/dsh-api-session-controller": "workspace:*",
+    "@deepseek-ai/dsh-api-terminal-controller": "workspace:*",
+    "@deepseek-ai/dsh-client-connection": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-settings-general": "workspace:*",
+    "@deepseek-ai/dsh-error": "workspace:*",
+    "@deepseek-ai/dsh-jobs": "workspace:*",
+    "@deepseek-ai/dsh-storage-domain": "workspace:*",
+    "@deepseek-ai/dsh-subprocess": "workspace:*",
+    "@deepseek-ai/dsh-util-values": "workspace:*",
+    "zod": "4.6.6"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-skill-badge": "workspace:*",
     "@deepseek-ai/dsh-webhook-github": "workspace:*",
     "@deepseek-ai/dsh-webhook": "workspace:*",
@@ -137,7 +153,6 @@
     "@deepseek-ai/dsh-hooks-claude-code": "workspace:*",
     "@agentclientprotocol/sdk": "1.4.0",
     "@deepseek-ai/dsh-acp": "workspace:*",
-    "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-agent-loop": "workspace:*",
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-attachment-local": "workspace:*",
@@ -149,7 +164,6 @@
     "@deepseek-ai/dsh-fs-observation-policy": "workspace:*",
     "@deepseek-ai/dsh-fs-sandbox": "workspace:*",
     "@deepseek-ai/dsh-host-frontend-static": "workspace:*",
-    "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-llm-deepseek": "workspace:*",
     "@deepseek-ai/dsh-llm-deepseek-api-key": "workspace:*",
@@ -162,7 +176,6 @@
     "@deepseek-ai/dsh-sandbox-local": "workspace:*",
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
     "@deepseek-ai/dsh-sdk-client": "workspace:*",
-    "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-checkpoint-policy": "workspace:*",
     "@deepseek-ai/dsh-session-data-persisted": "workspace:*",
@@ -171,7 +184,6 @@
     "@deepseek-ai/dsh-session-query": "workspace:*",
     "@deepseek-ai/dsh-shell-env": "workspace:*",
     "@deepseek-ai/dsh-settings": "workspace:*",
-    "@deepseek-ai/dsh-subagent": "workspace:*",
     "@deepseek-ai/dsh-subagent-fork-in-process": "workspace:*",
     "@deepseek-ai/dsh-subagent-spawn-in-process": "workspace:*",
     "@deepseek-ai/dsh-subprocess-local": "workspace:*",
@@ -186,12 +198,24 @@
     "ws": "8.21.3",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
     "@deepseek-ai/dsh-util-bwrap": "workspace:*",
-    "@deepseek-ai/dsh-util-text-secrets": "workspace:*"
+    "@deepseek-ai/dsh-util-text-secrets": "workspace:*",
+    "@deepseek-ai/dsh-typert-protocol": "workspace:*"
   },
   "exports": {
     "./profile-boot": {
       "types": "./lib/types/profile-boot.d.ts",
       "default": "./lib/profile-boot.js"
+    },
+    "./host-handoff": {
+      "types": "./lib/types/host-handoff/index.d.ts",
+      "default": "./lib/host-handoff.js"
+    },
+    "./host-handoff/formats": {
+      "types": "./lib/types/host-handoff/formats.d.ts",
+      "default": "./lib/host-handoff-formats.js"
+    },
+    "./host-handoff/types": {
+      "types": "./lib/types/host-handoff/types.d.ts"
     },
     "./lib/*": "./lib/*",
     "./package.json": "./package.json"

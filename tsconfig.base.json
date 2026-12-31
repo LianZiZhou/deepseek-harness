@@ -164,6 +164,9 @@
       // The example mods are source-only plugin entries; a source launch resolves the package subpath here.
       "@deepseek-ai/dsh-experimental-claude-code-mods/examples/*": ["./packages/experimental/claude-code-mods/examples/*"],
       "@deepseek-ai/dsh/profile-boot": ["./apps/cli/src/profile-boot.ts"],
+      "@deepseek-ai/dsh/host-handoff": ["./apps/cli/src/host-handoff/index.ts"],
+      "@deepseek-ai/dsh/host-handoff/formats": ["./apps/cli/src/host-handoff/formats.ts"],
+      "@deepseek-ai/dsh/host-handoff/types": ["./apps/cli/src/host-handoff/types.ts"],
       "@deepseek-ai/dsh/lib/bin.js": ["./apps/cli/src/bin.ts"],
       "@deepseek-ai/dsh-desktop-host/types": ["./apps/desktop-host/src/types.ts"],
       "@deepseek-ai/dsh-shared-texture/client": ["./packages/shared-texture/shared-texture/src/client/index.ts"],

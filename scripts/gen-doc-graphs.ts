@@ -1324,6 +1324,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Discriminated interaction capability: the native backend opens one OS chooser on the host display, the browse backend serves listing/creation primitives for the in-app browser; dual-face backends fill ui-workspace directory-flow slots from their browser halves (no wire advertisement).',
   },
   {
+    key: 'webConnectionSource',
+    pkg: 'host-webserver',
+    title: 'Supervised Web connections',
+    mode: 'core',
+    consumers: ['host-webserver'],
+    note: 'The Web supervisor accepts TCP connections. A worker receives unread sockets before HTTP or TLS processing. Without this service the Host binds its own listener.',
+  },
+  {
     key: 'webServer',
     pkg: 'host-webserver',
     title: 'HTTP route registration',
@@ -1992,7 +2000,7 @@ function renderEventRelations(pkgs: Pkg[], events: readonly EventEntry[]): strin
   lines.push(
     'This matrix shows which packages dispatch each harness-owned event and which packages listen to it. Events are many-to-many, so the dense relation data is presented as a table rather than one large graph. Receiver and event-name types also cover contained dispatch sites that deliberately bypass `ctx.emit`, such as subagent lifecycle containment.',
     '',
-    'Applications are outside this package matrix. Desktop Host dispatches `agent/step-end-requested` while it [pauses Agents for an update](../apps/desktop-host/src/safe-point.ts). It subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
+    'Applications are outside this package matrix. The shared [Host handoff](../apps/cli/src/host-handoff/safe-point.ts) dispatches `agent/step-end-requested` while it pauses Agents for an update. Desktop Host subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
     '',
   )
   const rows = ['| Event | Mode | Declared in | Dispatchers | Listeners |', '| --- | --- | --- | --- | --- |']

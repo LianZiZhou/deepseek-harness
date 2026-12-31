@@ -6,8 +6,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DesktopHostActivity } from '../../desktop-host/src/types.ts'
-import { installDesktopUpdateTaskControl, isDesktopUpdateTaskAction } from '../../desktop-host/src/update-tasks.ts'
+import { installDesktopUpdateTaskControl, isDesktopUpdateTaskAction, type DesktopHostActivity } from '@deepseek-ai/dsh/host-handoff'
 
 interface AgentState {
   id: SessionId

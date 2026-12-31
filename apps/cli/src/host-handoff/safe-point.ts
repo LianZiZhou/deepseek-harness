@@ -9,7 +9,7 @@ import { agentPlacement } from './agent-placement.ts'
  * Cause logged for a turn that stops so its Session can continue in the next Host process. `hook` with this reason
  * keeps the turn apart from a user's Stop and from Agent disposal, which `session-auto-resume` continues by itself.
  */
-const PARK_CAUSE: AgentCancelCause = { kind: 'hook', reason: 'desktop-update/parked' }
+export const PARK_CAUSE = { kind: 'hook', reason: 'desktop-update/parked' } as const satisfies AgentCancelCause
 
 /** The step an Agent was about to enter when it stopped. */
 export interface HeldStep {
@@ -45,8 +45,9 @@ export class SafePointGate {
   /**
    * @param ctx - Host context that owns the listener and the lease timer.
    * @param leaseMs - Milliseconds after the latest {@link hold} before the gate opens by itself.
+   * @param opened - called after each {@link release}, including the one at the end of the lease; it must not throw.
    */
-  constructor(private readonly ctx: Context, private readonly leaseMs: number) {
+  constructor(private readonly ctx: Context, private readonly leaseMs: number, private readonly opened: () => void = () => {}) {
     // Before every other listener, so compaction and goal checks run for the step that is really entered.
     ctx.on('agent/pre-step', async ({ agent, step, messages, signal }, next) => {
       if (agentPlacement(ctx, agent) !== undefined) await this.pass(agent, { step, messages }, signal)
@@ -79,6 +80,7 @@ export class SafePointGate {
     clearTimeout(this.lease)
     this.closing?.resolve()
     this.closing = undefined
+    this.opened()
   }
 
   /**

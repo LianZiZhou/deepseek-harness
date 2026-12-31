@@ -78,6 +78,53 @@ describe('process shutdown', () => {
     expect(complete).not.toHaveBeenCalled()
   })
 
+  it('releases the application without a time limit and leaves the process running', async () => {
+    vi.useFakeTimers()
+    const disposal = deferred()
+    const dispose = vi.fn(() => disposal.promise)
+    const exit = vi.fn()
+    const complete = vi.fn()
+    const shutdown = createProcessShutdown(dispose, exit, complete)
+    const released = vi.fn()
+    const pending = shutdown.release().then(released)
+
+    await vi.advanceTimersByTimeAsync(PROCESS_SHUTDOWN_TIMEOUT_MS * 10)
+    expect(exit).not.toHaveBeenCalled()
+    expect(released).not.toHaveBeenCalled()
+    disposal.resolve()
+    await pending
+    expect(exit).not.toHaveBeenCalled()
+    expect(complete).not.toHaveBeenCalled()
+
+    await shutdown.shutdown(0)
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(complete).toHaveBeenCalledWith(0)
+  })
+
+  it.each(['shutdown', 'interrupt'] as const)('bounds a %s that joins a release', async (request) => {
+    vi.useFakeTimers()
+    const disposal = deferred()
+    const exit = vi.fn()
+    const shutdown = createProcessShutdown(() => disposal.promise, exit, vi.fn())
+    const pending = shutdown.release()
+    await vi.advanceTimersByTimeAsync(PROCESS_SHUTDOWN_TIMEOUT_MS * 2)
+    void shutdown[request](0)
+
+    await vi.advanceTimersByTimeAsync(PROCESS_SHUTDOWN_TIMEOUT_MS - 1)
+    expect(exit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0)
+    disposal.resolve()
+    await pending
+  })
+
+  it('reports a failed release to its caller', async () => {
+    const exit = vi.fn()
+    const shutdown = createProcessShutdown(() => Promise.reject(new Error('dispose failed')), exit, vi.fn())
+    await expect(shutdown.release()).rejects.toThrow('dispose failed')
+    expect(exit).not.toHaveBeenCalled()
+  })
+
   it('honors a caller-supplied grace period', async () => {
     vi.useFakeTimers()
     const disposal = deferred()

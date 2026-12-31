@@ -5,6 +5,7 @@
 
 import type { HandedOverTerminal } from '@deepseek-ai/dsh-api-terminal-controller'
 import type { WebTerminalInfo } from '@deepseek-ai/dsh-api-terminal-controller/types'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { HandedOverJob, JobId, JobOutcome, JobTransferRecord } from '@deepseek-ai/dsh-jobs'
 import { followerRequests, keeperRequests, KEPT_WORK_VERSION, type KeptUnits, type TerminalKey } from './messages.ts'
 import { answerRequests, PeerGoneError, RequestPeer, type PeerFrame } from './request-peer.ts'
@@ -183,13 +184,13 @@ export class WorkKeeper {
 
   private job(id: JobId): KeptJob {
     const kept = this.jobs.get(id)
-    if (kept === undefined) throw new Error(`job ${id} is not kept here`)
+    if (kept === undefined) throw new HarnessError(`job ${id} is not kept here`, 'KEPT_WORK_UNKNOWN')
     return kept
   }
 
   private terminal(key: TerminalKey): HandedOverTerminal {
     const terminal = this.terminals.get(keyOf(key))
-    if (terminal === undefined) throw new Error(`terminal ${key.id} is not kept here`)
+    if (terminal === undefined) throw new HarnessError(`terminal ${key.id} is not kept here`, 'KEPT_WORK_UNKNOWN')
     return terminal
   }
 

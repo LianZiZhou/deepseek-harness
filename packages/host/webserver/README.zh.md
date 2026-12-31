@@ -56,6 +56,12 @@ kind: "package-reference"
 
 `ctx.webServer.protocol` 读出所绑定监听是 `'http:'` 还是 `'https:'`，因此按传输层制定请求策略（会话 Cookie 的 `Secure` 属性、来源检查）的插件只需读一个源自配置的值，无需检查 socket，也无需信任转发头。客户端仍会校验你提供的证书：本载体不附带信任库、不做 HTTP 到 HTTPS 的重定向，也不发送 HSTS 头。
 
+### 使用其他进程持有的监听端口
+
+启动器若要在 Host 进程换代期间保持端口可用，应在 profile 挂载前向根上下文提供 `webConnectionSource`。此时 `WebServer` 自己不绑定端口：每次激活调用一次 `listen({ host, port }, accept)`，传给 `accept` 的每个 socket 都由同一个 HTTP 或 TLS 服务器处理，路由与准入和自行接受的连接相同。`ctx.webServer.port` 与 `getOrigin()` 返回租约中的端口，因此 Host 与 Origin 检查看到的是公开地址。来源必须在收到 socket 的事件内调用 `accept`，且此前不能读取任何字节。没有此服务时，每个 `WebServer` 绑定自己的监听端口。
+
+`holdUpgrades()` 关闭所有升级连接并等待它们关闭，之后对新的 upgrade 返回 503，直到调用它返回的函数；HTTP 请求不受影响。可以同时存在多次暂停，最后一次释放后恢复 upgrade。
+
 ### 注册路由
 
 WebServer 事件以发起它的 WebServer 为 Cordis subject。普通监听器仅接收相同 `webServer` isolation 中的事件；`{ global: true }` 明确跳过此过滤。请求处理、页面注入和入口 URL 收集均遵循此规则。自定义发起者也必须把自己的 WebServer 实例作为 subject 传入。
@@ -78,7 +84,7 @@ index 启动输入分两层，按页面所代表的 Peer 计算。`collectIndexI
 
 ### 失败时的行为
 
-监听失败（例如 EADDRINUSE）会以绑定诊断信息拒绝插件初始化，不可用的 TLS 材料同样会拒绝它，诊断信息给出配置字段与解析后的路径，但绝不包含文件内容。handler 或 resource 抛错的 HTTP 请求会得到 400——若响应头已经发出则销毁 socket——并记录 warning；它绝不会退出进程。upgrade handler 抛错或升级 socket 出现传输错误时，会记录 warning 并销毁对应 socket。
+监听失败（例如 EADDRINUSE）或 `webConnectionSource.listen` 拒绝时，会以绑定诊断信息拒绝插件初始化，不可用的 TLS 材料同样会拒绝它，诊断信息给出配置字段与解析后的路径，但绝不包含文件内容。handler 或 resource 抛错的 HTTP 请求会得到 400——若响应头已经发出则销毁 socket——并记录 warning；它绝不会退出进程。upgrade handler 抛错或升级 socket 出现传输错误时，会记录 warning 并销毁对应 socket。
 
 -----
 
@@ -94,7 +100,7 @@ index 启动输入分两层，按页面所代表的 Peer 计算。`collectIndexI
 
 ### 匹配与生命周期
 
-`match(pathname)` 先查精确表，再遍历前缀表取最长匹配，最后走回退。激活会注册一个拥有整段获取过程的 effect——TLS 读取、明文或安全服务器、以及绑定——因此落在初始化中途的资源释放会等待该监听并在其后关闭它，而不会留下无主的监听。资源释放会启动 `close()` 与 `closeAllConnections()`，销毁所有受跟踪的升级 socket 与所有原始 TLS 连接，并仅在服务器与这些 socket 均已关闭后返回。Node 的 `closeAllConnections()` 既不包含升级 socket，也不包含握手尚未完成的 TLS socket，因此服务显式跟踪二者。
+`match(pathname)` 先查精确表，再遍历前缀表取最长匹配，最后走回退。激活会注册一个拥有整段获取过程的 effect——TLS 读取、明文或安全服务器、以及绑定——因此落在初始化中途的资源释放会等待该监听并在其后关闭它，而不会留下无主的监听。资源释放会启动 `close()` 与 `closeAllConnections()`，销毁所有受跟踪的升级 socket 与所有原始 TLS 连接，并仅在服务器与这些 socket 均已关闭后返回。Node 的 `closeAllConnections()` 既不包含升级 socket，也不包含握手尚未完成的 TLS socket，因此服务显式跟踪二者。使用 `webConnectionSource` 时，资源释放先关闭租约；端口在持有它的进程中保持打开。
 
 ### 源码地图
 
@@ -103,6 +109,7 @@ index 启动输入分两层，按页面所代表的 Peer 计算。`collectIndexI
 | [`src/index.ts`](src/index.ts) | `WebServer` 服务：路由表、回退席位、index 渲染、匹配、TLS 监听、生命周期 |
 | [`src/types.ts`](src/types.ts) | 与 Client 启动代码共享的仅类型 `IndexInjection` 与 `IndexInjectionPlacement` 词汇（`./types` 叶子） |
 | [`src/injections.ts`](src/injections.ts) | `renderIndexInjections` 行渲染 |
+| [`tests/socket-owner.ts`](tests/socket-owner.ts) | 持有监听端口并经 IPC 传递未读连接的夹具进程 |
 | [`tests/tls-fixture.ts`](tests/tls-fixture.ts) | 为 TLS 监听测试生成的 TLS 材料；其他测试套件可物化同一套材料 |
 
 </details>

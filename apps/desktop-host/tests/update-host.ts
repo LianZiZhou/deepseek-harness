@@ -35,11 +35,10 @@ import { expect, onTestFinished, vi } from 'vitest'
 import { createSessionTestController } from '../../../packages/api/session-controller/tests/test-remote.ts'
 import { MockAdapter, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../packages/subagent/subagent/tests/working-directory-fixture.ts'
-import { AdoptedWork } from '../src/kept-work/adopted-work.ts'
-import type { KeeperLinks } from '../src/kept-work/keeper-links.ts'
-import { parkedSessionsDomain } from '../src/parked-sessions.ts'
-import type { DesktopHostActivity } from '../src/types.ts'
-import { installDesktopUpdateTaskControl, type DesktopUpdateTaskControlOptions } from '../src/update-tasks.ts'
+import {
+  AdoptedWork, installDesktopUpdateTaskControl, parkedSessionsDomain, type DesktopHostActivity,
+  type DesktopUpdateTaskControlOptions, type KeeperLinks,
+} from '@deepseek-ai/dsh/host-handoff'
 
 export const SESSION = brandString<SessionId>('carried-session')
 const MODEL = { provider: 'mock', model: 'mock' }

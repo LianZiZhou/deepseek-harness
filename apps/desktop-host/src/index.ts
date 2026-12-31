@@ -17,16 +17,20 @@ import { localDragResource } from './file-drag.ts'
 import * as rendererProfile from './renderer-profile.ts'
 import * as sharedTexture from './shared-texture.ts'
 
-import { installDesktopUpdateTaskControl, isDesktopUpdateTaskAction } from './update-tasks.ts'
+import {
+  AdoptedWork, DesktopUpdateTaskError, HANDOFF_FORMATS, holdScheduleStart, incompatibleKeepers,
+  installDesktopUpdateTaskControl, isDesktopUpdateTaskAction, KeeperLinks, WorkKeeper,
+} from '@deepseek-ai/dsh/host-handoff'
 import type { DesktopHostShutdownComplete, DesktopUpdateTaskReply } from './types.ts'
-import { AdoptedWork } from './kept-work/adopted-work.ts'
-import { KeeperLinks } from './kept-work/keeper-links.ts'
-import { WorkKeeper } from './kept-work/keeper.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
+import { KeeperBridge } from './keeper-bridge.ts'
+
+/** 没有父进程能强制结束 keeper 时，它结束工作的时限；超过后由进程退出处理程序清理剩余子进程。 */
+const ORPHANED_END_MS = 15_000
 
 /** Return the disposed application's memory now, because this process can stay behind for days. */
 async function collectGarbage(): Promise<void> {
@@ -41,8 +45,9 @@ async function main(): Promise<void> {
   enableLaunchCompileCache()
   const runId = randomUUID() as PluginOperationRunId
   const authentication = receiveDesktopSecret(process)
-  const links = new KeeperLinks(process)
-  if (process.connected) process.send?.({ type: 'starting', runId }, (error) => {
+  const bridge = new KeeperBridge(process)
+  const links = new KeeperLinks(bridge)
+  if (process.connected) process.send?.({ type: 'starting', runId, formats: HANDOFF_FORMATS }, (error) => {
     if (error !== null) authentication.dispose()
   })
   const send = (message: object): Promise<void> => new Promise((resolve, reject) => {
@@ -59,6 +64,8 @@ async function main(): Promise<void> {
     if (process.connected) process.disconnect()
     return
   }
+  const issue = incompatibleKeepers(links.keepers)
+  if (issue !== undefined) throw new DesktopUpdateTaskError(issue, 'DESKTOP_UPDATE_KEEPER_INCOMPATIBLE')
   const runtimeDir = process.argv[2] as string
   const projectDir = process.argv[3] as string
   const { values, positionals: [pnpm, nodeBin] } = parseArgs({
@@ -73,7 +80,12 @@ async function main(): Promise<void> {
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
   reportSkippedBundles('dsh', profile)
+  // 旧版 Main 不一定会发送 resume，只有明确接管调度的启动器才延后首次投递。
+  const waitForResume = process.env.DSH_DESKTOP_RESUME_SCHEDULE === '1'
+  delete process.env.DSH_DESKTOP_RESUME_SCHEDULE
+  let releaseSchedule: (() => void) | undefined
   const application = runProfile({
+    prepareContext: (ctx) => { if (waitForResume) releaseSchedule = holdScheduleStart(ctx) },
     environment: loadLayeredEnv('dsh'),
     profile: 'desktop',
     resolvedProfile: { profile, installAnchor },
@@ -101,6 +113,11 @@ async function main(): Promise<void> {
   } = {}
   /** Serves the units left behind by a shutdown that keeps work, from the first one it takes. */
   let keeper: WorkKeeper | undefined
+  const endKeeper = (): void => {
+    if (keeper === undefined) return
+    void keeper.end()
+    if (bridge.serving && !process.connected) setTimeout(() => { process.exit(1) }, ORPHANED_END_MS).unref()
+  }
   const stop = (keepWork = false): Promise<void> => stopping ??= (async () => {
     for (const abort of dragReads.values()) abort.abort()
     await Promise.allSettled(dragTasks)
@@ -111,8 +128,13 @@ async function main(): Promise<void> {
       keeper = kept
       await control.adopted?.handOver(kept)
     }
-    await running?.shutdown.shutdown(0)
+    // 保留工作交由 Main 的停止时限约束，不让普通退出计时器提前结束命令。
+    if (keepWork) await running?.shutdown.release()
+    else await running?.shutdown.shutdown(0)
     if (keeper !== undefined && !keeper.empty && process.connected) {
+      // 输出管道随 Main 关闭；此后写入日志不能结束本进程。
+      for (const output of [process.stdout, process.stderr]) output.on('error', () => {})
+      bridge.serve()
       await send({ type: 'shutdown-complete', units: keeper.units } satisfies DesktopHostShutdownComplete)
       await collectGarbage()
       await keeper.finished
@@ -126,11 +148,11 @@ async function main(): Promise<void> {
     // deadline; a startup failure keeps its own diagnostic exit.
     if (running !== undefined) process.exit()
   })()
-  process.on('message', (message: unknown) => {
+  bridge.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
     if (message.type === 'shutdown') {
       // A second request reaches a process that already keeps work: the application quits.
-      if (stopping !== undefined) void keeper?.end()
+      if (stopping !== undefined) endKeeper()
       else void stop('keepWork' in message && message.keepWork === true)
       return
     }
@@ -183,6 +205,7 @@ async function main(): Promise<void> {
       try {
         if (stopping !== undefined || control.updateTasks === undefined) throw new Error('desktop update: Host is unavailable')
         reply = { type: 'update-tasks', requestId, activity: await control.updateTasks(action) }
+        if (action === 'resume') releaseSchedule?.()
       } catch (error) {
         reply = { type: 'update-tasks', requestId, activity: null, error: error instanceof Error ? error.message : String(error) }
       }
@@ -193,9 +216,9 @@ async function main(): Promise<void> {
   const onAuthenticationEnd = (): void => { queueMicrotask(() => { void stop() }) }
   authentication.signal.addEventListener('abort', onAuthenticationEnd, { once: true })
   if (authentication.signal.aborted) onAuthenticationEnd()
-  process.once('disconnect', () => {
+  bridge.once('disconnect', () => {
     void stop()
-    void keeper?.end()
+    endKeeper()
   })
   const { ctx } = await application
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted

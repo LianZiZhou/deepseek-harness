@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse, Server } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
-import { isIP, type AddressInfo } from 'node:net'
+import { isIP, type AddressInfo, type Socket } from 'node:net'
 import { resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -34,9 +34,33 @@ export interface WebEntryUrl {
   readonly open: boolean
 }
 
+/** Hold on the connections of a listener that another process owns; see {@link WebConnectionSource}. */
+export interface WebConnectionLease {
+  /** Port that clients connect to. */
+  readonly port: number
+  /** Stop delivery; the source destroys connections that arrive afterwards. */
+  close(): void
+}
+
+/**
+ * Supplies accepted connections while another process owns the listening socket. A launcher provides it as
+ * `webConnectionSource` before the profile mounts; without it, each WebServer binds its own listener.
+ */
+export interface WebConnectionSource {
+  /**
+   * Request delivery of the connections accepted at one address.
+   * @param address - configured bind address and port; port zero accepts any port.
+   * @param accept - takes ownership of a connection. Call it in the event that received the socket, before any byte
+   * is read from it.
+   * @returns the lease, once the address is bound; rejects when it cannot be served.
+   */
+  listen(address: Pick<Config, 'host' | 'port'>, accept: (socket: Socket) => void): Promise<WebConnectionLease>
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     webServer: WebServer
+    webConnectionSource: WebConnectionSource
   }
   interface Events {
     /**
@@ -357,6 +381,14 @@ async function readTlsFile(field: 'certFile' | 'keyFile', path: string): Promise
   return content
 }
 
+/** Destroy sockets and wait until each has closed. */
+async function destroySockets(sockets: Iterable<Duplex>): Promise<void> {
+  await Promise.all([...sockets].map(socket => new Promise<void>((resolve) => {
+    socket.once('close', () => { resolve() })
+    socket.destroy()
+  })))
+}
+
 /** Methods a resource answers; any other method receives 405. */
 const RESOURCE_METHODS = 'GET, HEAD'
 
@@ -449,6 +481,8 @@ export class WebServer extends Service {
   private readonly prefixes = new Map<string, WebRoute | WebResourceRoute>()
   private readonly upgrades = new Map<string, WebUpgradeRoute>()
   private readonly upgradedSockets = new Set<Duplex>()
+  /** Callers of {@link holdUpgrades} that have not released their hold. */
+  private readonly upgradeHolds = new Set<symbol>()
   /**
    * Raw connections of a TLS listener, held until they close. A TLS connection
    * joins closeAllConnections()'s table only once its handshake completes, so a
@@ -533,6 +567,17 @@ export class WebServer extends Service {
     }
     this.upgrades.set(route.path, route)
     return () => { this.upgrades.delete(route.path) }
+  }
+
+  /**
+   * Close every upgraded connection and answer new upgrades with 503 until released. HTTP requests are unaffected.
+   * @returns the idempotent release, once the upgraded connections have closed.
+   */
+  async holdUpgrades(): Promise<() => void> {
+    const hold = Symbol('upgrade hold')
+    this.upgradeHolds.add(hold)
+    await destroySockets(this.upgradedSockets)
+    return () => { this.upgradeHolds.delete(hold) }
   }
 
   /**
@@ -707,6 +752,10 @@ export class WebServer extends Service {
           socket.destroy()
           return
         }
+        if (this.upgradeHolds.size > 0) {
+          socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n')
+          return
+        }
         this.upgradedSockets.add(socket)
         const abort = new AbortController()
         socket.once('close', () => { abort.abort() })
@@ -737,31 +786,49 @@ export class WebServer extends Service {
         }
       })
 
-      await new Promise<void>((resolve, reject) => {
-        this.server.once('error', reject)
-        this.server.listen(this.config.port, this.config.host, () => {
-          this.server.off('error', reject)
-          this.server.on('error', (err) => { this.ctx.logger.error(err) })
-          this.listenedPort = (this.server.address() as AddressInfo).port
-          resolve()
-        })
-      })
+      const source = this.ctx.get('webConnectionSource')
+      const lease = source === undefined ? await this.bind() : await this.receive(source)
+      this.server.on('error', (err) => { this.ctx.logger.error(err) })
+      this.listenedPort = lease.port
 
       // Node does not include upgraded sockets in closeAllConnections(), and a TLS
       // connection joins that table only after its handshake. The service owns both
       // kinds with the other connections, so it tracks and destroys them explicitly.
       return async () => {
+        lease.close()
         const serverClosed = new Promise<void>((resolve) => {
           this.server.close(() => { resolve() })
         })
         this.server.closeAllConnections()
-        const socketsClosed = [...this.upgradedSockets, ...this.tlsConnections].map(socket => new Promise<void>((resolve) => {
-          socket.once('close', () => { resolve() })
-          socket.destroy()
-        }))
-        await Promise.all([serverClosed, ...socketsClosed])
+        await Promise.all([serverClosed, destroySockets([...this.upgradedSockets, ...this.tlsConnections])])
       }
     }, 'webServer.listen')
+  }
+
+  /** Bind the configured address in this process; closing the server also closes the listener. */
+  private async bind(): Promise<WebConnectionLease> {
+    await new Promise<void>((resolve, reject) => {
+      this.server.once('error', reject)
+      this.server.listen(this.config.port, this.config.host, () => {
+        this.server.off('error', reject)
+        resolve()
+      })
+    })
+    return { port: (this.server.address() as AddressInfo).port, close: () => {} }
+  }
+
+  /** Serve connections accepted by the process that owns the listening socket. */
+  private async receive(source: WebConnectionSource): Promise<WebConnectionLease> {
+    const { host, port } = this.config
+    const lease = await source.listen({ host, port }, (socket) => {
+      // node:http applies both options only to the connections it accepts itself.
+      if (this.tlsConfig === undefined) socket.allowHalfOpen = true
+      socket.setNoDelay(true)
+      this.server.emit('connection', socket)
+    })
+    // node:http starts its request timeouts and the table behind closeAllConnections() on this event.
+    this.server.emit('listening')
+    return lease
   }
 
   /**

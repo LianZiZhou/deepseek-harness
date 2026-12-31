@@ -21,8 +21,14 @@
   en: 8d2cfff9bab7327f
   zh: 21515ab6e6798504
 /dsh-cli-behavior-reference/web-profile:
-  en: 69a2152bd9a3e2fc
-  zh: 843178690285e3e1
+  en: 0f1b997cb6c9d17f
+  zh: 5803780ad10914d5
+/dsh-cli-behavior-reference/web-profile/replace-a-running-web-host:
+  en: 68ad7c7fd4f24376
+  zh: 792c8663c00b2091
+/dsh-cli-behavior-reference/web-profile/shutdown-and-defaults:
+  en: c5cdad38f27ea3e0
+  zh: 393108787db73d71
 /dsh-cli-behavior-reference/shared-deployment-behavior:
   en: 4810d7ed7b431d0c
   zh: 1e5ea4737e697866
