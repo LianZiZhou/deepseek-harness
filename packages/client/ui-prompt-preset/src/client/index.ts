@@ -145,6 +145,7 @@ export function apply(ctx: ClientContext): void {
     duplicate: (id, name) => { page.duplicate(id, name) },
     changeTargets: (change) => { page.changeTargets(change) },
     reloadTargets: () => { page.reloadTargets() },
+    dropDefault: () => { page.dropDefault() },
     discard: () => { page.discard() },
     setId: (id) => { page.setId(id) },
     idBlocker: () => page.idBlocker(),

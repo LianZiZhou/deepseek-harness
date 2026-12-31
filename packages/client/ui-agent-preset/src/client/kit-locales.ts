@@ -64,6 +64,7 @@ export type ScenarioKitKey =
   | 'field.includes'
   | 'field.modeHint'
   | 'preview'
+  | 'finalResult'
   | 'order'
   | 'merged'
   | 'inUse'
@@ -289,6 +290,7 @@ export const en: Record<ScenarioKitKey, string> = {
   'seat.skipped.locked': '{field} (the session has started)',
   'seat.skipped.unavailable': '{field} (unavailable)',
   importUnavailable: '{kit} will skip its model: {names} is unavailable',
+  finalResult: 'Final result',
 }
 
 /** zh copy. */
@@ -435,6 +437,7 @@ export const zh = {
   'seat.skipped.locked': '{field}（会话已开始）',
   'seat.skipped.unavailable': '{field}（不可用）',
   importUnavailable: '{kit} 的模型 {names} 不可用，套用时会跳过',
+  finalResult: '最终结果',
 } satisfies Record<ScenarioKitKey, string>
 
 /** ja copy. */
@@ -581,6 +584,7 @@ export const ja = {
   'seat.skipped.locked': '{field}（セッションは開始済み）',
   'seat.skipped.unavailable': '{field}（利用不可）',
   importUnavailable: '{kit} のモデル {names} は利用できないため、適用時に飛ばします',
+  finalResult: '最終結果',
 } satisfies Record<ScenarioKitKey, string>
 
 /** es copy. */
@@ -727,6 +731,7 @@ export const es = {
   'seat.skipped.locked': '{field} (la sesión ya empezó)',
   'seat.skipped.unavailable': '{field} (no disponible)',
   importUnavailable: '{kit} omitirá su modelo: {names} no está disponible',
+  finalResult: 'Resultado final',
 } satisfies Record<ScenarioKitKey, string>
 
 /** fr copy. */
@@ -873,6 +878,7 @@ export const fr = {
   'seat.skipped.locked': '{field} (la session a déjà commencé)',
   'seat.skipped.unavailable': '{field} (indisponible)',
   importUnavailable: '{kit} ignorera son modèle : {names} est indisponible',
+  finalResult: 'Résultat final',
 } satisfies Record<ScenarioKitKey, string>
 
 /** de copy. */
@@ -1019,6 +1025,7 @@ export const de = {
   'seat.skipped.locked': '{field} (die Sitzung läuft bereits)',
   'seat.skipped.unavailable': '{field} (nicht verfügbar)',
   importUnavailable: '{kit} überspringt sein Modell: {names} ist nicht verfügbar',
+  finalResult: 'Endergebnis',
 } satisfies Record<ScenarioKitKey, string>
 
 /** ru copy. */
@@ -1165,6 +1172,7 @@ export const ru = {
   'seat.skipped.locked': '{field} (сеанс уже начат)',
   'seat.skipped.unavailable': '{field} (недоступно)',
   importUnavailable: '{kit} пропустит модель: {names} недоступна',
+  finalResult: 'Итоговый результат',
 } satisfies Record<ScenarioKitKey, string>
 
 /** pt copy. */
@@ -1311,4 +1319,5 @@ export const pt = {
   'seat.skipped.locked': '{field} (a sessão já começou)',
   'seat.skipped.unavailable': '{field} (indisponível)',
   importUnavailable: '{kit} vai ignorar o modelo: {names} está indisponível',
+  finalResult: 'Resultado final',
 } satisfies Record<ScenarioKitKey, string>

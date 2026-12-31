@@ -121,7 +121,7 @@ export type PromptPresetKey =
   // page parts
   | 'new' | 'loading' | 'loadFailed' | 'actions' | 'unsaved' | 'notice.created' | 'notice.saved'
   | 'notice.deleted' | 'models.heading' | 'models.add' | 'models.none' | 'models.source' | 'models.catalog'
-  | 'models.manual' | 'models.done' | 'pane.label' | 'pane.edit' | 'pane.preview' | 'preview.task'
+  | 'models.manual' | 'models.done' | 'pane.label' | 'pane.edit' | 'pane.preview' | 'pane.result' | 'preview.task'
   | 'preview.scope' | 'preview.layout' | 'rule.reorder' | 'rule.reorderHint' | 'autoSelect.patterns'
   // defaults kept by the session defaults plugin
   | 'targetsUnsaved' | 'targetsUnsavedReason' | 'deleteLayered' | 'deleteRefused' | 'deleteRefusedReason'
@@ -366,6 +366,7 @@ export const en: Record<PromptPresetKey, string> = {
   'preview.text': 'Prompt text',
   duplicate: 'Duplicate',
   copyName: '{name} copy',
+  'pane.result': 'Final result',
 }
 
 /** Chinese copy. */
@@ -504,7 +505,7 @@ export const zh: Record<PromptPresetKey, string> = {
   'seat.hint': '作用于本任务系统提示词的提示词预设',
   'seat.appliesNextTurn': '自下一轮起生效，已发送的消息不受影响',
   'seat.switchFailed': '切换失败：{message}',
-  'autoSelect.models': '按名称匹配',
+  'autoSelect.models': '按模型名匹配',
   'autoSelect.modelsPlaceholder': 'deepseek-reasoner*',
   'autoSelect.modelsHint': '每行一个。* 匹配任意字符，provider/* 即该供应商的全部模型',
   'autoSelect.scope': '作用范围',
@@ -607,6 +608,7 @@ export const zh: Record<PromptPresetKey, string> = {
   'preview.text': '提示词内容',
   duplicate: '复制一份',
   copyName: '{name} 副本',
+  'pane.result': '最终结果',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -848,6 +850,7 @@ export const ja = {
   'preview.text': 'プロンプトの内容',
   duplicate: '複製',
   copyName: '{name} のコピー',
+  'pane.result': '最終結果',
 } satisfies Record<PromptPresetKey, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -1089,6 +1092,7 @@ export const es = {
   'preview.text': 'Texto del prompt',
   duplicate: 'Duplicar',
   copyName: '{name} (copia)',
+  'pane.result': 'Resultado final',
 } satisfies Record<PromptPresetKey, string>
 
 /** French copy, checked against the English keys. */
@@ -1330,6 +1334,7 @@ export const fr = {
   'preview.text': 'Texte du prompt',
   duplicate: 'Dupliquer',
   copyName: '{name} (copie)',
+  'pane.result': 'Résultat final',
 } satisfies Record<PromptPresetKey, string>
 
 /** German copy, checked against the English keys. */
@@ -1571,6 +1576,7 @@ export const de = {
   'preview.text': 'Prompt-Text',
   duplicate: 'Duplizieren',
   copyName: '{name} (Kopie)',
+  'pane.result': 'Endergebnis',
 } satisfies Record<PromptPresetKey, string>
 
 /** Russian copy, checked against the English keys. */
@@ -1812,6 +1818,7 @@ export const ru = {
   'preview.text': 'Текст промпта',
   duplicate: 'Дублировать',
   copyName: '{name} (копия)',
+  'pane.result': 'Итоговый результат',
 } satisfies Record<PromptPresetKey, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -2053,4 +2060,5 @@ export const pt = {
   'preview.text': 'Texto do prompt',
   duplicate: 'Duplicar',
   copyName: '{name} (cópia)',
+  'pane.result': 'Resultado final',
 } satisfies Record<PromptPresetKey, string>

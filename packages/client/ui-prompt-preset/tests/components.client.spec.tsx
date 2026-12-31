@@ -77,6 +77,7 @@ const PAGE_READY: PromptPresetPageState = {
   deleteRefused: null,
   layeredDefaults: false,
   targets: null,
+  defaultDropped: false,
   targetsUnsaved: false,
   pendingSwitch: null,
   preview: {
@@ -200,6 +201,7 @@ function renderPage(
     duplicate: vi.fn(),
     changeTargets: vi.fn(),
     reloadTargets: vi.fn(),
+    dropDefault: vi.fn(),
     discard: vi.fn(),
     setId: vi.fn(),
     idBlocker: () => undefined,
@@ -1468,7 +1470,11 @@ describe('the page of a preset with the session defaults plugin', () => {
     const { actions, propsOf } = page({ defaultId: 'shout' })
     const { builtin } = propsOf('sessionDefaults.targets') as { builtin: { onRemove: () => void } }
     builtin.onRemove()
-    expect(actions.setDefault).toHaveBeenCalledWith('')
+    expect(actions.dropDefault).toHaveBeenCalledOnce()
+    cleanup()
+    const dropped = page({ defaultId: 'shout', defaultDropped: true })
+    expect(dropped.propsOf('sessionDefaults.targets')).not.toHaveProperty('builtin')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(false)
   })
 
   it('keeps the model conditions behind one row that counts them', () => {

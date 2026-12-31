@@ -3,7 +3,7 @@
 import { useCallback, useId, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, Input, Menu, PageCard, PageColumns,
-  PageCrumb, PageField, PageHeading, PageSaveBar, PageSection, Switch, TextArea, useMenuState, useRowOrder,
+  PageCrumb, PageField, PageHeading, PageNotice, PageSaveBar, PageSection, Switch, TextArea, useMenuState, useRowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DefaultTargetsState } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import type { PromptRuleKind } from '@deepseek-ai/dsh-prompt-presets/types'
@@ -11,7 +11,7 @@ import { matchBlocker } from './match-model.ts'
 import { FoldedModels, ModelsSection } from './ModelsSection.tsx'
 import { PresetActions, PresetTags } from './PresetList.tsx'
 import type { PagePartProps } from './PresetsPage.tsx'
-import { previewedPreset } from './page-store.ts'
+import { hasUnsaved, previewedPreset } from './page-store.ts'
 import { RULE_KINDS, autoSelectBlocker, draftBlocker, isShadowed, type PresetDraft } from './preset-model.ts'
 import { PromptPresetPreview } from './PromptPreview.tsx'
 import { RuleRow } from './RuleRow.tsx'
@@ -52,10 +52,10 @@ export function PresetEditor(props: PagePartProps & { readonly draft: PresetDraf
           </>
         )}
       </PageHeading>
-      {state.writable ? null : <p className={css.notice}>{t('readOnly')}</p>}
+      {state.writable ? null : <PageNotice>{t('readOnly')}</PageNotice>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       <PageColumns
-        labels={{ choice: t('pane.label'), settings: t('pane.edit'), result: t('pane.preview') }}
+        labels={{ choice: t('pane.label'), settings: t('pane.edit'), result: t(targets === null ? 'pane.preview' : 'pane.result') }}
         settings={targets === null
           ? (
             <>
@@ -80,15 +80,14 @@ export function PresetEditor(props: PagePartProps & { readonly draft: PresetDraf
   )
 }
 
-/** 这个预设在哪些层作为默认值；部署指定的默认预设也列在其中，去掉它时立即写入。 */
-function Targets({ state, draft, disabled, targets, changeTargets, reloadTargets, setDefault, renderFactorySlot }: EditorPartProps & {
+/** 这个预设在哪些层作为默认值；部署指定的默认预设也列在其中。 */
+function Targets({ state, draft, disabled, targets, changeTargets, reloadTargets, dropDefault, renderFactorySlot }: EditorPartProps & {
   readonly targets: DefaultTargetsState
 }): ReactNode {
-  const isDefault = !draft.creating && state.defaultId === draft.id
-  const onRemove = useCallback((): void => { void setDefault('') }, [setDefault])
-  const builtin = useMemo(() => ({ onRemove }), [onRemove])
+  const isDefault = !draft.creating && !state.defaultDropped && state.defaultId === draft.id
+  const builtin = useMemo(() => ({ onRemove: dropDefault }), [dropDefault])
   return renderFactorySlot('sessionDefaults.targets', {
-    targets, disabled: disabled || state.busy, onChange: changeTargets, onReload: reloadTargets, ...isDefault ? { builtin } : {},
+    targets, disabled, onChange: changeTargets, onReload: reloadTargets, ...isDefault ? { builtin } : {},
   })
 }
 
@@ -303,7 +302,7 @@ function AddRule({ disabled, onAdd, t }: Pick<EditorPartProps, 'disabled' | 't'>
 function SaveBar({ state, draft, idBlocker, discard, save, t }: EditorPartProps): ReactNode {
   const submit = useCallback((): void => { void save() }, [save])
   const { targets } = state
-  const unsaved = draft.dirty || targets?.dirty === true
+  const unsaved = hasUnsaved(state)
   if (!unsaved && !draft.creating) return null
   const idComplaint = idBlocker()
   const ruleProblem = draftBlocker(draft, state.preview.baseline.map(section => section.name), state.protectedSections)

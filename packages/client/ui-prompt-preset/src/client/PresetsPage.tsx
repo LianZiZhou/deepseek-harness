@@ -48,6 +48,8 @@ export interface PromptPresetPageInjected {
   changeTargets: DefaultTargetsEditor['change']
   /** 放弃这些改动，并重新读取各层。 */
   reloadTargets: () => void
+  /** 让打开的预设不再是部署的默认预设；与预设一起保存。 */
+  dropDefault: () => void
   /** Return to the list, asking first when the draft has unsaved edits. */
   closeEditor: () => void
   /** Give up the staged edits after asking; a new preset closes. */

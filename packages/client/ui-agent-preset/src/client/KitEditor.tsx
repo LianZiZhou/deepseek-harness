@@ -46,7 +46,7 @@ export function KitEditor(props: KitPartProps & { readonly draft: KitDraft }): R
       {state.writable ? null : <PageNotice>{t('readOnly')}</PageNotice>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       <PageColumns
-        labels={{ choice: t('pane.label'), settings: t('edit'), result: t('preview') }}
+        labels={{ choice: t('pane.label'), settings: t('edit'), result: t(targets === null ? 'preview' : 'finalResult') }}
         settings={(
           <>
             <Identity {...part} />
@@ -72,7 +72,11 @@ function Result(props: KitEditorPartProps & { readonly targets: DefaultTargetsSt
   const { state: { rows }, draft: edited, targets, renderFactorySlot, t } = props
   const unnamed = t('newKit')
   const draft = useMemo(() => ({ kind: 'kit' as const, ...previewedKit({ rows }, edited, unnamed) }), [edited, rows, unnamed])
-  return renderFactorySlot('sessionDefaults.result', { draft, targets }, { fallback: <KitResult {...props} /> })
+  return (
+    <div className={css.results}>
+      {renderFactorySlot('sessionDefaults.result', { draft, targets }, { fallback: <KitResult {...props} /> })}
+    </div>
+  )
 }
 
 /** The kit's icon, name, and description; a new kit also takes its id. */

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-打开 **设置 → 聊天框预设**，选择新会话的聊天框以什么开始：会话模式、权限、模型、推理强度和开场文字。页面画出这个聊天框，点其中的控件就为某一层设置它：全部会话、工作区分组、工作区、供应商或模型。本包还把合并出的开场文字填入空白会话。[`dsh-session-defaults`](../../preset/session-defaults/README.zh.md) 保存各层，并应用其余的值。
+打开 **设置 → 聊天框预设**，选择新会话的聊天框以什么开始：会话模式、权限、模型、推理强度和开场文字。页面画出这个聊天框，点其中的控件就为某一层设置它：全部会话、工作区分组、工作区、供应商或模型。本包还把合并出的开场文字填入空白会话，并为套装和提示词预设的编辑器提供**默认用于**列表和**最终结果**。[`dsh-session-defaults`](../../preset/session-defaults/README.zh.md) 保存各层，并应用其余的值。
 
 ## 目录
 
@@ -31,7 +31,25 @@ Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择�
 
 点**保存**之前不会写入任何内容。关闭设置后，未保存的改动仍在；重新载入页面后会丢失。在聊天框里需要确认的权限，在这里也要先确认才会成为改动。如果设置已在别处改变，保存会被拒绝，改动保留，点**重新载入**会换成已保存的设置。部署没有设置服务时，页面只能查看。
 
-一层的开场文字接在较低层的文字之后，或者替换它们。浏览器中打开的空白会话，会在空的输入框里得到合并后的文字。用户修改之前，这段文字随各层和所选模型变化。用户改过或删掉的文字不会再回到该会话，重新载入后也一样。
+一层的开场文字接在较低层的文字之后，或者替换它们。某一层使用的套装也会提供值，图标会写明套装和层。
+
+浏览器中打开的空白会话，会在空的输入框里得到合并后的文字。用户修改之前，这段文字随各层和所选模型变化。用户改过或删掉的文字不会再回到该会话，重新载入后也一样。
+
+### 套装或提示词预设的默认位置
+
+资源库中[套装](../ui-agent-preset/README.zh.md#scenario-kits)和[提示词预设](../ui-prompt-preset/README.zh.md)的编辑器显示**默认用于**，列出哪些层的新会话会使用它。每一层只有一个套装，所以添加已使用其他套装的层时，会写明保存后替换掉哪一个。一层可以有多个提示词预设，层的菜单决定它们接在较低层的预设之后，还是替换它们。
+
+**最终结果**显示各层、套装和提示词预设全部应用之后，新会话得到什么，包括未保存的改动：聊天框、提示词预设、技能和 MCP 服务器，以及决定每一项的层。换一个工作区或模型可查看那里的结果。跳过或没有用上的值会连同原因列出。
+
+### 在其他插件中使用共享部件
+
+`ctx.defaultTargets` 编辑使用某一项的各层。`edit(kind, id)` 返回一个编辑器，它的 `store` 持有草稿；`change` 修改草稿，`revert` 重新读取，`save(id)` 写入并返回是否成功，`close` 释放编辑器。尚未保存的内容省略 `id`，保存时把新 id 传给 `save`。`forget({ kind, id })` 在删除之前把它从所有层中去掉，成功时返回 `undefined`。这个服务是可选的，请用 `ctx.get('defaultTargets')` 读取。
+
+| 工厂插槽 | 显示 | 属性 |
+|---|---|---|
+| `sessionDefaults.targets` | **默认用于** | `targets`、`disabled`、`onChange`、`onReload`，以及可以去掉部署默认值时的 `builtin` |
+| `sessionDefaults.result` | **最终结果** | `draft`（`kind`、`id`、`document`）和 `targets` |
+| `sessionDefaults.kitComposer` | 编辑套装的模式、权限、模型、推理强度和开场文字的聊天框 | `values`、`inherited`、`disabled`、`onChange` |
 
 -----
 
@@ -44,6 +62,8 @@ Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择�
 Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader 条目。浏览器一半把 `SessionDefaultsPage` 以顺序 20.5 注册到 `settings.section`，位于会话模式之后，并注册图标和 `settings.sessionDefaults` 词典。
 
 `SessionDefaultsController` 持有已保存的内容和改动，通过 `ctx.remote.sessionDefaults` 读取和保存。[`preview.ts`](src/client/preview.ts) 用 Host 使用的解析函数 `@deepseek-ai/dsh-session-defaults/resolve` 算出所有显示的内容；拖动时，传入的是松手后的次序。名称和选项来自聊天框使用的服务：`ctx.sessionModes`、`ctx.permissionDefaults` 和 `ctx.modelDirectories`。[`fields.ts`](src/client/fields.ts) 和 [`layers.ts`](src/client/layers.ts) 以表的形式列出字段和层。
+
+[`targets-store.ts`](src/client/targets-store.ts) 在同一个控制器上实现 `ctx.defaultTargets`。**最终结果**显示 Host 的 `sessionDefaults.preview` 对草稿和各层改动给出的结果；浏览器不自行合并套装或提示词预设。修改有防抖，只显示最新的结果；设置、套装、提示词预设或连接改变时会重新请求。
 
 [`opening-text.ts`](src/client/opening-text.ts) 跟随每个空白会话的 `sessionDefaults` 投影，并初始化它的输入框。放进去的文字和用户不要的文字按会话保存在本地存储的 `dsh.session-defaults.opening-text.<sessionId>` 中，直到会话开始。它向对话登记放进去的文字，所以没有碰过的开场文字不算[用户的草稿](../ui-conversation/README.zh.md#unsent-drafts)。
 
@@ -74,6 +94,7 @@ Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader �
 <a id="known-limitations-and-deferred-work"></a>
 
 - **开场文字需要打开的浏览器页面**——通过其他客户端或命令行创建的会话没有开场文字。
+- **正在取消的部署默认预设仍计入最终结果**——保存之后才会从结果中去掉。
 - **不要的文字只记在一个浏览器里**——另一个浏览器或设备可能把删掉的文字再次放进同一个空白会话。
 
 <a id="dev-note"></a>
