@@ -15,7 +15,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { errorMessage } from '@deepseek-ai/dsh-error'
-import type {} from '@deepseek-ai/dsh-llm'
+import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
@@ -24,11 +24,14 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { realpathNormalize, type Workspace } from '@deepseek-ai/dsh-workspace'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import { BoundedReads } from './bounded-reads.ts'
 import { DEFAULT_ORDER, hasDefaults, orderProblem, planLayers, resolveDefaults, sameRoute, tidySettings } from './resolve.ts'
 import type { PlannedLayers } from './resolve.ts'
 import { ProviderDefaultsSchema, SessionDefaultsSchema } from './schema.ts'
 import { sessionDefaultsProjectionDefinition, type BlankSessionState } from './session.ts'
-import { followChoice, followModel, isGiven, ownRoute, unchanged, type FollowedChoice, type FollowedModel, type ModelState } from './settle.ts'
+import {
+  followChoice, followModel, isGiven, ownRoute, unchanged, unchangedModel, type FollowedChoice, type FollowedModel, type ModelState,
+} from './settle.ts'
 import type {
   AppliedDefaults,
   DefaultsBaseline,
@@ -64,6 +67,8 @@ export interface Config {
   readonly workspaces: Volatile<Readonly<Record<string, SessionDefaults>>>
   /** 各供应商和模型的值，以供应商 id 为键。 */
   readonly providers: Volatile<Readonly<Record<string, ProviderDefaults>>>
+  /** 创建会话时等待模型目录的上限，单位毫秒；超过时先创建会话，模型稍后再应用。 */
+  readonly catalogWaitMs: Volatile<number>
 }
 
 const NAMESPACE = 'session-defaults'
@@ -76,6 +81,12 @@ interface Situation {
   readonly settings: SessionDefaultsSettings
   readonly baseline: DefaultsBaseline
   readonly place: DefaultsContext
+}
+
+/** 一个模型的推理强度；`answered` 为 false 表示供应商还没有回答。 */
+interface KnownReasoning {
+  readonly answered: boolean
+  readonly reasoning?: LlmModelReasoningInfo | undefined
 }
 
 /** 判断模式或权限是否仍是各层给出的值所需的内容。 */
@@ -96,6 +107,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     groups: z.dict(SessionDefaultsSchema).default({}).volatile(),
     workspaces: z.dict(SessionDefaultsSchema).default({}).volatile(),
     providers: z.dict(ProviderDefaultsSchema).default({}).volatile(),
+    catalogWaitMs: z.number().step(1).min(0).max(60_000).default(100).volatile(),
   })
 
   /** 设置所属的 Loader 条目，也是写入时使用的名字。 */
@@ -106,6 +118,10 @@ export default class SessionDefaultsService extends TypertRemoteService {
   private readonly queues = new Map<SessionId, Promise<void>>()
   /** 已经写进日志的说明；设置变化后清空，避免每次重新应用都重复。 */
   private readonly reported = new Set<string>()
+  /** 模型是否在供应商的目录里。 */
+  private readonly listed: BoundedReads<boolean>
+  /** 模型可选的推理强度；模型没有时为 undefined。 */
+  private readonly reasoning: BoundedReads<LlmModelReasoningInfo | undefined>
   private settings: SessionDefaultsSettings
   private projection!: ProjectionHandle<BlankSessionState | null>
   private refreshing = false
@@ -121,6 +137,13 @@ export default class SessionDefaultsService extends TypertRemoteService {
     this.selfCtx = ctx
     this.entryId = ctx.fiber.entry?.options.id ?? NAMESPACE
     this.settings = this.stored()
+    const waitMs = (): number => config.catalogWaitMs.get()
+    const arrived = (): void => { this.refresh() }
+    this.listed = new BoundedReads(({ provider, model }) => ctx.llm.isModelInCatalog(provider, model), waitMs, arrived)
+    this.reasoning = new BoundedReads(async ({ provider, model }) => {
+      const { reasoning } = await ctx.llm.resolveModelInfo(provider, model)
+      return reasoning
+    }, waitMs, arrived)
     const problem = orderProblem(this.settings.order)
     if (problem !== undefined) {
       throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`session-defaults: ${problem}`)
@@ -136,10 +159,19 @@ export default class SessionDefaultsService extends TypertRemoteService {
     const refresh = (): void => { this.refresh() }
     ctx.on('settings/document-updated', refresh)
     ctx.on('permission-presets/catalog-changed', refresh)
-    ctx.on('llm/adapters-updated', refresh)
-    ctx.on('llm/models-updated', refresh)
+    const reread = (): void => {
+      this.listed.invalidate()
+      this.reasoning.invalidate()
+      this.refresh()
+    }
+    ctx.on('llm/adapters-updated', reread)
+    ctx.on('llm/models-updated', reread)
+    ctx.effect(() => () => {
+      this.listed.close()
+      this.reasoning.close()
+    })
     ctx.on('agent-preset/new-session', async ({ cwd, sessionId }, next) => await this.modeFor(cwd, sessionId) ?? next())
-    // 创建流程等待监听者完成，因此第一轮不会早于默认值开始。
+    // 创建流程等待监听者完成，因此第一轮不会早于默认值开始；只有迟迟不回答的模型目录例外，见 BoundedReads。
     ctx.on('agent/created', async ({ agent, source }) => {
       await this.follow(agent, source === 'startup')
       return undefined
@@ -352,34 +384,48 @@ export default class SessionDefaultsService extends TypertRemoteService {
     return isGiven(agentPreset) ? agentPreset?.value : undefined
   }
 
-  /** 排出会话的层；各层给出的模型不可用时，按会话当前的模型重新排。 */
+  /**
+   * 排出会话的层；各层给出的模型不可用时，按会话当前的模型重新排。
+   * `answered` 为 false 表示目录还没有回答，这个模型是否可用尚不清楚。
+   */
   private async plan(
     { settings, baseline, place }: Situation, own: ModelRoute | undefined, current: ModelRoute | undefined,
-  ): Promise<Required<PlannedLayers>> {
+  ): Promise<Required<PlannedLayers> & { readonly answered: boolean }> {
     const fallback = own ?? current ?? baseline.model
     const planned = planLayers(settings, baseline, own === undefined ? place : { ...place, route: own })
-    if (sameRoute(planned.route, fallback) || await this.modelListed(planned.route)) return planned
-    return planLayers(settings, baseline, { ...place, route: fallback })
+    if (sameRoute(planned.route, fallback)) return { ...planned, answered: true }
+    const listed = await this.modelListed(planned.route)
+    if (listed === true) return { ...planned, answered: true }
+    return { ...planLayers(settings, baseline, { ...place, route: fallback }), answered: listed !== undefined }
   }
 
-  private async modelListed({ provider, model }: ModelRoute): Promise<boolean> {
-    try {
-      if (await this.selfCtx.llm.isModelInCatalog(provider, model)) return true
-      this.report(`model "${model}" of provider "${provider}" is not available`)
-    } catch (error) {
-      this.report(`the models of provider "${provider}" could not be read: ${errorMessage(error)}`)
+  /** 模型是否可用；目录还没有回答时为 undefined。 */
+  private async modelListed(route: ModelRoute): Promise<boolean | undefined> {
+    const { provider, model } = route
+    const reading = await this.listed.read(route)
+    if (reading === undefined) {
+      this.reportWaiting(provider)
+      return undefined
     }
-    return false
+    if ('error' in reading) {
+      this.report(`the models of provider "${provider}" could not be read: ${errorMessage(reading.error)}`)
+      return false
+    }
+    if (!reading.value) this.report(`model "${model}" of provider "${provider}" is not available`)
+    return reading.value
   }
 
   private async modelFor(
     situation: Situation, state: ModelState,
   ): Promise<{ readonly model: FollowedModel; readonly resolved: ResolvedDefaults }> {
-    const { layers, route } = await this.plan(situation, ownRoute(state), state.current)
+    const { layers, route, answered } = await this.plan(situation, ownRoute(state), state.current)
     const resolved = resolveDefaults(layers)
     const { model, reasoningEffort } = resolved
     const effortGiven = isGiven(reasoningEffort)
-    const reasoning = effortGiven || state.recorded ? await this.reasoningOf(route) : undefined
+    const known: KnownReasoning = answered && (effortGiven || state.recorded) ? await this.reasoningOf(route) : { answered }
+    // 目录回答之后会再次应用；在那之前，模型和推理强度保持原样。
+    if (!known.answered) return { resolved, model: unchangedModel(state.applied) }
+    const { reasoning } = known
     const effort = reasoningEffort?.value
     const supported = !effortGiven || (reasoning?.efforts.some(({ id }) => id === effort) ?? false)
     if (!supported) this.report(`model "${route.model}" of provider "${route.provider}" does not offer reasoning effort "${String(effort)}"`)
@@ -395,13 +441,19 @@ export default class SessionDefaultsService extends TypertRemoteService {
     }
   }
 
-  private async reasoningOf({ provider, model }: ModelRoute) {
-    try {
-      return (await this.selfCtx.llm.resolveModelInfo(provider, model)).reasoning
-    } catch (error) {
-      this.report(`the reasoning efforts of model "${model}" could not be read: ${errorMessage(error)}`)
-      return undefined
+  private async reasoningOf(route: ModelRoute): Promise<KnownReasoning> {
+    const reading = await this.reasoning.read(route)
+    if (reading === undefined) {
+      this.reportWaiting(route.provider)
+      return { answered: false }
     }
+    if ('value' in reading) return { answered: true, reasoning: reading.value }
+    this.report(`the reasoning efforts of model "${route.model}" could not be read: ${errorMessage(reading.error)}`)
+    return { answered: true }
+  }
+
+  private reportWaiting(provider: string): void {
+    this.report(`the models of provider "${provider}" are still being read; sessions keep their model until they arrive`)
   }
 
   private async followMode(agent: Agent, field: ResolvedField<string> | undefined, last: LastChoice): Promise<FollowedChoice> {

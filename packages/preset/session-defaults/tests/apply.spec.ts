@@ -202,7 +202,7 @@ describe('a blank session', () => {
   })
 
   it('drops a result that a turn or another model overtook', async () => {
-    const host = await harness()
+    const host = await harness({}, { catalogWaitMs: 60_000 })
     const started = await host.create('started')
     const repicked = await host.create('repicked')
     const gate = Promise.withResolvers<undefined>()
@@ -282,6 +282,70 @@ describe('values that are not available', () => {
     expect(host.stateOf(session).model).toEqual(pick('small'))
     expect(host.warn).toHaveBeenCalledWith('session-defaults: the models of provider "acme" could not be read: offline')
     expect(host.warn).toHaveBeenCalledWith('session-defaults: the reasoning efforts of model "small" could not be read: offline')
+  })
+})
+
+describe('a model catalog that does not answer', () => {
+  const layers = {
+    user: { agentPreset: 'chat', permission: FULL, model: { provider: 'acme', model: 'large' }, startText: text('Hello') },
+    providers: { acme: { models: { large: { reasoningEffort: 'high' } } } },
+  }
+  const rest = { agentPreset: 'chat', permission: FULL, startText: 'Hello' }
+  const complete = {
+    ...rest, model: { provider: 'acme', model: 'large' }, reasoningEffort: { provider: 'acme', model: 'large', effort: 'high' },
+  }
+
+  it('does not hold up a new session, whose model follows once the catalog answers', async () => {
+    const host = await harness(layers, { catalogWaitMs: 5 })
+    const gate = Promise.withResolvers<undefined>()
+    host.catalog.gate = gate.promise
+    const waiting = await host.create('waiting')
+    const started = await host.create('started')
+    const picked = await host.create('picked')
+    const kept = await host.create('kept')
+    expect(host.stateOf(waiting)).toEqual({ mode: 'chat', permission: FULL, model: pick('small') })
+    expect(recordsOf(waiting)).toEqual([rest])
+    expect(host.warn.mock.calls).toEqual([['session-defaults: the models of provider "acme" are still being read; sessions keep their model until they arrive']])
+
+    started.agent.session.append('turn/start', { turn: 1 })
+    picked.agent.model.select(pick('plain'))
+    kept.agent.model.select(pick('small'))
+    await settled()
+    gate.resolve(undefined)
+    await settled()
+    expect(host.stateOf(waiting).model).toEqual(pick('large', 'high'))
+    expect(recordsOf(waiting)).toEqual([rest, complete])
+    expect(host.stateOf(started).model).toEqual(pick('small'))
+    expect(host.stateOf(picked).model).toEqual(pick('plain'))
+    expect(host.stateOf(kept).model).toEqual(pick('small'))
+  })
+
+  it('does not matter once it has answered before', async () => {
+    const host = await harness(layers, { catalogWaitMs: 5 })
+    await host.create('one')
+    host.catalog.gate = new Promise(() => {})
+    expect(host.stateOf(await host.create('two')).model).toEqual(pick('large', 'high'))
+  })
+
+  it('is asked again when the models change', async () => {
+    const host = await harness(layers, { catalogWaitMs: 5 })
+    host.catalog.gate = new Promise(() => {})
+    const session = await host.create('one')
+    host.catalog.gate = undefined
+    host.ctx.emit('llm/models-updated', 'acme')
+    await settled()
+    expect(host.stateOf(session).model).toEqual(pick('large', 'high'))
+  })
+
+  it('leaves the model and effort of a session that opens again unchanged', async () => {
+    const first = await harness(layers)
+    await first.create('one')
+    await first.ctx.fiber.dispose()
+    const second = await harness(layers, { home: first.home, catalogWaitMs: 5 })
+    second.catalog.gate = new Promise(() => {})
+    const session = await second.resume('one')
+    expect(second.stateOf(session).model).toEqual(pick('large', 'high'))
+    expect(recordsOf(session)).toEqual([complete])
   })
 })
 

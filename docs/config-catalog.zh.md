@@ -5743,6 +5743,8 @@ export interface Config {
   readonly workspaces: Volatile<Readonly<Record<string, SessionDefaults>>>
   /** 各供应商和模型的值，以供应商 id 为键。 */
   readonly providers: Volatile<Readonly<Record<string, ProviderDefaults>>>
+  /** 创建会话时等待模型目录的上限，单位毫秒；超过时先创建会话，模型稍后再应用。 */
+  readonly catalogWaitMs: Volatile<number>
 }
 
 /** 用户保存的全部层。 */

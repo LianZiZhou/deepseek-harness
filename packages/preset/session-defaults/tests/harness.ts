@@ -24,7 +24,7 @@ import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 export class Catalog extends LlmAdapter {
   models = ['small', 'large', 'plain']
   failure: Error | undefined
-  /** 每次读取目录时等待它。 */
+  /** 每次读取目录或模型信息时等待它。 */
   gate: Promise<void> | undefined
 
   override async listModels(provider: string): Promise<LlmModelInfo[]> {
@@ -33,9 +33,10 @@ export class Catalog extends LlmAdapter {
     return this.models.map(id => ({ provider, id, name: id }))
   }
 
-  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    if (this.failure !== undefined) return Promise.reject(this.failure)
-    return Promise.resolve({
+  override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    await this.gate
+    if (this.failure !== undefined) throw this.failure
+    return {
       provider, id: model, name: model, context: { contextWindow: 100_000 },
       ...model === 'plain' ? {} : {
         reasoning: {
@@ -43,7 +44,7 @@ export class Catalog extends LlmAdapter {
           defaultEffort: brandString<ReasoningEffortId>('low'),
         },
       },
-    } as LlmResolvedModelInfo)
+    }
   }
 
   async *stream(): AsyncIterable<StreamChunk> {
@@ -69,11 +70,13 @@ export async function settled(): Promise<void> {
 /**
  * 装配服务和它依赖的服务。
  * @param settings - 用户保存的各层。
- * @param options - `home` 复用另一次装配的目录，用来模拟重启；`before` 在服务启动之前运行，用来提前创建会话。
+ * @param options - `home` 复用另一次装配的目录，用来模拟重启；`before` 在服务启动之前运行，用来提前创建会话；
+ * `catalogWaitMs` 是服务等待模型目录的上限。
  * @returns 装配结果。
  */
 export async function harness(
-  settings: Partial<SessionDefaultsSettings> = {}, options: { home?: string; before?: (ctx: Context) => Promise<void> } = {},
+  settings: Partial<SessionDefaultsSettings> = {},
+  options: { home?: string; before?: (ctx: Context) => Promise<void>; catalogWaitMs?: number } = {},
 ) {
   const home = options.home ?? realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-defaults-')))
   const ctx = new Context()
@@ -135,7 +138,8 @@ export async function harness(
   const warn = vi.spyOn(ctx.logger, 'warn')
   const changed = vi.fn<() => void>()
   ctx.on('session-defaults/changed', changed)
-  const live = await liveConfig(ctx, SessionDefaultsService, settings)
+  const { catalogWaitMs } = options
+  const live = await liveConfig(ctx, SessionDefaultsService, { ...settings, ...catalogWaitMs === undefined ? {} : { catalogWaitMs } })
   await settled()
   const agentOptions = {
     get provider() { return ctx.agentDefaultModel.currentSelection().provider },
