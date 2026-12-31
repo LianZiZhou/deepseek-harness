@@ -77,8 +77,8 @@ function TargetRow({ row, checked, locked, select, edit, t }: {
         </div>}
       </div>
       <div className={css.mode}>
-        <RuleMenu row={row} t={t} disabled={locked} choose={choose} />
         {row.model !== undefined && !row.own && <span>{t('rateSettings.follow')}</span>}
+        <RuleMenu row={row} t={t} disabled={locked} choose={choose} />
       </div>
     </div>
   )
