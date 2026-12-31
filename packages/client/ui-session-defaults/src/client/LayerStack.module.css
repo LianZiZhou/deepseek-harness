@@ -1,0 +1,243 @@
+.stack {
+  container-type: inline-size;
+  min-width: 0;
+  padding-block: 6px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding-inline-start: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.corner {
+  display: inline-flex;
+  flex: 0 0 148px;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 4px;
+  box-sizing: border-box;
+}
+
+.column {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline-start: 6px;
+  box-sizing: border-box;
+}
+
+.column[data-lit] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows .row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+}
+
+.rows .row:has([data-current]) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.cells {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.layer {
+  display: inline-flex;
+  flex: 0 0 148px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 4px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+}
+
+button.layer {
+  cursor: pointer;
+}
+
+span.layer {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.layer > svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cells[data-current] .layer > svg {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+button.layer:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline-end: 4px;
+  box-sizing: border-box;
+}
+
+.value {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.cells[data-current] .value[data-effect='applied'] {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.value[data-effect='overridden'],
+.value[data-effect='same'],
+.value[data-effect='plain'] {
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.value[aria-disabled] {
+  cursor: default;
+}
+
+.value[data-effect='overridden'] .wide,
+.value[data-gone] .wide {
+  text-decoration: line-through;
+}
+
+.value[data-gone] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.wide {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact {
+  display: none;
+}
+
+.compact svg {
+  width: 14px;
+  height: 14px;
+}
+
+.empty {
+  width: 8px;
+  height: 24px;
+  margin-inline-start: 6px;
+}
+
+.empty[data-unavailable]::before {
+  display: block;
+  width: 8px;
+  height: 1px;
+  margin-block-start: 12px;
+  background: var(--dsw-alias-border-l3);
+  content: '';
+}
+
+.layer:focus-visible,
+.value:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  button.layer:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* 窄处每一格只留图标，文字在提示里。 */
+@container (max-width: 480px) {
+  .corner,
+  .layer {
+    flex-basis: 124px;
+  }
+  .wide {
+    display: none;
+  }
+  .compact {
+    display: inline-flex;
+  }
+  .column {
+    display: inline-flex;
+    justify-content: center;
+    padding: 0;
+  }
+  .cell {
+    justify-content: center;
+    padding: 0;
+  }
+  .value {
+    justify-content: center;
+    width: 24px;
+    padding: 0;
+  }
+  .value[data-effect='overridden'] .compact,
+  .value[data-effect='same'] .compact {
+    opacity: 0.45;
+  }
+  .empty {
+    margin: 0;
+  }
+}

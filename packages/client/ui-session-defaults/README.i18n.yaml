@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-session-defaults/README.md
+/:
+  en: 9258d91709d1a8bf
+  zh: 4a8a615ddf779515
+/deepseek-ai-dsh-client-ui-session-defaults:
+  en: 83bbdcbfe7a7b9b3
+  zh: 176b8e2fb975c884
+/deepseek-ai-dsh-client-ui-session-defaults/summary:
+  en: a791acb08c0ffe6a
+  zh: dcd721c3f1ed70bc
+/deepseek-ai-dsh-client-ui-session-defaults/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-client-ui-session-defaults/use-this-package:
+  en: ffbdae234a745273
+  zh: 89efe7a9033beda4
+/deepseek-ai-dsh-client-ui-session-defaults/understand-the-implementation:
+  en: 4d1fbe695fa603d5
+  zh: 22c29ae94280930b
+/deepseek-ai-dsh-client-ui-session-defaults/further-exploration:
+  en: 91940ad1c3dd0bac
+  zh: 807d85c55f305f0f
+/deepseek-ai-dsh-client-ui-session-defaults/model-experience:
+  en: b39eac6ff7b7e8a0
+  zh: 1328f65a5c9216e7
+/deepseek-ai-dsh-client-ui-session-defaults/model-experience/kv-cache-effect:
+  en: 3a19a787e62a8b23
+  zh: 6242388672cbc2cc
+/deepseek-ai-dsh-client-ui-session-defaults/known-limitations-and-deferred-work:
+  en: 847b0c45b4f0f5bd
+  zh: b184cb5f2b3afc21
+/deepseek-ai-dsh-client-ui-session-defaults/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

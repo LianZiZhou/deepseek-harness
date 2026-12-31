@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Preajustes del cuadro de mensaje",
+    "description": "Define por capas el modo, el permiso, el modelo, el esfuerzo de razonamiento y el texto inicial de las sesiones nuevas."
+  }
+}
