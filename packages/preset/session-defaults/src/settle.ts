@@ -98,6 +98,15 @@ export interface FollowedModel {
 }
 
 /**
+ * 保留上次记录的模型和推理强度，什么都不写入。
+ * @param applied - 上次的记录。
+ * @returns 只含该记录的结果。
+ */
+export function unchangedModel({ model, reasoningEffort }: AppliedDefaults): FollowedModel {
+  return { applied: { ...model === undefined ? {} : { model }, ...reasoningEffort === undefined ? {} : { reasoningEffort } } }
+}
+
+/**
  * 决定模型和推理强度。
  * @param state - 会话的模型状态。
  * @param target - 各层给出的选择；用户自己选了模型时，`route` 就是那个模型。

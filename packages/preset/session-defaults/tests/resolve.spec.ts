@@ -1,7 +1,7 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { describe, expect, it } from 'vitest'
-import { conflictsOf, DEFAULT_ORDER, planLayers, resolveDefaults } from '../src/resolve.ts'
+import { conflictsOf, DEFAULT_ORDER, orderProblem, planLayers, resolveDefaults } from '../src/resolve.ts'
 import type { DefaultsContext, SessionDefaults, SessionDefaultsSettings } from '../src/types.ts'
 
 const workspaceId = brandString<WorkspaceId>('ws-1')
@@ -88,6 +88,21 @@ describe('changed order', () => {
     const part = { user: { permission: 'user' }, providers: { deepseek: { models: { flash: { permission: 'model' } } } } }
     expect(resolve(part).permission?.value).toBe('model')
     expect(resolve({ ...part, order: ['default', 'group', 'workspace', 'provider', 'model', 'user'] }).permission?.value).toBe('user')
+  })
+
+  it('lets the default layer sit at any position, above the layers below it', () => {
+    const kinds = ['user', 'group', 'workspace', 'provider', 'model'] as const
+    const everyLayer: Partial<SessionDefaultsSettings> = {
+      user: { permission: 'user' }, groups: { [groupId]: { permission: 'group' } }, workspaces: { [workspaceId]: { permission: 'workspace' } },
+      providers: { deepseek: { defaults: { permission: 'provider' }, models: { flash: { permission: 'model' } } } },
+    }
+    for (let position = 0; position <= kinds.length; position += 1) {
+      const order = [...kinds.slice(0, position), 'default' as const, ...kinds.slice(position)]
+      expect(orderProblem(order)).toBeUndefined()
+      const { permission } = resolve({ ...everyLayer, order })
+      expect(permission?.contributions.map(({ scope }) => scope.kind)).toEqual(order)
+      expect(permission?.value).toBe(position === kinds.length ? 'ask' : 'model')
+    }
   })
 
   it('reports user values hidden by the default layer when it is dragged to the top', () => {
