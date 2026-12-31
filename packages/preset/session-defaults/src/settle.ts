@@ -102,7 +102,8 @@ export interface FollowedModel {
  * @param applied - 上次的记录。
  * @returns 只含该记录的结果。
  */
-export function unchangedModel({ model, reasoningEffort }: AppliedDefaults): FollowedModel {
+export function unchangedModel(applied: AppliedDefaults): FollowedModel {
+  const { model, reasoningEffort } = applied
   return { applied: { ...model === undefined ? {} : { model }, ...reasoningEffort === undefined ? {} : { reasoningEffort } } }
 }
 
