@@ -8,10 +8,10 @@ import type {
   DefaultsScope, EditableScope, ModelRoute, SessionDefaults, StackMode, StartText,
 } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { modelChoices, routeId, routeOf, type Copy, type DefaultsCatalog } from './catalog.ts'
-import { ComposerFrame, FieldMenu, menuEntries, StackModeMenu } from './ComposerParts.tsx'
+import { NO_KIT, modelChoices, routeId, routeOf, type Copy, type DefaultsCatalog } from './catalog.ts'
+import { ComposerFrame, FieldMenu, menuEntries, PromptCount, StackModeMenu } from './ComposerParts.tsx'
 import { FIELDS, type FieldPlace } from './fields.ts'
-import { COMPOSER_FIELDS, LAYERS, sourceIcon, type ComposerField } from './layers.ts'
+import { COMPOSER_FIELDS, LAYERS, sourceIcon, type LayerField, type MenuField } from './layers.ts'
 import { appliedSource, type ComposerPreview, type PreviewContext, type ValueSource } from './preview.ts'
 import { SourceMark } from './SourceMark.tsx'
 import css from './Composer.module.css'
@@ -19,7 +19,7 @@ import css from './Composer.module.css'
 /** 指针或焦点所在的层或字段；对应的控件和单元格一起变亮。 */
 export interface Highlight {
   readonly key?: string
-  readonly field?: ComposerField
+  readonly field?: LayerField
 }
 
 /** 正在编辑的层。 */
@@ -30,7 +30,7 @@ export interface EditedLayer {
   readonly own: SessionDefaults
   readonly writable: boolean
   /** 写入这一层；`undefined` 表示沿用。 */
-  readonly onChoose: (field: ComposerField, id: string | undefined) => void
+  readonly onChoose: (field: MenuField, id: string | undefined) => void
   readonly onStartText: (value: StartText | undefined) => void
 }
 
@@ -45,16 +45,19 @@ export interface ComposerProps {
   readonly onHighlight?: (highlight: Highlight) => void
   /** 转到给出某个值的层；没有时来源只能查看。 */
   readonly onJump?: ((scope: DefaultsScope) => void) | undefined
-  readonly onWorkspace: (id: WorkspaceId) => void
-  /** 换一个模型预览；`undefined` 表示跟随预设的模型。 */
-  readonly onRoute: (route: ModelRoute | undefined) => void
+  /** 换一个工作区预览；没有时不显示工作区。 */
+  readonly onWorkspace?: ((id: WorkspaceId) => void) | undefined
+  /** 换一个模型预览；`undefined` 表示跟随预设的模型。没有时不能换。 */
+  readonly onRoute?: ((route: ModelRoute | undefined) => void) | undefined
+  /** 会话使用的提示词预设的数量；没有时不显示。 */
+  readonly prompts?: number | undefined
   /** 排在会话模式后面的控件；有时上方排成多行。 */
   readonly children?: ReactNode
   readonly t: Copy
 }
 
 const FOLLOW = ':follow'
-const EDITED_AS_MENU = COMPOSER_FIELDS.filter(field => FIELDS[field].place !== 'text')
+const EDITED_AS_MENU: readonly MenuField[] = [...COMPOSER_FIELDS.filter(field => FIELDS[field].place !== 'text'), 'kit']
 const NO_HIGHLIGHT: Highlight = {}
 const ignore = (): void => {}
 
@@ -64,16 +67,17 @@ const ignore = (): void => {}
  * @returns 聊天框。
  */
 export function Composer(props: ComposerProps): ReactNode {
-  const { children, editing } = props
+  const { catalog, children, editing, onRoute, onWorkspace, prompts, t } = props
   const controls = (place: FieldPlace): ReactNode => EDITED_AS_MENU
-    .filter(field => FIELDS[field].place === place)
+    .filter(field => FIELDS[field].place === place && (field !== 'kit' || catalog.kits !== undefined))
     .map(field => <FieldControl key={field} field={field} {...props} />)
   return (
     <ComposerFrame rows={children !== undefined} text={<OpeningText {...props} />} start={controls('start')} end={controls('end')} above={(
       <>
-        {editing?.scope.kind === 'workspace' ? null : <WorkspacePicker {...props} />}
+        {onWorkspace !== undefined && editing?.scope.kind !== 'workspace' && <WorkspacePicker {...props} onWorkspace={onWorkspace} />}
         {controls('above')}
-        <RoutePicker {...props} />
+        {prompts !== undefined && <PromptCount count={prompts} t={t} />}
+        {onRoute !== undefined && <RoutePicker {...props} onRoute={onRoute} />}
         {children}
       </>
     )} />
@@ -83,11 +87,11 @@ export function Composer(props: ComposerProps): ReactNode {
 /** 一个字段的控件和来源标记。 */
 function FieldControl({
   field, preview, catalog, editing, highlight = NO_HIGHLIGHT, onHighlight = ignore, onJump, t,
-}: ComposerProps & { readonly field: ComposerField }): ReactNode {
+}: ComposerProps & { readonly field: MenuField }): ReactNode {
   const spec = FIELDS[field]
   const sources = preview.sources[field]
   const actual = preview.actual[field]
-  const shown = actual ?? appliedSource(sources)
+  const shown = actual ?? appliedSource(sources) ?? (field === 'kit' ? spec.nameOf(NO_KIT, catalog, preview.route) : undefined)
   const choices = spec.choices(catalog, preview.route)
   const choose = useCallback((id: string | undefined): void => { editing?.onChoose(field, id) }, [editing, field])
   // 模型没有可选的强度时，聊天框里也没有这个控件。
@@ -105,7 +109,9 @@ function FieldControl({
   )
 }
 
-function WorkspacePicker({ catalog, context, onWorkspace, t }: ComposerProps): ReactNode {
+function WorkspacePicker({ catalog, context, editing, onWorkspace, t }: ComposerProps & {
+  readonly onWorkspace: (id: WorkspaceId) => void
+}): ReactNode {
   const menu = useMenuState((id) => {
     const found = catalog.workspaces.find(workspace => workspace.id === id)
     /* v8 ignore next -- 菜单只列出目录里的工作区。 */
@@ -113,9 +119,13 @@ function WorkspacePicker({ catalog, context, onWorkspace, t }: ComposerProps): R
   })
   const current = catalog.workspaces.find(({ id }) => id === context.workspaceId)
   if (current === undefined) return null
+  // 编辑分组时，只有它的成员会用到这一层。
+  const group = editing?.scope.kind === 'group' ? editing.scope.groupId : undefined
+  const members = catalog.groups.find(({ id }) => id === group)?.workspaceIds
+  const listed = catalog.workspaces.filter(({ id }) => members?.includes(id) ?? true)
   return (
     <Menu open={menu.open} portal autoFocus selectedId={current.id} onSelect={menu.select} onClose={menu.close}
-      items={catalog.workspaces.map(({ id, name }) => ({ id, label: name, icon: <IconFolderOpenRegular size={16} /> }))}
+      items={listed.map(({ id, name }) => ({ id, label: name, icon: <IconFolderOpenRegular size={16} /> }))}
       anchor={(
         <button type="button" className={clsx(css.trigger, css.workspace)} aria-haspopup="menu" aria-expanded={menu.open}
           aria-label={t('preview.workspace', { name: current.name })} onClick={menu.toggle}>
@@ -127,7 +137,9 @@ function WorkspacePicker({ catalog, context, onWorkspace, t }: ComposerProps): R
   )
 }
 
-function RoutePicker({ catalog, context, preview, onRoute, t }: ComposerProps): ReactNode {
+function RoutePicker({ catalog, context, preview, onRoute, t }: ComposerProps & {
+  readonly onRoute: (route: ModelRoute | undefined) => void
+}): ReactNode {
   const menu = useMenuState((id) => { onRoute(id === FOLLOW ? undefined : routeOf(id)) })
   const assumed = context.route === undefined ? undefined : preview.actual.model
   const name = t('preview.model')
@@ -274,7 +286,7 @@ function SegmentMark({ source, own, onJump, t }: Pick<ComposerProps, 'onJump' | 
   return (
     <Tooltip label={origin} side="top" delayMs={300} portal>
       {onJump === undefined
-        ? <span className={css.mark} data-still="" role="img" tabIndex={0} aria-label={label}><Icon size={14} /></span>
+        ? <span className={css.mark} data-still="" data-own={own || undefined} role="img" tabIndex={0} aria-label={label}><Icon size={14} /></span>
         : (
           <button type="button" className={css.mark} data-own={own || undefined} aria-label={label} onClick={() => { onJump(scope) }}>
             <Icon size={14} />

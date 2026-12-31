@@ -135,23 +135,8 @@
   min-width: 0;
 }
 
-.static {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 28px;
-  padding: 0 4px 0 8px;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.static > svg {
-  flex: none;
-}
-
 .resources {
+  container-type: inline-size;
   min-width: 0;
 }
 
@@ -219,8 +204,22 @@
   min-width: 0;
   padding: 0 4px;
   overflow: hidden;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+button.chipText {
+  height: 20px;
+  cursor: pointer;
+}
+
+button.chipText[aria-disabled] {
+  cursor: default;
 }
 
 .chip[data-off] .chipText {
@@ -241,8 +240,44 @@
   justify-content: center;
   width: 20px;
   height: 20px;
+  padding: 0;
+  border: 0;
   border-radius: var(--dsw-radius-xs);
+  background: transparent;
   color: var(--dsw-alias-label-caption);
+}
+
+button.chipMark {
+  cursor: pointer;
+}
+
+.chipMark[data-own] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.chipWarning {
+  display: inline-flex;
+  flex: none;
+  padding-inline-start: 4px;
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+/* 与各项同高的添加按钮。 */
+.chips .add {
+  width: 24px;
+  height: 24px;
+}
+
+.search {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+}
+
+.rowEnd {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
 }
 
 .more {
@@ -294,6 +329,7 @@
 .warn:focus-visible,
 .remove:focus-visible,
 .chipMark:focus-visible,
+button.chipText:focus-visible,
 .more:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
@@ -301,19 +337,25 @@
 
 @media (hover: hover) {
   .remove:hover:not(:disabled),
+  button.chipMark:hover,
   .more:hover {
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
 }
 
-@container (max-width: 480px) {
+@container (max-width: 560px) {
   .resource {
     flex-wrap: wrap;
     gap: 4px 12px;
   }
 
   .resourceName {
-    flex: 1 0 100%;
+    flex: 1 0 auto;
+  }
+
+  .chips {
+    flex-basis: 100%;
+    order: 1;
   }
 }

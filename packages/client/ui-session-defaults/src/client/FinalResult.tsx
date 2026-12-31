@@ -1,6 +1,6 @@
 /** “最终结果”：保存以后，在所选工作区新建的会话得到的全部内容。内容全部来自 Host 的预览，这里只负责显示。 */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, IconLayersOutlineRegular, IconPersonalizationOutlineRegular, PageNotice,
+import { Button, IconLayersOutlineRegular, PageNotice,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_ORDER, layersUsing } from '@deepseek-ai/dsh-session-defaults/resolve'
@@ -8,8 +8,9 @@ import type { ModelRoute, SessionDefaultsPreview, SessionDefaultsView, SkippedDe
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { modelName, sourceName, type DefaultsCatalog, type ValueName } from './catalog.ts'
 import { Composer } from './Composer.tsx'
+import { PromptCount } from './ComposerParts.tsx'
 import { FIELDS } from './fields.ts'
-import { COMPOSER_FIELDS, scopeKey, sourceKey, type ComposerField } from './layers.ts'
+import { COMPOSER_FIELDS, scopeKey, sourceKey, type ComposerField, type LayerField } from './layers.ts'
 import {
   appliedSource, composerSources, rowsOf, type ComposerPreview, type PreviewContext, type ValueSource,
 } from './preview.ts'
@@ -26,7 +27,7 @@ import css from './Parts.module.css'
 export type FinalResultProps = FactoryComponentPropsOf<'sessionDefaults.result'>
 
 /** 显示一份结果所需的数据。 */
-interface ShownResult {
+export interface ShownResult {
   readonly value: SessionDefaultsPreview
   readonly catalog: DefaultsCatalog
   readonly names: ItemNames
@@ -142,7 +143,7 @@ function composerOf({ value, catalog, t }: ShownResult, order: SessionDefaultsVi
     model: route,
   }
   const actual: Partial<Record<ComposerField, ValueName>> = {}
-  const kept: Record<ComposerField, readonly ValueSource[]> = { ...sources }
+  const kept: Record<LayerField, readonly ValueSource[]> = { ...sources }
   for (const field of COMPOSER_FIELDS) {
     if (field === 'startText') continue
     const id = FIELDS[field].idOf(values)
@@ -166,20 +167,13 @@ function KitAndPrompts({ value, catalog, names, t }: ShownResult): ReactNode {
   return (
     <span className={css.second}>
       <span className={composerCss.seat}>
-        <span className={css.static}>
+        <span className={composerCss.static}>
           <IconLayersOutlineRegular size={16} />
           <span className={composerCss.text} data-unset={kit === undefined || undefined}>{kitName(kit?.id ?? '')}</span>
         </span>
         <SourceMark label={t('label.kit')} sources={sources} t={t} />
       </span>
-      {promptPresets !== undefined && (
-        <span className={css.static}>
-          <IconPersonalizationOutlineRegular size={16} />
-          <span className={composerCss.text} data-unset={promptPresets.active.length === 0 || undefined}>
-            {promptPresets.active.length === 0 ? t('prompts.none') : t('prompts.count', { count: promptPresets.active.length })}
-          </span>
-        </span>
-      )}
+      {promptPresets !== undefined && <PromptCount count={promptPresets.active.length} t={t} />}
     </span>
   )
 }
@@ -206,8 +200,12 @@ function NotUsed({ value, catalog, names, draft, targeted, place, t }: ShownResu
   return text === undefined ? null : <PageNotice tone="warning"><span className={css.stripText}>{text}</span></PageNotice>
 }
 
-/** 各层给出、但没有写入会话的一个值，和不能使用的原因。 */
-function Skipped({ skipped, value: { session }, catalog, names, t }: ShownResult & { readonly skipped: SkippedDefault }): ReactNode {
+/**
+ * 说明一个没有写入会话的值，和不能使用的原因。
+ * @param props - 结果、目录、名称和这个值。
+ * @returns 提示条里的文字。
+ */
+export function Skipped({ skipped, value: { session }, catalog, names, t }: ShownResult & { readonly skipped: SkippedDefault }): ReactNode {
   const { field, missing, reason, sources, value } = skipped
   const name = ((): string => {
     switch (field) {
@@ -232,8 +230,12 @@ function Skipped({ skipped, value: { session }, catalog, names, t }: ShownResult
   )
 }
 
-/** 套装能用，但它列出的一些项目现在用不了。 */
-function KitNotes({ value: { kit }, t }: ShownResult): ReactNode {
+/**
+ * 说明套装能用、但它列出的哪些项目现在用不了。
+ * @param props - 结果和文案。
+ * @returns 提示条；全部能用时没有内容。
+ */
+export function KitNotes({ value: { kit }, t }: Pick<ShownResult, 't' | 'value'>): ReactNode {
   const disabled = kit?.disabled?.map(({ name }) => name) ?? []
   const untrusted = kit?.untrusted ?? []
   return (

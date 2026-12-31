@@ -1,5 +1,5 @@
 ---
-description: "dsh Web 客户端设置中的“聊天框预设”页面，以及它为空白会话填入的开场文字。面向预设新会话聊天框的用户和页面的维护者。"
+description: "dsh Web 客户端资源库的“新会话默认”页面、它在设置里的精简版，以及为空白会话填入的开场文字。面向预设新会话的用户和页面的维护者。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-打开 **设置 → 聊天框预设**，选择新会话的聊天框以什么开始：会话模式、权限、模型、推理强度和开场文字。页面画出这个聊天框，点其中的控件就为某一层设置它：全部会话、工作区分组、工作区、供应商或模型。本包还把合并出的开场文字填入空白会话，并为套装和提示词预设的编辑器提供**默认用于**列表和**最终结果**。[`dsh-session-defaults`](../../preset/session-defaults/README.zh.md) 保存各层，并应用其余的值。
+打开 **资源库 → 新会话默认**，选择新会话以什么开始：会话模式、权限、模型、推理强度、开场文字、套装、提示词预设、技能和 MCP 服务器。每个值都为某一层设置：全部会话、工作区分组、工作区、供应商或模型。**设置 → 聊天框预设**编辑全部会话这一层。本包还把合并出的开场文字填入空白会话，并为套装和提示词预设的编辑器提供**默认用于**列表和**最终结果**。各层由 [`dsh-session-defaults`](../../preset/session-defaults/README.zh.md) 保存。
 
 ## 目录
 
@@ -25,11 +25,15 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择要编辑的层，再点下方聊天框里的控件。值旁边的图标表示它来自哪一层：蓝色是正在编辑的层，灰色是其他层，橙色圆点表示这个值盖住了较低层里不同的值。点图标可转到那一层。眼睛按钮只为预览换一个模型。
+Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择要编辑的层，再点下方聊天框里的控件。值旁边的图标表示它来自哪一层：蓝色是正在编辑的层，灰色是其他层，橙色圆点表示这个值盖住了较低层里不同的值。点图标可转到那一层。聊天框上方的工作区和眼睛按钮决定在哪里预览，不会保存。
 
-聊天框下方的列表从最高优先到最低列出各层。拖动一行的手柄，或在手柄上按上、下方向键，可以改变次序；拖动时，聊天框和列表已经显示落在该处的结果。**默认**层的值来自通用设置、会话模式设置和上次使用的模型，可以移动，但不在这里编辑。列表上方的一行提示说明，哪些层让正在编辑的层的值没有用上；其中的按钮把正在编辑的层移到最上面。
+聊天框下方的表格从最高优先到最低列出各层，每一种值占一列。短横表示这一层不能设这个值，带删除线的值被另一层盖住，套装图标标出由这一层的套装提供的内容。点一层可编辑它。拖动一行的手柄，或在手柄上按上、下方向键，可以改变次序；拖动时，整个页面已经显示落在该处的结果。**默认**层的值来自通用设置、会话模式设置和上次使用的模型，可以移动，但不在这里编辑。表格上方的一行提示说明，哪些层让正在编辑的层的值没有用上；其中的按钮把正在编辑的层移到最上面。
 
-点**保存**之前不会写入任何内容。关闭设置后，未保存的改动仍在；重新载入页面后会丢失。在聊天框里需要确认的权限，在这里也要先确认才会成为改动。如果设置已在别处改变，保存会被拒绝，改动保留，点**重新载入**会换成已保存的设置。部署没有设置服务时，页面只能查看。
+底部几行按运行的次序列出提示词预设；编辑分组或工作区时，还列出它的技能和 MCP 服务器。点一个技能或服务器，可为这一层打开或关闭它；点它的 × 恢复沿用其他层。每一项上的图标写明由哪一层或哪个套装决定。还没有信任、或者名称已被占用的项目 MCP 服务器不能在这里打开，提示里写有原因。
+
+点**保存**之前不会写入任何内容。离开页面或关闭设置后，未保存的改动仍在，浏览器重新载入页面后会丢失；资源库页面和设置页面共用这些改动。技能和 MCP 服务器的开关在其他值之后保存，所以可能单独失败：页面会写明，并把它们留作未保存的改动。在聊天框里需要确认的权限，在这里也要先确认才会成为改动。如果内容已在别处改变，保存会被拒绝，改动保留，点**重新载入**会换成已保存的内容。部署没有设置服务时，页面只能查看。
+
+没有安装保存套装、提示词预设，或者技能和 MCP 服务器的插件时，页面不显示相应的部分。没有安装资源库时，**设置 → 聊天框预设**显示完整的编辑器。
 
 一层的开场文字接在较低层的文字之后，或者替换它们。某一层使用的套装也会提供值，图标会写明套装和层。
 
@@ -60,9 +64,11 @@ Web 和桌面端以 `ui-session-defaults` 装配本包。在页面顶部选择�
 <details>
 <summary>实现内部细节——点击展开</summary>
 
-Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader 条目。浏览器一半把 `SessionDefaultsPage` 以顺序 20.5 注册到 `settings.section`，位于会话模式之后，并注册图标和 `settings.sessionDefaults` 词典。
+Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader 条目。浏览器一半把 `LibraryDefaultsPage` 以 `session-defaults` 注册到 `library.page`，把 `SessionDefaultsPage` 以顺序 20.5 注册到 `settings.section`，位于会话模式之后。设置页面通过 `ctx.libraryPages` 打开资源库页面；那个页面没有注册时，设置页面显示完整的编辑器。
 
 `SessionDefaultsController` 持有已保存的内容和改动，通过 `ctx.remote.sessionDefaults` 读取和保存。[`preview.ts`](src/client/preview.ts) 用 Host 使用的解析函数 `@deepseek-ai/dsh-session-defaults/resolve` 算出所有显示的内容；拖动时，传入的是松手后的次序。名称和选项来自聊天框使用的服务：`ctx.sessionModes`、`ctx.permissionDefaults` 和 `ctx.modelDirectories`。[`fields.ts`](src/client/fields.ts) 和 [`layers.ts`](src/client/layers.ts) 以表的形式列出字段和层。
+
+[`capability-store.ts`](src/client/capability-store.ts) 持有技能和 MCP 服务器开关的改动，它们有自己的修订号，通过 `ctx.remote.capabilityLibrary.saveLayers` 写入。[`editor-store.ts`](src/client/editor-store.ts) 持有正在编辑的层和预览的位置，所以离开页面后两者仍在。会话得到哪些提示词预设、技能和 MCP 服务器，由 Host 的 `sessionDefaults.preview` 对全部未保存改动的答复决定，浏览器不自行判断。
 
 [`targets-store.ts`](src/client/targets-store.ts) 在同一个控制器上实现 `ctx.defaultTargets`。**最终结果**显示 Host 的 `sessionDefaults.preview` 对草稿和各层改动给出的结果；浏览器不自行合并套装或提示词预设。修改有防抖，只显示最新的结果；设置、套装、提示词预设或连接改变时会重新请求。
 
@@ -76,6 +82,7 @@ Host 一半是空的 `apply`，存在只是为了让本包持有一个 Loader �
 ## 延伸阅读
 
 - [session-defaults](../../preset/session-defaults/README.zh.md)——各层如何合并，以及会话何时不再跟随它们。
+- [ui-plugin-manager](../ui-plugin-manager/README.zh.md)——资源库、它的 `library.page` 槽和 `ctx.libraryPages`。
 - [ui-settings](../ui-settings/README.zh.md)——设置外壳和 `settings.section` 槽。
 - [ui-conversation](../ui-conversation/README.zh.md)——接收开场文字的聊天框及其草稿。
 

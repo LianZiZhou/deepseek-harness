@@ -92,7 +92,7 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-plan/`](ui-plan/README.md) | Presents active plan-mode status and its exit control | — |
 | [`ui-user-questions/`](ui-user-questions/README.md) | Presents interactive questions requested by the agent | — |
 | [`ui-agent-preset/`](ui-agent-preset/README.md) | Selects a session's agent preset and authors preset compositions | — |
-| [`ui-session-defaults/`](ui-session-defaults/README.md) | Provides the Composer presets page in Settings and puts the opening text into blank sessions | — |
+| [`ui-session-defaults/`](ui-session-defaults/README.md) | Provides the New session defaults page of the Library and its short form in Settings, and puts the opening text into blank sessions | — |
 | [`ui-settings/`](ui-settings/README.md) | Hosts the settings interface and its extension areas | — |
 | [`ui-settings-general/`](ui-settings-general/README.md) | Provides the general settings section | — |
 | [`ui-settings-account/`](ui-settings-account/README.md) | Account settings for DeepSeek sign-in, Platform sign-out, and billing links | `ctx.accountUi`, `ctx.accountSignIn` |

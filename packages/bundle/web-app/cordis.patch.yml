@@ -639,7 +639,7 @@
     - id: ui-prompt-preset
       name: '@deepseek-ai/dsh-client-ui-prompt-preset'
 
-    # Composer presets: the settings page that sets the composer of new sessions
+    # New session defaults: the Library and Settings pages that preset new sessions
     # layer by layer. It also puts the opening text into blank sessions.
     - id: ui-session-defaults
       name: '@deepseek-ai/dsh-client-ui-session-defaults'

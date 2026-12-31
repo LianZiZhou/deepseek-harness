@@ -15,32 +15,42 @@ export type Glyph = ComponentType<{ readonly size?: number }>
 /** 用户能编辑的层。 */
 export type EditableKind = EditableScope['kind']
 
-/** 聊天框里的字段；套装和提示词预设不在这里编辑。 */
+/** 聊天框里的字段；套装编辑器只编辑这些。 */
 export type ComposerField = Exclude<DefaultsField, 'kit' | 'promptPresets'>
+
+/** 在菜单里选一个值的字段。 */
+export type MenuField = ComposerField | 'kit'
+
+/** 一层能设的全部内容；技能和 MCP 服务器的开关保存在能力库里。 */
+export type LayerField = DefaultsField | 'skills' | 'mcp'
 
 /** {@link ComposerField} 的全部字段，按显示次序。 */
 export const COMPOSER_FIELDS: readonly ComposerField[] = DEFAULTS_FIELDS.filter(isComposerField)
+
+/** 新会话默认页的全部列，按显示次序。 */
+export const LAYER_FIELDS: readonly LayerField[] = [...COMPOSER_FIELDS, 'kit', 'promptPresets', 'skills', 'mcp']
 
 /** 某一类层的表项。 */
 export interface LayerSpec {
   readonly icon: Glyph
   /** 这一层能设的字段；默认层只读，因此为空。 */
-  readonly fields: readonly ComposerField[]
+  readonly fields: readonly LayerField[]
 }
 
 function isComposerField(field: DefaultsField): field is ComposerField {
   return field !== 'kit' && field !== 'promptPresets'
 }
 
-const ROUTE_FIELDS = COMPOSER_FIELDS.filter(field => field !== 'model')
+const USER_FIELDS: readonly LayerField[] = LAYER_FIELDS.filter(field => field !== 'skills' && field !== 'mcp')
+const ROUTE_FIELDS = USER_FIELDS.filter(field => field !== 'model')
 
 /** 每一类层的图标和可设字段。用户在会话里自己选的套装是单独的一类，不能在这里编辑。 */
 export const LAYERS: Readonly<Record<DefaultsScope['kind'], LayerSpec>> = {
   session: { icon: IconNewChatOutlineRegular, fields: [] },
   default: { icon: IconSettingsOutlineRegular, fields: [] },
-  user: { icon: IconUserOutlineRegular, fields: COMPOSER_FIELDS },
-  group: { icon: IconWorkspaceTreeOutlineRegular, fields: COMPOSER_FIELDS },
-  workspace: { icon: IconFolderCloseRegular, fields: COMPOSER_FIELDS },
+  user: { icon: IconUserOutlineRegular, fields: USER_FIELDS },
+  group: { icon: IconWorkspaceTreeOutlineRegular, fields: LAYER_FIELDS },
+  workspace: { icon: IconFolderCloseRegular, fields: LAYER_FIELDS },
   provider: { icon: IconDataOutlineRegular, fields: ROUTE_FIELDS },
   model: { icon: IconCubeOutlineRegular, fields: ROUTE_FIELDS },
 }

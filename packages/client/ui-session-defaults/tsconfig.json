@@ -15,6 +15,9 @@
       "path": "../../preset/scenario-kits"
     },
     {
+      "path": "../../workspace/capability-library"
+    },
+    {
       "path": "../../preset/prompt-presets"
     },
     {

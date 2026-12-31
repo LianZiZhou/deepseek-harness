@@ -8080,6 +8080,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-capability-library':
+        specifier: workspace:*
+        version: link:../../workspace/capability-library
       '@deepseek-ai/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale

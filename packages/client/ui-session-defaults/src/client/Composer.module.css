@@ -15,7 +15,8 @@
   padding-inline: 8px;
 }
 
-.above .trigger {
+.above .trigger,
+.above .static {
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
@@ -112,6 +113,22 @@
 
 .seat[data-field='reasoningEffort'] .text {
   color: var(--dsw-alias-label-caption);
+}
+
+.static {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.static > svg {
+  flex: none;
 }
 
 .eye {

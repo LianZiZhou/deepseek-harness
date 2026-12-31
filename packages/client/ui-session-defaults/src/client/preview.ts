@@ -7,7 +7,7 @@ import type {
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { layerShortName, modelAt, modelName, sourceName, type Copy, type DefaultsCatalog, type ValueName } from './catalog.ts'
 import { FIELDS } from './fields.ts'
-import { COMPOSER_FIELDS, scopeKey, sourceKey, type ComposerField } from './layers.ts'
+import { COMPOSER_FIELDS, scopeKey, sourceKey, type LayerField, type MenuField } from './layers.ts'
 
 /** 预览的会话所在的位置；`route` 是假设会话换用的模型，不写入设置。 */
 export interface PreviewContext {
@@ -37,17 +37,17 @@ export interface LayerRow {
 }
 
 /** 每个字段的来源，从最低到最高。 */
-export type ComposerSources = Readonly<Record<ComposerField, readonly ValueSource[]>>
+export type LayerSources = Readonly<Record<LayerField, readonly ValueSource[]>>
 
 /** 聊天框预览的全部内容。 */
 export interface ComposerPreview {
   /** 从最高到最低。 */
   readonly rows: readonly LayerRow[]
-  readonly sources: ComposerSources
+  readonly sources: LayerSources
   /** 会话使用的模型。 */
   readonly route: ModelRoute
   /** 会话实际使用、但不是由来源给出的值，例如假设会话换用的模型；没有时控件显示生效的来源。 */
-  readonly actual: Partial<Readonly<Record<ComposerField, ValueName>>>
+  readonly actual: Partial<Readonly<Record<MenuField, ValueName>>>
   /** 各层选出的模型已不在目录里时，它的名称和改用的模型。 */
   readonly missing?: { readonly model: string; readonly fallback: string }
 }
@@ -55,7 +55,9 @@ export interface ComposerPreview {
 /** 没有用上的值，按盖住它的来源归组。 */
 export interface UnusedGroup {
   readonly source: DefaultsSource
-  readonly fields: readonly ComposerField[]
+  readonly fields: readonly LayerField[]
+  /** 把正在编辑的层提到最上面也不能改变结果，例如生效的套装列出了技能。 */
+  readonly fixed?: true
 }
 
 /** 计算预览所需的数据。 */
@@ -87,15 +89,15 @@ export function previewOf(input: PreviewInput, t: Copy): ComposerPreview {
 }
 
 /**
- * 把解析结果里聊天框各字段的来源换成要显示的内容。
+ * 把解析结果里各字段的来源换成要显示的内容；技能和 MCP 服务器不在解析结果里，由 {@link withCapabilities} 补上。
  * @param resolved - 解析结果。
  * @param route - 会话使用的模型。
  * @param catalog - 页面目录。
  * @param t - 文案。
  * @returns 每个字段的来源。
  */
-export function composerSources(resolved: ResolvedDefaults, route: ModelRoute, catalog: DefaultsCatalog, t: Copy): ComposerSources {
-  const sourcesOf = (field: ComposerField): readonly ValueSource[] => (resolved[field]?.contributions ?? []).flatMap((contribution) => {
+export function composerSources(resolved: ResolvedDefaults, route: ModelRoute, catalog: DefaultsCatalog, t: Copy): LayerSources {
+  const sourcesOf = (field: MenuField): readonly ValueSource[] => (resolved[field]?.contributions ?? []).flatMap((contribution) => {
     const { effect, scope, value, via } = contribution
     const id = FIELDS[field].idOf({ [field]: value })
     /* v8 ignore next -- 来源总是带着这个字段的值。 */
@@ -105,7 +107,18 @@ export function composerSources(resolved: ResolvedDefaults, route: ModelRoute, c
       key: sourceKey(contribution), layerKey: scopeKey(scope), layer: sourceName(contribution, catalog, t),
     }]
   })
-  return Object.fromEntries(COMPOSER_FIELDS.map(field => [field, sourcesOf(field)])) as Record<ComposerField, readonly ValueSource[]>
+  const values = Object.fromEntries([...COMPOSER_FIELDS, 'kit' as const].map(field => [field, sourcesOf(field)])) as Record<
+    MenuField, readonly ValueSource[]>
+  const promptPresets = (resolved.promptPresets?.contributions ?? []).map((contribution): ValueSource => {
+    const { effect, scope, value: { items, mode }, via } = contribution
+    const names = items.map(id => catalog.prompts?.nameOf(id).text ?? id)
+    return {
+      text: names.length === 0 ? t('prompts.none') : names.join(t('list.separator')), short: `${mode === 'append' ? '+' : '='}${items.length}`,
+      usable: true, effect, id: '', scope, ...via === undefined ? {} : { via },
+      key: sourceKey(contribution), layerKey: scopeKey(scope), layer: sourceName(contribution, catalog, t),
+    }
+  })
+  return { ...values, promptPresets, skills: [], mcp: [] }
 }
 
 /**
@@ -153,8 +166,7 @@ export function overriddenSources(sources: readonly ValueSource[]): readonly Val
 export function unusedOf(input: PreviewInput, scope: DefaultsScope): readonly UnusedGroup[] {
   const key = scopeKey(scope)
   const lost = conflictsOf(resolveDefaults(plan(input).layers)).flatMap(({ applied, field, overridden }) => {
-    const shown = COMPOSER_FIELDS.find(name => name === field)
-    return shown !== undefined && overridden.some(entry => sourceKey(entry) === key) ? [{ applied, field: shown }] : []
+    return overridden.some(entry => sourceKey(entry) === key) ? [{ applied, field }] : []
   })
   return Array.from(Map.groupBy(lost, ({ applied }) => sourceKey(applied)).values(), entries => ({
     source: (entries[0] as typeof entries[number]).applied,
@@ -225,8 +237,9 @@ export function scopeIn(kind: DefaultsScopeKind, context: PreviewContext, route:
 
 /** 与 Host 相同：各层选出的模型不可用时，按默认模型重新排。 */
 function plan(
-  { data, context, catalog }: PreviewInput,
+  { data, context: place, catalog }: PreviewInput,
 ): ReturnType<typeof planLayers> & { route: ModelRoute; missing?: ModelRoute } {
+  const context = { ...place, ...catalog.kits === undefined ? {} : { unusableKits: catalog.kits.unusable } }
   const planned = planLayers(data, context)
   const { route } = planned
   const { model: fallback } = data.baseline
