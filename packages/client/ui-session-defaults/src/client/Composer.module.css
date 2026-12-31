@@ -340,6 +340,15 @@
     inset: 0 0 auto auto;
   }
 
+  /* 留在一行：放不下时缩短模型名称。 */
+  .toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .start {
+    flex: none;
+  }
+
   .start,
   .end {
     gap: 4px;
