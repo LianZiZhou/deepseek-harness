@@ -37,7 +37,7 @@ export type {
   DirectoryResource, Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTrashFailure,
   SessionTrashFailureReason, TrashSessionsResult, Workspace, WorkspaceGroupId, WorkspaceGroupMembership,
-  WorkspaceGroups, WorkspaceGroupWorkspace, WorkspaceTrashedSession,
+  WorkspaceGroups, WorkspaceGroupSummary, WorkspaceGroupWorkspace, WorkspaceTrashedSession,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
