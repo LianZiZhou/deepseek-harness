@@ -38,6 +38,9 @@
       "path": "../ui-primitives"
     },
     {
+      "path": "../ui-permission-presets"
+    },
+    {
       "path": "../ui-plugin-manager/tsconfig.client.json"
     },
     {

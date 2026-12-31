@@ -5,10 +5,11 @@
 
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import {
-  ActionMenu, Button, GlyphButton, HintMark, IconDownloadOutlineRegular, Modal, PageBlank, PageCreateButton, PageHeading,
-  PageRoot, PageRow, PageRows, PageRowsSkeleton, Tag, Toast, type MenuEntry,
+  ActionMenu, Button, GlyphButton, HintMark, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconTrashOutlineRegular, Modal, PageBlank,
+  PageCreateButton, PageHeading, PageNotice, PageRoot, PageRow, PageRows, PageRowsSkeleton, Tag, Toast, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { DefaultTargetsEditor } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the `library.page` slot this page registers into, and the factories it renders.
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -35,6 +36,12 @@ export interface KitPageInjected {
   beginCreate: () => void
   /** Open one kit's page. */
   edit: (kit: string) => void
+  /** 以一个套装的内容打开新套装的页面。 */
+  duplicate: (kit: string, name: string) => void
+  /** 修改打开的套装在哪些层作为默认值。 */
+  changeTargets: (change: Parameters<DefaultTargetsEditor['change']>[0]) => void
+  /** 放弃这些层的改动并重新读取。 */
+  reloadTargets: () => void
   patch: (patch: Partial<Omit<KitDraft, 'creating' | 'dirty' | 'revision'>>) => void
   /** Return to the list, asking first when the draft has unsaved edits. */
   closeEditor: () => void
@@ -165,7 +172,7 @@ function KitList(props: KitPartProps): ReactNode {
           ? null
           : <PageCreateButton label={t('new')} onClick={beginCreate} />}
       </PageHeading>
-      {loading || writable ? null : <p className={css.muted}>{t('readOnly')}</p>}
+      {loading || writable ? null : <PageNotice>{t('readOnly')}</PageNotice>}
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       {loading ? <PageRowsSkeleton label={t('loading')} /> : null}
       {!loading && rows.length === 0 ? <PageBlank icon={<KitIcon icon={undefined} size={24} />} title={t('empty')} /> : null}
@@ -188,9 +195,10 @@ function kitSummary(props: KitPartProps, { expansion }: ScenarioKitRow): string 
   ].join(' · ')
 }
 
-/** What stands in the way of a kit, counted: what is missing first, then what waits for trust, then what is off. */
+/** What stands in the way of a kit, counted, in the order missing, not in the catalog, untrusted, turned off. */
 function warningCount(row: ScenarioKitRow, t: KitTranslate): string {
   if (row.missing.length > 0) return t('row.missing', { count: String(row.missing.length) })
+  if (row.unavailable !== undefined) return t('row.unavailable', { count: String(row.unavailable.length) })
   if (row.untrusted !== undefined) return t('row.untrusted', { count: String(row.untrusted.length) })
   return t('row.disabled', { count: String(row.disabled?.length ?? 0) })
 }
@@ -225,28 +233,37 @@ function KitRow(props: KitPartProps & { readonly row: ScenarioKitRow }): ReactNo
 }
 
 /**
- * A kit's further actions: a menu, or the export alone for a kit that cannot be deleted.
+ * A kit's further actions: a menu, or the export alone while kits cannot be written.
  * @param props - the kit, the page state, and the actions.
  * @returns the button.
  */
-export function KitActions({ row, state, download, confirmDelete, t }: Pick<KitPartProps, 'state' | 'download' | 'confirmDelete' | 't'> & {
+export function KitActions({ row, state, duplicate, download, confirmDelete, t }: Pick<
+  KitPartProps, 'state' | 'duplicate' | 'download' | 'confirmDelete' | 't'
+> & {
   readonly row: ScenarioKitRow
 }): ReactNode {
-  const { kit } = row
-  const deletable = state.writable && row.source === 'user'
+  const { kit, document: { name }, source } = row
+  // 复制会离开正在编辑的内容，所以要先保存或放弃改动。
+  const unsaved = state.draft?.dirty === true || state.targets?.dirty === true
   const items = useMemo((): MenuEntry[] => [
-    { id: 'export', label: t('exportKit') },
-    { type: 'separator', id: 'danger' },
-    { id: 'delete', label: t('deleteKit'), danger: true },
-  ], [t])
+    { id: 'duplicate', label: t('duplicate'), icon: <IconCopyOutlineRegular size={16} />, disabled: unsaved },
+    { id: 'export', label: t('exportKit'), icon: <IconDownloadOutlineRegular size={16} /> },
+    ...source === 'deployment'
+      ? []
+      : [
+        { type: 'separator' as const, id: 'danger' },
+        { id: 'delete', label: t('deleteKit'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
+      ],
+  ], [source, t, unsaved])
   const exportKit = useCallback((): void => { void download([kit]) }, [download, kit])
   const act = useCallback((id: string): void => {
     if (id === 'delete') confirmDelete(kit)
+    else if (id === 'duplicate') duplicate(kit, t('copyName', { name }))
     else exportKit()
-  }, [confirmDelete, exportKit, kit])
-  return deletable
-    ? <ActionMenu label={t('actions', { name: row.document.name })} items={items} busy={state.saving} onSelect={act} />
-    : <GlyphButton label={t('exportNamed', { name: row.document.name })} onClick={exportKit}><IconDownloadOutlineRegular size={16} aria-hidden="true" /></GlyphButton>
+  }, [confirmDelete, duplicate, exportKit, kit, name, t])
+  return state.writable
+    ? <ActionMenu label={t('actions', { name })} items={items} busy={state.saving} onSelect={act} />
+    : <GlyphButton label={t('exportNamed', { name })} onClick={exportKit}><IconDownloadOutlineRegular size={16} aria-hidden="true" /></GlyphButton>
 }
 
 /** The unsaved-changes question. */

@@ -17,11 +17,15 @@ function allowDrop(event: DragEvent): void {
  * @param props - the document, its replace choice and report, and the callbacks.
  * @returns the dialog.
  */
-export function KitImportDialog({ importer, patchImport, runImport, closeImport, t }: Pick<
-  KitPartProps, 'patchImport' | 'runImport' | 'closeImport' | 't'
+export function KitImportDialog({ state, importer, patchImport, runImport, closeImport, t }: Pick<
+  KitPartProps, 'state' | 'patchImport' | 'runImport' | 'closeImport' | 't'
 > & { readonly importer: KitImportDraft }): ReactNode {
   const file = useRef<HTMLInputElement>(null)
   const { report, error } = importer
+  // 导入后名单会重新读取；模型不在目录中时不妨碍导入，但套用时会跳过。
+  const unavailable = state.rows.flatMap(row => row.unavailable !== undefined && report?.imported.includes(row.kit) === true
+    ? [{ kit: row.kit, names: row.unavailable.map(({ name }) => name).join(t('listSeparator')) }]
+    : [])
   const run = useCallback((): void => { void runImport() }, [runImport])
   const setReplace = useCallback((replace: boolean): void => { patchImport({ replace }) }, [patchImport])
   const read = useCallback((picked: File | undefined): void => {
@@ -90,6 +94,9 @@ export function KitImportDialog({ importer, patchImport, runImport, closeImport,
               <p key={`missing-${entry.kit}`} className={css.warn}>
                 {t('importMissing', { kit: entry.kit, names: missingNames(entry.referents, t) })}
               </p>
+            ))}
+            {unavailable.map(({ kit, names }) => (
+              <p key={`unavailable-${kit}`} className={css.warn}>{t('importUnavailable', { kit, names })}</p>
             ))}
           </div>
         )}

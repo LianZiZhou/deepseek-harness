@@ -30,85 +30,38 @@
   }
 }
 
-.icons {
+/* 图标、名称和描述在一行；空间不够时描述换到下一行。 */
+.identity {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-.iconOption {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-}
-
-.iconOption[aria-checked='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-.iconOption:disabled {
-  cursor: default;
-}
-
-.iconOption:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-}
-
-/* The rows carry the card row's block padding themselves. */
-.choices.choices {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.choice {
-  display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-}
-
-.choice + .choice {
-  border-block-start: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-/* The grip hangs into the card's inset, so the hairlines keep the card's own start line. */
-.choice > button:first-child {
-  margin-inline: -8px -2px;
-}
-
-.choiceIcon {
-  display: inline-flex;
-  flex: none;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.choiceName {
-  flex: 1;
   min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* The longest translation of the three choices fits a phone. */
-@container (max-width: 380px) {
-  .modes > button {
-    padding-inline: 8px;
-  }
+.iconPick.iconPick {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.name.name {
+  flex: 1 1 120px;
+  width: auto;
+  min-width: 0;
+}
+
+.description.description {
+  flex: 2 1 200px;
+  width: auto;
+  min-width: 0;
+}
+
+.id.id {
+  flex: 1 0 100%;
+  min-width: 0;
 }
 
 .chips {
@@ -137,40 +90,11 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.chip[data-missing] {
-  color: var(--dsw-alias-state-warn-label);
-}
-
 .chipName {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chipRemove {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-inline-end: -4px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  corner-shape: round;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-}
-
-.chipRemove:disabled {
-  visibility: hidden;
-}
-
-.chipRemove:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 .failure {
@@ -376,13 +300,5 @@
 @media (prefers-reduced-motion: reduce) {
   .placeholder > span {
     animation: none;
-  }
-}
-
-@media (hover: hover) {
-  .iconOption:hover:not(:disabled),
-  .chipRemove:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
   }
 }
