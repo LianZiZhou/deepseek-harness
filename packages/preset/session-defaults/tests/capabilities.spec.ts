@@ -1,7 +1,7 @@
 /** 预览里的技能和 MCP 服务器：各层的次序由本包决定，开关由能力库保存，结果与真正创建的会话一致。 */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CapabilityLayerChanges, CapabilityOverrides, CapabilityRef } from '@deepseek-ai/dsh-capability-library'
@@ -67,12 +67,21 @@ async function enabledIn({ ctx }: Host, { agent }: AgentHandle, items: readonly 
   return Object.fromEntries(items.map(({ kind, name }) => [name, set.enabled({ kind, name })]))
 }
 
+/** 开始会话的第一轮。 */
+function start(handle: AgentHandle): AgentHandle {
+  handle.agent.session.append('turn/start', { turn: 1 })
+  return handle
+}
+
+/** 预览中每一项能否使用，与 {@link enabledIn} 的结果可以直接比较。 */
+const enabledItems = ({ capabilities = [] }: SessionDefaultsPreview) =>
+  Object.fromEntries(capabilities.map(({ name, enabled }) => [name, enabled]))
+
 /** 核对预览与此刻真正创建的会话一致。 */
 async function expectCreated(host: Host, preview: SessionDefaultsPreview, id: string): Promise<void> {
   const session = await host.create(id)
   await host.idle()
-  const { capabilities = [] } = preview
-  expect(await enabledIn(host, session, capabilities)).toEqual(Object.fromEntries(capabilities.map(({ name, enabled }) => [name, enabled])))
+  expect(await enabledIn(host, session, preview.capabilities ?? [])).toEqual(enabledItems(preview))
   expect((await host.ctx.scenarioKits.sessionState(session.agent)).kit).toBe(preview.kit?.id ?? null)
 }
 
@@ -162,11 +171,11 @@ describe('the skills and MCP servers in a preview', () => {
 })
 
 describe('the order of the layers', () => {
-  it('decides new sessions as soon as it is saved, while open sessions keep their skills', async () => {
+  it('decides new sessions as soon as it is saved, while started sessions keep their skills', async () => {
     const host = await grouped()
     await saveLayers(host, { groups: { team: only({ git: 'off' }) }, workspaces: { project: only({ git: 'on' }) } })
     const git = [{ kind: 'skill', name: 'git' }] as const
-    const open = await host.create('open')
+    const open = start(await host.create('open'))
     expect(await enabledIn(host, open, git)).toEqual({ git: true })
     host.changed.mockClear()
     await host.save({ order: GROUP_FIRST })
@@ -220,5 +229,86 @@ describe('the order of the layers', () => {
     await host.idle()
     expect(host.changed).toHaveBeenCalledTimes(1)
     expect((await host.ctx.sessionDefaults.read()).revision).toBe(revision)
+  })
+})
+
+describe('the skills and MCP servers of an open blank session', () => {
+  const git: CapabilityRef = { kind: 'skill', name: 'git' }
+  const CHANGES: Record<string, (host: Host) => Promise<unknown>> = {
+    'the switches of its group': host => saveLayers(host, { groups: { team: only({ git: 'off' }, { docs: 'off' }) } }),
+    'the order of the layers': host => host.save({ order: GROUP_FIRST }),
+    'the group of its workspace': (host) => {
+      regroup(host, 'other')
+      return Promise.resolve()
+    },
+    'the private switches of its workspace': ({ ctx }) =>
+      ctx.capabilityLibrary.setProjectOverride({ workspaceId, items: [git], value: 'off', layer: 'private' }),
+    'the shared switches of its workspace': ({ ctx }) =>
+      ctx.capabilityLibrary.setProjectOverride({ workspaceId, items: [git], value: 'off', layer: 'shared' }),
+    'a library-wide switch': ({ ctx }) => ctx.capabilityLibrary.setGlobalEnabled({ items: [git], enabled: false }),
+  }
+
+  it.each(Object.entries(CHANGES))('follow %s without any other default, and those of a started session stay', async (_name, change) => {
+    const host = await grouped()
+    await saveLayers(host, { groups: { team: only({ office: 'off' }), other: only({}, { repo: 'off' }) }, workspaces: { project: only({ office: 'on' }) } })
+    const [blank, started] = [await host.create('blank'), start(await host.create('started'))]
+    await host.idle()
+    const { capabilities: items = [], ...before } = await host.ctx.sessionDefaults.preview({ workspaceId })
+    const initial = await enabledIn(host, started, items)
+    const events = blank.agent.session.snapshotEvents().length
+
+    await change(host)
+    await host.idle()
+    const preview = await host.ctx.sessionDefaults.preview({ workspaceId })
+    expect(enabledItems(preview)).not.toEqual(enabledItems({ ...before, capabilities: items }))
+    expect(await enabledIn(host, blank, items)).toEqual(enabledItems(preview))
+    expect(await enabledIn(host, started, items)).toEqual(initial)
+    expect(blank.agent.session.snapshotEvents()).toHaveLength(events)
+    await expectCreated(host, preview, 'new')
+  })
+
+  it('are computed once when the same change also gives the session another kit', async () => {
+    const host = await grouped({ groups: { other: { kit: 'narrow' } } })
+    const blank = await host.create('blank')
+    await host.idle()
+    const refresh = vi.spyOn(host.ctx.capabilityLibrary, 'refreshSession')
+    regroup(host, 'other')
+    await host.idle()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    const preview = await host.ctx.sessionDefaults.preview({ workspaceId })
+    expect(enabledItems(preview)).toMatchObject({ git: true, office: false })
+    expect(await enabledIn(host, blank, preview.capabilities ?? [])).toEqual(enabledItems(preview))
+    // 与技能无关的改动不重新计算。
+    await host.save({ user: { permission: 'danger-full-access' } })
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('stay when the first turn starts before the new set is ready', async () => {
+    const host = await grouped()
+    const blank = await host.create('blank')
+    const { capabilityLibrary: library } = host.ctx
+    const refresh = library.refreshSession.bind(library)
+    vi.spyOn(library, 'refreshSession').mockImplementation((session, notify, stillWanted) => {
+      const refreshed = refresh(session, notify, stillWanted)
+      start(blank)
+      return refreshed
+    })
+    await saveLayers(host, { groups: { team: only({ git: 'off' }) } })
+    await host.idle()
+    expect(await enabledIn(host, blank, [git])).toEqual({ git: true })
+  })
+
+  it('catch up after the project file of switches was unusable', async () => {
+    const host = await grouped()
+    const blank = await host.create('blank')
+    const file = join(host.project, '.dsh', 'capabilities.json')
+    writeFileSync(file, '{')
+    await saveLayers(host, { groups: { team: only({ git: 'off' }) } })
+    await host.idle()
+    expect(await enabledIn(host, blank, [git])).toEqual({ git: true })
+    expect(host.warn).toHaveBeenCalledWith(expect.stringContaining('could not apply the defaults to session blank'))
+    writeFileSync(file, JSON.stringify({ version: 1, ...only({}) }))
+    await host.save({ user: { permission: 'danger-full-access' } })
+    expect(await enabledIn(host, blank, [git])).toEqual({ git: false })
   })
 })
