@@ -57,10 +57,11 @@ describe('a new session', () => {
 
   it('ignores a model recorded in a session that has no Agent', async () => {
     const host = await harness({ user: { permission: FULL } })
-    const { agent, dispose } = await host.create('one')
+    const one = await host.create('one')
+    const { agent } = one
     const event = agent.session.append('model/selection', pick('large'))
     await settled()
-    await dispose()
+    await one.dispose()
     const { seq } = agent.session
     host.ctx.emit('session/event', agent.session, event)
     await settled()
@@ -245,7 +246,7 @@ describe('values that are not available', () => {
     expect(recordsOf(session)).toEqual([{ startText: 'Hello' }])
     host.ctx.emit('llm/models-updated', 'acme')
     await settled()
-    expect(host.warn.mock.calls.map(([message]) => message)).toEqual([
+    expect(host.warn.mock.calls.map(([message]) => String(message))).toEqual([
       'session-defaults: model "retired" of provider "acme" is not available',
       'session-defaults: model "small" of provider "acme" does not offer reasoning effort "extreme"',
       'session-defaults: session mode "faulty" is not available: a plugin is missing',
