@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The Web and Desktop apps mount the row as `session-defaults`, with every layer empty. Edit the layers in the row's configuration or through the [Remote methods](#combine-the-layers); this package has no settings page. With empty layers, Sessions start exactly as they do without this package.
+The Web and Desktop apps mount the row as `session-defaults`, with every layer empty. Edit the layers in **Settings → Composer presets**, which [`dsh-client-ui-session-defaults`](../../client/ui-session-defaults/README.md) provides, in the row's configuration, or through the [Remote methods](#combine-the-layers). With empty layers, Sessions start exactly as they do without this package.
 
 ### Configure
 
