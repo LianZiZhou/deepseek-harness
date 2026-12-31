@@ -1,0 +1,248 @@
+/* 复选框、图标和文字的位置在工具行、组标题和草稿行里一致：起点 12px，间隔 8px。 */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.list:focus {
+  outline: none;
+}
+
+/* 滚动时留在面板顶部，所以用面板的底色遮住下面的行。 */
+.tools {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding-inline: 12px 8px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.picked {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.picked .count {
+  padding-inline: 4px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+/* 名称只给读屏软件，旁边的文字已经说明选的是什么。 */
+.check {
+  position: relative;
+  flex: none;
+}
+
+.check > :last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.group {
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: 12px 8px;
+}
+
+.headTitle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.fold > svg {
+  flex: none;
+}
+
+/* 标题后面的空白也能折叠，说明标记除外。 */
+.fold:last-child {
+  flex: 1;
+}
+
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--dsw-alias-label-caption);
+}
+
+.folded {
+  rotate: -90deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: rotate 120ms ease;
+  }
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--dsw-radius-md);
+}
+
+.row[data-picked] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 与正文第一行等高；按住 Shift 连选时不选中文字。 */
+.seat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+  user-select: none;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: start;
+}
+
+button.body {
+  cursor: pointer;
+}
+
+.text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.row[data-sending] .text {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.files {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.actions {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.fold:focus-visible,
+.body:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+/* 触屏上没有悬停，操作一直显示。 */
+@media (hover: hover) {
+  .row:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .actions {
+    opacity: 0;
+  }
+
+  .row:hover .actions,
+  .head:hover .actions,
+  .actions:focus-within {
+    opacity: 1;
+  }
+
+  /* 有勾选时，操作对象是已选的草稿，只留工具行里的操作。 */
+  .list[data-picking] .actions {
+    visibility: hidden;
+  }
+}
