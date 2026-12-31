@@ -19,17 +19,15 @@
 - status:
   - text: This turn failedToo many requests. Wait a moment, then try again.
   - button "Details"
-- checkbox "Resume automatically when the rate limit resets" [checked]
-- text: "Resume automatically when the rate limit resets Provider: deepseek-official · Model: deepseek-v4-flash Retry at:"
-- time: Jan 15, 2026, {{clock}} GMT+8
-- radiogroup "Remember for":
-  - text: Remember for
-  - radio "Just this time" [checked]
-  - text: Just this time
-  - radio "This model"
-  - text: This model
-  - radio "This provider"
-  - text: This provider
+- 'group "Provider: deepseek-official · Model: deepseek-v4-flash"':
+  - text: "Retry at:"
+  - time: Jan 15, 2026, {{clock}} GMT+8
+  - checkbox "Resume automatically when the rate limit resets" [checked]
+  - text: Resume automatically when the rate limit resets Apply to
+  - radiogroup "Apply to":
+    - radio "Just this time" [checked]
+    - radio "This model"
+    - radio "This provider"
 - button "Continue"
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"

@@ -1,6 +1,6 @@
 /** 限速错误的本次恢复开关与未来记忆范围。 */
-import { useCallback, useId, useState } from 'react'
-import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Button, Checkbox, IconClockOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RateLimitOffer, RateLimitRule } from '@deepseek-ai/dsh-command-continue/types'
 import type { RateLimitResumeInjected } from './rate-limit-resume.ts'
@@ -27,6 +27,7 @@ function changeScope(rules: RateLimitRule[], { provider, model }: RateLimitOffer
 function useWrite() {
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
   const write = useCallback(async (save: () => Promise<boolean>) => {
+    if (status === 'pending') return
     setStatus('pending')
     try {
       const accepted = await save()
@@ -34,7 +35,7 @@ function useWrite() {
     } catch {
       setStatus('failed')
     }
-  }, [])
+  }, [status])
   return { status, write }
 }
 
@@ -47,11 +48,18 @@ function ResumeCard({ offer, useLocale, useResumeSettings, useRemoteAccess, setE
   const { status: toggleStatus, write: toggle } = useWrite()
   const { status: preferenceStatus, write: save } = useWrite()
   const group = useId()
+  const scopeRow = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const row = scopeRow.current
+    if (preferenceStatus !== 'failed' || !row?.contains(document.activeElement)) return
+    row.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+  }, [preferenceStatus])
   const reset = new Date(offer.resetAt)
   const localTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'long' }).format(reset)
   const rules = settings.value?.autoResume
   const editable = canWrite && settings.status === 'ready' && settings.writable && rules !== undefined
-  const scope = rules && remembered(rules, offer)
+  const scope = rules === undefined ? 'once' : remembered(rules, offer)
+  const toggling = toggleStatus === 'pending'
   const saving = preferenceStatus === 'pending'
   const options = [
     { value: 'once', label: t('message.rateLimit.once') },
@@ -66,30 +74,40 @@ function ResumeCard({ offer, useLocale, useResumeSettings, useRemoteAccess, setE
   }, [save, saveRules, rules, offer])
   const forget = useCallback(() => { remember('once') }, [remember])
   return (
-    <div className={css.card} data-rate-limit-resume>
-      <Checkbox className={css.toggle} label={t('message.rateLimit.enable')} checked={offer.enabled}
-        disabled={toggleStatus === 'pending'} onChange={onToggle} />
-      <div className={css.details}>
-        <span>{t('message.rateLimit.route', { provider: offer.provider, model: offer.model })}</span>
-        <span>{t('message.rateLimit.time')} <time dateTime={reset.toISOString()}>{localTime}</time></span>
+    <div className={css.card} data-rate-limit-resume role="group"
+      aria-label={t('message.rateLimit.route', { provider: offer.provider, model: offer.model })}>
+      <div className={css.summary}>
+        <div className={css.schedule}>
+          <span className={css.tile} aria-hidden="true"><IconClockOutlineRegular size={18} /></span>
+          <div className={css.details}>
+            <div className={css.deadline}>
+              <span>{t('message.rateLimit.time')}</span>
+              <time dateTime={reset.toISOString()}>{localTime}</time>
+            </div>
+            <span className={css.route} aria-hidden="true">
+              <bdi>{offer.provider}</bdi> / <bdi>{offer.model}</bdi>
+            </span>
+          </div>
+        </div>
+        <div className={css.action} aria-busy={toggling} aria-disabled={toggling || undefined}>
+          <Checkbox className={css.toggle} label={t('message.rateLimit.enable')} checked={offer.enabled} onChange={onToggle} />
+        </div>
       </div>
       {toggleStatus === 'failed' && <div role="alert" className={css.error}>{t('message.rateLimit.toggleFailed')}</div>}
       {editable && offer.enabled && (
-        <div className={css.scope} role="radiogroup" aria-labelledby={group} aria-busy={saving}>
-          <span id={group}>{t('message.rateLimit.remember')}</span>
-          {options.map(option => (
-            <label className={css.choice} key={option.value}>
-              <input type="radio" name={group} value={option.value} checked={scope === option.value}
-                disabled={saving} onChange={() => { remember(option.value) }} />
-              {option.label}
-            </label>
-          ))}
+        <div ref={scopeRow} className={css.settings} aria-busy={saving} aria-disabled={saving || undefined}>
+          <span>{t('message.rateLimit.remember')}</span>
+          <SegmentedControl<Scope> id={group} kind="radio" className={css.scope} label={t('message.rateLimit.remember')}
+            options={options} value={scope} onChange={remember} />
         </div>
       )}
       {editable && !offer.enabled && scope !== 'once' && (
-        <Button size="sm" disabled={saving} onClick={forget}>
-          {t(scope === 'provider' ? 'message.rateLimit.forgetProvider' : 'message.rateLimit.forgetModel')}
-        </Button>
+        <div className={css.settings} aria-busy={saving}>
+          <span>{t('message.rateLimit.next')}</span>
+          <Button size="sm" disabled={saving} onClick={forget}>
+            {t(scope === 'provider' ? 'message.rateLimit.forgetProvider' : 'message.rateLimit.forgetModel')}
+          </Button>
+        </div>
       )}
       {preferenceStatus === 'failed' && <div role="alert" className={css.error}>{t('message.rateLimit.saveFailed')}</div>}
     </div>
