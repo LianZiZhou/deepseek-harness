@@ -6,12 +6,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { ComposerPresetsIcon } from '../src/client/ComposerPresetsIcon.tsx'
+import { FinalResult } from '../src/client/FinalResult.tsx'
 import { apply, inject } from '../src/client/index.ts'
+import { KitComposer } from '../src/client/KitComposer.tsx'
+import type { FinalResultState, PreviewRequest } from '../src/client/result-store.ts'
 import { SessionDefaultsPage, type SessionDefaultsPageInjected } from '../src/client/SessionDefaultsPage.tsx'
+import { Targets } from '../src/client/Targets.tsx'
 import { apply as hostApply } from '../src/index.ts'
-import { APP, hostOf, MODELS, modeName, PERMISSIONS, permissionChoice, READY_MODES, viewOf, WORKSPACES } from './fixture.client.tsx'
+import {
+  APP, hostOf, MODELS, modeName, PERMISSIONS, permissionChoice, READY_MODES, SITE, viewOf, WORKSPACES,
+} from './fixture.client.tsx'
 
 interface SessionRow {
   readonly id: string
@@ -40,11 +47,12 @@ async function bench() {
   slots.register({
     name: 'root', children: { 'settings.section': { kind: 'list', scope: 'root' }, 'settings.section.icon': { kind: 'list', scope: 'root' } },
   } as never, () => null)
+  const registerFactory = vi.spyOn(slots, 'registerFactory')
   const fiber = ctx.use({ inject: [...inject], apply })
   await fiber.await()
   const face = slots.entries('settings.section')[0]?.inject?.() as SessionDefaultsPageInjected | undefined
   if (face === undefined) throw new Error('the page is not registered')
-  return { ...host, slots, sessions, fiber, face, confirm, loadModes }
+  return { ...host, slots, sessions, fiber, face, confirm, loadModes, registerFactory }
 }
 
 describe('ui-session-defaults apply', () => {
@@ -107,5 +115,59 @@ describe('ui-session-defaults apply', () => {
     expect(face.currentWorkspace()).toBe(APP)
     sessions.set({ byId: { s9: { id: 's9', blank: false, retainedBy: { mainView: 1 } } } })
     expect(face.currentWorkspace()).toBeUndefined()
+  })
+
+  it('lends the three parts of the Library editors, and withdraws them', async () => {
+    const { ctx, slots, fiber, confirm, preview, loadModes, remote, sessions, registerFactory } = await bench()
+    const part = (name: 'sessionDefaults.kitComposer' | 'sessionDefaults.targets' | 'sessionDefaults.result') => {
+      const [options, component] = registerFactory.mock.calls.find(([{ name: registered }]) => registered === name) ?? []
+      return { component, face: (options as { inject?: () => object } | undefined)?.inject?.() }
+    }
+    expect(part('sessionDefaults.kitComposer').component).toBe(KitComposer)
+    expect(part('sessionDefaults.targets').component).toBe(Targets)
+    const composer = part('sessionDefaults.kitComposer').face as { confirmPermission: (preset: string) => Promise<boolean> }
+    await expect(composer.confirmPermission('auto')).resolves.toBe(true)
+    expect(confirm).toHaveBeenCalledWith('auto')
+
+    const result = part('sessionDefaults.result')
+    expect(result.component).toBe(FinalResult)
+    const face = result.face as {
+      hooks: { result: HostObservable<FinalResultState> }
+      show: (request: PreviewRequest) => void
+      retry: () => void
+      close: () => void
+      loadNames: () => void
+      currentWorkspace: () => WorkspaceId | undefined
+    }
+    face.loadNames()
+    expect(loadModes).toHaveBeenCalledOnce()
+    sessions.set({ byId: { s1: { id: 's1', blank: false, retainedBy: { mainView: 1 } } } })
+    expect(face.currentWorkspace()).toBe(APP)
+    ctx.provide('librarySelection', { workspaceId: SITE } as never)
+    expect(face.currentWorkspace()).toBe(SITE)
+
+    face.show({ workspaceId: APP })
+    await vi.waitFor(() => { expect(face.hooks.result.getSnapshot().status).toBe('ready') })
+    // 每一种变化都重新请求；技能的开关没有通知，所以回到窗口时也请求。
+    const changes = [
+      () => { face.retry() }, () => { remote.emit('session-defaults/changed', []) }, () => { remote.emit('scenario-kit/changed', []) },
+      () => { remote.emit('prompt-preset/changed', []) }, () => { window.dispatchEvent(new Event('focus')) },
+    ]
+    for (const [index, change] of changes.entries()) {
+      change()
+      await vi.waitFor(() => { expect(preview).toHaveBeenCalledTimes(index + 2) })
+      await vi.waitFor(() => { expect(face.hooks.result.getSnapshot().status).toBe('ready') })
+    }
+    face.close()
+    expect(face.hooks.result.getSnapshot().value).toBeNull()
+
+    const editor = ctx.defaultTargets.edit('kit', 'review')
+    await vi.waitFor(() => { expect(editor.store.getSnapshot().status).toBe('ready') })
+    await fiber.dispose()
+    window.dispatchEvent(new Event('focus'))
+    expect(preview).toHaveBeenCalledTimes(changes.length + 1)
+    // 名称已经让出，可以再次注册。
+    expect(() => slots.registerFactory({ name: 'sessionDefaults.kitComposer', scope: 'root' } as never, KitComposer)).not.toThrow()
+    expect(ctx.get('defaultTargets')).toBeUndefined()
   })
 })

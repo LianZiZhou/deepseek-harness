@@ -20,6 +20,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the Workspace UI navigation service merge (ctx.uiWorkspace).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+// 只有类型：ctx.sessionModes、ctx.defaultTargets，以及默认值部件的插槽。
+import type {} from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { AgentPresetLabel } from './AgentPresetLabel.tsx'
 import { CreatePluginMenuItem } from './CreatePluginMenuItem.tsx'
@@ -36,7 +38,7 @@ import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, presetDisplayText, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController, chatSettings } from './settings-store.ts'
 import { analyticsMode } from './analytics.ts'
-import { createSessionModes, type SessionModes } from './session-modes.ts'
+import { createSessionModes } from './session-modes.ts'
 import { KitSeat } from './KitSeat.tsx'
 import type { KitSeatInjected } from './KitSeat.tsx'
 import { KitPageController, KitSeatController } from './kit-store.ts'
@@ -44,13 +46,6 @@ import { KitsPage } from './KitsPage.tsx'
 import type { KitPageInjected } from './KitsPage.tsx'
 import * as kitLocales from './kit-locales.ts'
 import type { ScenarioKitKey } from './kit-locales.ts'
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** 其他设置页为新会话选择模式时使用的名单和名称。 */
-    sessionModes: SessionModes
-  }
-}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -71,7 +66,6 @@ export type { KitPageInjected, KitPageProps } from './KitsPage.tsx'
 export type { KitDraft, KitDraftBlocker, KitImportDraft, KitListDraft, KitNotice, KitOption, KitPageState, KitPreviewState, KitSeatState } from './kit-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
-export type { SessionModes } from './session-modes.ts'
 export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
 
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */

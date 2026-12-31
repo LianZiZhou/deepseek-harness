@@ -1,11 +1,11 @@
 /** 页面可选的值和它们的名称，由已经服务聊天框的几份目录拼成；组件只读这份数据。 */
 import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { AgentPresetSettingsState } from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import type { PermissionCatalogState, PermissionDefaultChoice, PermissionModeOption } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type { DefaultsScope, DefaultsSource, ModelRoute, SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Glyph } from './layers.ts'
 import type { SessionDefaultsKey } from './locales.ts'
+import type { SessionModeRoster } from './slot-contract.ts'
 
 /** 本页的文案函数。 */
 export type Copy = (key: SessionDefaultsKey, params?: Record<string, string | number>) => string
@@ -66,7 +66,7 @@ export interface DefaultsCatalog {
 
 /** 拼出 {@link DefaultsCatalog} 所需的各份目录。 */
 export interface CatalogSources {
-  readonly modes: AgentPresetSettingsState
+  readonly modes: SessionModeRoster
   readonly modeName: (id: string) => string
   readonly permissions: PermissionCatalogState
   readonly permissionChoice: (option: PermissionModeOption) => PermissionDefaultChoice

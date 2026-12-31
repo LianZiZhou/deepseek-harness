@@ -11,14 +11,17 @@ import type {
 import { bindSnapshotSelector, RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  DefaultsBaseline, ModelRoute, SessionDefaultsSaveRequest, SessionDefaultsSettings, SessionDefaultsView,
+  DefaultsBaseline, KitDefaults, ModelRoute, SessionDefaultsPreview, SessionDefaultsPreviewRequest, SessionDefaultsSaveRequest,
+  SessionDefaultsSettings, SessionDefaultsView,
 } from '@deepseek-ai/dsh-session-defaults/types'
-import { DEFAULT_ORDER } from '@deepseek-ai/dsh-session-defaults/resolve'
+import { conflictsOf, DEFAULT_ORDER, planLayers, resolveDefaults } from '@deepseek-ai/dsh-session-defaults/resolve'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { buildCatalog, type Copy, type DefaultsCatalog } from '../src/client/catalog.ts'
 import { en } from '../src/client/locales.ts'
 import { SessionDefaultsController } from '../src/client/page-store.ts'
-import { SessionDefaultsPage, type SessionDefaultsPageProps, type WorkspaceTitles } from '../src/client/SessionDefaultsPage.tsx'
+import { SessionDefaultsPage, type SessionDefaultsPageProps } from '../src/client/SessionDefaultsPage.tsx'
+import type { WorkspaceTitles } from '../src/client/use-catalog.ts'
 
 export const APP = brandString<WorkspaceId>('w-app')
 export const SITE = brandString<WorkspaceId>('w-site')
@@ -107,6 +110,34 @@ export function catalogOf(patch: Partial<Parameters<typeof buildCatalog>[0]> = {
   })
 }
 
+/** 按 Host 的规则解析一个请求；草稿只取测试用到的字段。 */
+export function answerOf(view: SessionDefaultsView, request: SessionDefaultsPreviewRequest): SessionDefaultsPreview {
+  const { draftKit, kit, route, settings = view.settings, workspaceId } = request
+  const groupId = view.groups.find(({ workspaceIds }) => workspaceId !== undefined && workspaceIds.includes(workspaceId))?.id
+  const drafted = draftKit === undefined ? {} : { [draftKit.id]: { promptTemplates: [], ...draftKit.document } as KitDefaults }
+  const kits = { ...view.kits, ...drafted }
+  const planned = planLayers({ ...view, settings, kits }, {
+    ...workspaceId === undefined ? {} : { workspaceId }, ...groupId === undefined ? {} : { groupId },
+    ...route === undefined ? {} : { route }, ...kit === undefined ? {} : { kit: kit ?? '' },
+  })
+  const resolved = resolveDefaults(planned.layers)
+  const { agentPreset, permission, reasoningEffort, startText } = resolved
+  return {
+    session: {
+      ...agentPreset === undefined ? {} : { agentPreset: agentPreset.value },
+      permission: permission?.value ?? view.baseline.permission,
+      model: { ...planned.route, ...reasoningEffort === undefined ? {} : { reasoningEffort: reasoningEffort.value } },
+      startText: startText?.value ?? '',
+    },
+    resolved,
+    conflicts: conflictsOf(resolved),
+    skipped: [],
+    ...planned.kit === undefined ? {} : {
+      kit: { ...planned.kit, expansion: { chain: [planned.kit.id], promptTemplates: [] }, missing: [] },
+    },
+  }
+}
+
 /** 脚本化的 Host：按版本保存，可以改成下一次失败。 */
 export function hostOf(initial: SessionDefaultsView) {
   const host = { view: initial, failure: undefined as RemoteError | undefined }
@@ -121,13 +152,29 @@ export function hostOf(initial: SessionDefaultsView) {
     host.view = { ...host.view, settings, revision: host.view.revision + 1 }
     return Promise.resolve({ ok: true as const, value: host.view })
   })
+  const preview = vi.fn((request: SessionDefaultsPreviewRequest): Promise<RemoteResult<SessionDefaultsPreview>> =>
+    Promise.resolve({ ok: true, value: answerOf(host.view, request) }))
   const ctx = new Context()
-  const remote = new TestRemote(ctx, { sessionDefaults: { read, save } })
+  const remote = new TestRemote(ctx, { sessionDefaults: { read, save, preview } })
   /** 另一处保存了设置。 */
   const elsewhere = (settings: Partial<SessionDefaultsSettings>): void => {
     host.view = { ...host.view, settings: settingsOf(settings), revision: host.view.revision + 1 }
   }
-  return { ctx, remote, host, read, save, elsewhere }
+  return { ctx, remote, host, read, save, preview, elsewhere }
+}
+
+/** 部件共用的目录和名称。 */
+export function catalogProps(workspaces: WorkspaceTitles = WORKSPACES) {
+  return {
+    t: copy,
+    modeName,
+    permissionChoice,
+    useModes: bindSnapshotSelector(createSnapshotStore(READY_MODES)),
+    usePermissions: bindSnapshotSelector(createSnapshotStore(PERMISSIONS)),
+    usePermissionModes: bindSnapshotSelector(createSnapshotStore<PermissionModeMap>(new Map())),
+    useModels: bindSnapshotSelector(createSnapshotStore(MODELS)),
+    useWorkspaceTitles: bindSnapshotSelector(createSnapshotStore(workspaces)),
+  }
 }
 
 export async function renderPage(initial: SessionDefaultsView, options: {
@@ -146,7 +193,7 @@ export async function renderPage(initial: SessionDefaultsView, options: {
     usePermissions: bindSnapshotSelector(createSnapshotStore(PERMISSIONS)),
     usePermissionModes: bindSnapshotSelector(createSnapshotStore<PermissionModeMap>(new Map())),
     useModels: bindSnapshotSelector(createSnapshotStore(options.models ?? MODELS)),
-    useWorkspaces: bindSnapshotSelector(createSnapshotStore(options.workspaces ?? WORKSPACES)),
+    useWorkspaceTitles: bindSnapshotSelector(createSnapshotStore(options.workspaces ?? WORKSPACES)),
   }
   const props = {
     ...hooks,

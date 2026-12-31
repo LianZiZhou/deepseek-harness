@@ -76,7 +76,7 @@ export function previewOf(input: PreviewInput, t: Copy): ComposerPreview {
   const { context, catalog } = input
   const { layers, route, missing } = plan(input)
   return {
-    rows: rowsOf(input, route, t),
+    rows: rowsOf({ order: input.data.settings.order, context, catalog }, route, t),
     sources: composerSources(resolveDefaults(layers), route, catalog, t),
     route,
     actual: context.route === undefined ? {} : { model: modelName(catalog, route) },
@@ -110,14 +110,16 @@ export function composerSources(resolved: ResolvedDefaults, route: ModelRoute, c
 
 /**
  * 列出每一层在预览位置上的对象。
- * @param input - 各层的数据、预览的位置和目录。
+ * @param input - 从最低到最高的次序、预览的位置和目录。
  * @param route - 会话使用的模型。
  * @param t - 文案。
  * @returns 从最高到最低的层。
  */
-export function rowsOf(input: PreviewInput, route: ModelRoute, t: Copy): readonly LayerRow[] {
-  const { data, context, catalog } = input
-  return [...data.settings.order].reverse().map((kind) => {
+export function rowsOf(
+  input: Pick<PreviewInput, 'context' | 'catalog'> & { readonly order: readonly DefaultsScopeKind[] }, route: ModelRoute, t: Copy,
+): readonly LayerRow[] {
+  const { order, context, catalog } = input
+  return [...order].reverse().map((kind) => {
     const scope = scopeIn(kind, context, route)
     if (scope === undefined) return { kind, name: t(`layer.${kind}`) }
     return { kind, scope, key: scopeKey(scope), name: layerShortName(scope, catalog, t) }

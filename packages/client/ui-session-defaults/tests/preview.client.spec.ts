@@ -124,8 +124,12 @@ describe('preview', () => {
   })
 
   it('lists the layers from the highest down and leaves a missing place without an object', () => {
-    expect(rowsOf(input(), PRO, copy).map(({ name }) => name)).toEqual(['Pro', 'DeepSeek', 'App', 'Front', 'Global', 'Default'])
-    expect(rowsOf(input({}, {}), PRO, copy).filter(({ scope }) => scope === undefined).map(({ name }) => name)).toEqual(['Workspace', 'Group'])
+    const places = (context?: PreviewContext) => {
+      const { data: { settings: { order } }, ...others } = input({}, context)
+      return { ...others, order }
+    }
+    expect(rowsOf(places(), PRO, copy).map(({ name }) => name)).toEqual(['Pro', 'DeepSeek', 'App', 'Front', 'Global', 'Default'])
+    expect(rowsOf(places({}), PRO, copy).filter(({ scope }) => scope === undefined).map(({ name }) => name)).toEqual(['Workspace', 'Group'])
   })
 
   it('replaces a preset model that the catalog no longer has, as the Host does', () => {

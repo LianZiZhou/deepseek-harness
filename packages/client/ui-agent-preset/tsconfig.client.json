@@ -11,6 +11,12 @@
   ],
   "references": [
     {
+      "path": "../ui-session-defaults"
+    },
+    {
+      "path": "../../preset/session-defaults"
+    },
+    {
       "path": "../product-analytics/tsconfig.client.json"
     },
     {

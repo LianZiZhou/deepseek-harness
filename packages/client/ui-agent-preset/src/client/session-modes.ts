@@ -1,21 +1,7 @@
 /** 供其他设置页为新会话选择模式：名单与会话模式页一致，名称也用同一份文案。 */
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionModes } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import { presetDisplayText, type AgentPresetSettingsKey } from './locales.ts'
-import { currentPreset, type AgentPresetSettingsController, type AgentPresetSettingsState } from './settings-store.ts'
-
-/** `ctx.sessionModes`：为新会话选择模式所需的名单和名称。 */
-export interface SessionModes {
-  /** 模式名单；设置、连接变化后自动更新。 */
-  readonly roster: HostObservable<AgentPresetSettingsState>
-  /** 读取名单。 */
-  load(): Promise<void>
-  /**
-   * 按当前语言得出模式的名称。
-   * @param id - 模式 id。
-   * @returns 名称；名单中没有时为 id 本身。
-   */
-  nameOf(id: string): string
-}
+import { currentPreset, type AgentPresetSettingsController } from './settings-store.ts'
 
 /**
  * 组合出 `ctx.sessionModes`。

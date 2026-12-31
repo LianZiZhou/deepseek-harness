@@ -1,27 +1,42 @@
 /**
- * 聊天框预设的浏览器端：设置页，以及把开场文字放进空白会话的输入框。
+ * 聊天框预设的浏览器端：设置页，资源库编辑器使用的“默认用于”和“最终结果”，以及把开场文字放进空白会话的输入框。
  */
 
 // 以下导入只有类型：各服务在 Context、插槽和 Remote 上的声明。跨插件协作只经过服务和插槽。
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type {} from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-permission-presets/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { ComposerPresetsIcon } from './ComposerPresetsIcon.tsx'
+import { FinalResult } from './FinalResult.tsx'
+import { KitComposer } from './KitComposer.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type SessionDefaultsKey } from './locales.ts'
+import { NamesController } from './names.ts'
 import { followOpeningText } from './opening-text.ts'
 import { SessionDefaultsController } from './page-store.ts'
+import { FinalResultController } from './result-store.ts'
 import { SessionDefaultsPage, type SessionDefaultsPageInjected } from './SessionDefaultsPage.tsx'
+import { Targets } from './Targets.tsx'
+import { createDefaultTargets } from './targets-store.ts'
+import type { CatalogInjected } from './use-catalog.ts'
 
 export type { SessionDefaultsKey } from './locales.ts'
 export type { SaveProblem, SessionDefaultsPageState } from './page-store.ts'
-export type { SessionDefaultsPageInjected, SessionDefaultsPageProps, WorkspaceTitles } from './SessionDefaultsPage.tsx'
+export type { ItemNames } from './names.ts'
+export type { FinalResultState, PreviewRequest } from './result-store.ts'
+export type { SessionDefaultsPageInjected, SessionDefaultsPageProps } from './SessionDefaultsPage.tsx'
+export type {
+  DefaultTargets, DefaultTargetsEditor, DefaultTargetsState, FinalResultInput, KitComposerInput, KitComposerValues, SessionModeRoster,
+  SessionModes, TargetsInput,
+} from './slot-contract.ts'
+export type { CatalogInjected, WorkspaceTitles } from './use-catalog.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -47,27 +62,76 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-session-defaults: dictionaries')
   const t = ctx.locale.bind(NS)
   const controller = new SessionDefaultsController(ctx)
+  const defaultTargets = createDefaultTargets(ctx)
+  const names = new NamesController(ctx)
+  const result = new FinalResultController(ctx)
+  ctx.provide('defaultTargets', defaultTargets.service)
   ctx.effect(() => {
-    // 打开过设置页之后才需要跟随别处的修改。
-    const refresh = (): void => { if (controller.store.getSnapshot().view !== null) void controller.load() }
+    const show = (): void => { result.refresh() }
+    const refresh = (): void => {
+      // 打开过设置页之后才需要跟随别处的修改。
+      if (controller.store.getSnapshot().view !== null) void controller.load()
+      defaultTargets.refresh()
+      show()
+    }
     const disposers = [
       ctx.remote.$on('session-defaults/changed', refresh),
+      ctx.remote.$on('scenario-kit/changed', show),
+      ctx.remote.$on('prompt-preset/changed', show),
       ctx.on('connection/reset', refresh),
+      () => { result.close() },
     ]
-    return () => { for (const dispose of disposers) dispose() }
+    // 技能和 MCP 服务器的开关变化没有通知，回到窗口时重新读取。
+    window.addEventListener('focus', show)
+    return () => {
+      window.removeEventListener('focus', show)
+      for (const dispose of disposers) dispose()
+    }
   }, 'ui-session-defaults: settings refresh')
   ctx.effect(() => followOpeningText(ctx), 'ui-session-defaults: opening text')
 
   const { modelDirectories, permissionDefaults, sessionModes } = ctx
+  const catalogHooks: CatalogInjected['hooks'] = {
+    modes: sessionModes.roster,
+    permissions: permissionDefaults.catalog,
+    permissionModes: permissionDefaults.modes,
+    models: modelDirectories.catalogState,
+    workspaceTitles: ctx.workspaces.list,
+  }
+  const catalogNames: Omit<CatalogInjected, 'hooks'> = {
+    modeName: id => sessionModes.nameOf(id),
+    permissionChoice: option => permissionDefaults.choice(option),
+  }
+  const confirmPermission = (preset: string): Promise<boolean> => permissionDefaults.confirm(preset)
+  const loadNames = (): void => {
+    void names.load()
+    void sessionModes.load()
+  }
+  const currentWorkspace = (): WorkspaceId | undefined => {
+    const main = Object.values(ctx.sessions.list.getSnapshot().byId).find(({ retainedBy }) => (retainedBy.mainView ?? 0) > 0)
+    return main === undefined ? undefined
+      : ctx.workspaces.list.getSnapshot().items.find(({ sessionIds }) => sessionIds.includes(main.id))?.workspaceId
+  }
+  ctx.effect(() => ctx.slots.registerFactory({
+    name: 'sessionDefaults.kitComposer', scope: 'root', locale: NS,
+    inject: () => ({ hooks: catalogHooks, ...catalogNames, confirmPermission }),
+  }, KitComposer), 'ui-session-defaults: kit composer')
+  ctx.effect(() => ctx.slots.registerFactory({
+    name: 'sessionDefaults.targets', scope: 'root', locale: NS,
+    inject: () => ({ hooks: { ...catalogHooks, names: names.store }, ...catalogNames, loadNames }),
+  }, Targets), 'ui-session-defaults: default targets')
+  ctx.effect(() => ctx.slots.registerFactory({
+    name: 'sessionDefaults.result', scope: 'root', locale: NS,
+    inject: () => ({
+      hooks: { ...catalogHooks, names: names.store, result: result.store }, ...catalogNames, loadNames,
+      show: (request) => { result.show(request) },
+      retry: () => { result.refresh() },
+      close: () => { result.close() },
+      currentWorkspace: () => ctx.get('librarySelection')?.workspaceId ?? currentWorkspace(),
+    }),
+  }, FinalResult), 'ui-session-defaults: final result')
   const injected = (): SessionDefaultsPageInjected => ({
-    hooks: {
-      page: controller.store,
-      modes: sessionModes.roster,
-      permissions: permissionDefaults.catalog,
-      permissionModes: permissionDefaults.modes,
-      models: modelDirectories.catalogState,
-      workspaces: ctx.workspaces.list,
-    },
+    hooks: { page: controller.store, ...catalogHooks },
     load: () => {
       void controller.load()
       void sessionModes.load()
@@ -75,14 +139,9 @@ export function apply(ctx: ClientContext): void {
     edit: (change) => { controller.edit(change) },
     revert: () => { void controller.revert() },
     save: () => { void controller.save() },
-    modeName: id => sessionModes.nameOf(id),
-    permissionChoice: option => permissionDefaults.choice(option),
-    confirmPermission: preset => permissionDefaults.confirm(preset),
-    currentWorkspace: () => {
-      const main = Object.values(ctx.sessions.list.getSnapshot().byId).find(({ retainedBy }) => (retainedBy.mainView ?? 0) > 0)
-      return main === undefined ? undefined
-        : ctx.workspaces.list.getSnapshot().items.find(({ sessionIds }) => sessionIds.includes(main.id))?.workspaceId
-    },
+    ...catalogNames,
+    confirmPermission,
+    currentWorkspace,
   })
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
