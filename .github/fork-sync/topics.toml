@@ -443,6 +443,8 @@ id = "capability-library"
 title = "Skills and MCP library: catalogs, installs, project servers, tool search and the skill catalog budget"
 paths = [
   "packages/workspace/capability-library/**",
+  "packages/storage/**",
+  "docs/subsystems/storage*",
   "packages/mcp/**",
   "packages/skill/tool-skill/**",
   "packages/core/tools/{README.md,README.zh.md,tests/**}",

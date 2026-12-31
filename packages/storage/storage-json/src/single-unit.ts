@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { StorageError } from '@deepseek-ai/dsh-storage'
-import type { KvUnit, KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
+import type { KvRecordWrite, KvUnit, KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
 import { writeAtomic } from './atomic.ts'
 import { parse, serialize } from './format.ts'
 import type { UnitState } from './format.ts'
@@ -102,6 +102,27 @@ class SingleJsonUnit implements KvUnit {
     // every removed entry so memory and the medium stay together.
     await this.publish().catch((error: unknown) => {
       for (const [key, value] of removed) records.set(key, value)
+      throw error
+    })
+  }
+
+  async writeRecords(writes: readonly KvRecordWrite[]): Promise<void> {
+    this.assertOpen()
+    const next = new Map([...this.state.tables].map(([table, records]) => [table, new Map(records)]))
+    let changed = false
+    for (const write of writes) {
+      // 先查当前的表，未声明的表在任何写入之前报错。
+      this.records(write.table)
+      const records = next.get(write.table)
+      if (write.operation === 'put') records?.set(write.key, write.value)
+      const removed = write.operation === 'delete' && records?.delete(write.key) === true
+      changed ||= write.operation === 'put' || removed
+    }
+    if (!changed) return
+    const previous = this.state.tables
+    this.state.tables = next
+    await this.publish().catch((error: unknown) => {
+      this.state.tables = previous
       throw error
     })
   }

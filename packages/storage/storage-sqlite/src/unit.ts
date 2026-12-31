@@ -10,7 +10,7 @@
 
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { StorageError } from '@deepseek-ai/dsh-storage'
-import type { KvUnit, KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
+import type { KvRecordWrite, KvUnit, KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
 import { recordTableName } from './schema.ts'
 
 /** Prepared statements for one declared table. */
@@ -129,6 +129,20 @@ export class SqliteKvUnit implements KvUnit {
         for (const key of new Set(keys)) changes += Number(remove.run(key).changes)
         return changes
       }, true)
+    })
+  }
+
+  writeRecords(writes: readonly KvRecordWrite[]): Promise<void> {
+    return this.settle(() => {
+      // 在事务之前准备好全部语句和文本，未声明的表和不能序列化的值不会开始事务。
+      const operations = writes.map((write) => {
+        const { upsert, remove } = this.statementsFor(write.table)
+        if (write.operation === 'delete') return () => remove.run(write.key).changes
+        const text = JSON.stringify(write.value)
+        return () => upsert.run(write.key, text).changes
+      })
+      if (operations.length === 0) return
+      this.write(() => operations.reduce((changes, run) => changes + Number(run()), 0), true)
     })
   }
 

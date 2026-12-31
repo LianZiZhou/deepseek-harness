@@ -346,6 +346,57 @@ describe('KvTable writes', () => {
     expect(singles).toBe(0)
   })
 
+  it('batch writes several tables as one change and announces it afterwards', async () => {
+    const { ctx, facility, changes } = await harness()
+    const domain = await facility.open({ ...spec, tables: { ...spec.tables, notes: spec.tables.items } })
+    const items = domain.table('items')
+    const notes = domain.table('notes')
+    await items.put('a', { label: 'x', count: 1 })
+    await items.put('b', { label: 'y', count: 2 })
+    const seen = changes.length
+    const observed: unknown[] = []
+    ctx.on('domain/changed', () => { observed.push([[...items.keys()], [...notes.keys()]]) })
+    await domain.batch([
+      { operation: 'delete', table: 'items', key: 'a' },
+      { operation: 'put', table: 'notes', key: 'n', value: { label: 'first', count: 1 } },
+      { operation: 'put', table: 'notes', key: 'n', value: { label: 'last', count: 2 } },
+      { operation: 'delete', table: 'notes', key: 'missing' },
+    ])
+    expect(changes.slice(seen)).toEqual([
+      { domain: 'demo', table: 'items', key: 'a', operation: 'deleted' },
+      { domain: 'demo', table: 'notes', key: 'n', operation: 'put', value: { label: 'last', count: 2 } },
+    ])
+    expect(observed).toEqual([[['b'], ['n']], [['b'], ['n']]])
+
+    await domain.batch([{ operation: 'delete', table: 'items', key: 'a' }])
+    expect(changes).toHaveLength(seen + 2)
+  })
+
+  it('refuses a batch on a backend that cannot write several records at once', async () => {
+    const inner = new MemoryStorageBackend()
+    const backend: StorageBackend = {
+      close: () => inner.close(),
+      kv: {
+        open: async (descriptor) => {
+          const unit = await inner.kv.open(descriptor)
+          return {
+            loadAll: () => unit.loadAll(),
+            putRecord: (table, key, value) => unit.putRecord(table, key, value),
+            deleteRecord: (table, key) => unit.deleteRecord(table, key),
+            deleteRecords: (table, keys) => unit.deleteRecords(table, keys),
+            setGlobal: value => unit.setGlobal(value),
+            close: () => unit.close(),
+          }
+        },
+      },
+    }
+    const { facility } = await harness({ backend })
+    const domain = await facility.open(spec)
+    await expect(domain.batch([{ operation: 'put', table: 'items', key: 'a', value: { label: 'x', count: 1 } }]))
+      .rejects.toMatchObject({ code: 'batch-unsupported' })
+    expect(domain.table('items').size).toBe(0)
+  })
+
   it('emits domain/changed per durable write, in order, with tombstones and global marker', async () => {
     const { facility, changes } = await harness()
     const domain = await facility.open(spec)
@@ -391,7 +442,8 @@ describe('durability failure', () => {
   it('leaves every record in place when a batch delete fails durability', async () => {
     const pool = new MemoryMediaPool()
     const { facility, changes } = await harness({ pool })
-    const table = (await facility.open(spec)).table('items')
+    const domain = await facility.open(spec)
+    const table = domain.table('items')
     await table.put('a', { label: 'x', count: 1 })
     await table.put('b', { label: 'y', count: 2 })
     const seen = changes.length
@@ -404,6 +456,14 @@ describe('durability failure', () => {
       ['b', { label: 'y', count: 2 }],
     ])
     expect(pool.media.get('demo')!.tables.get('items')!.get('b')).toEqual({ label: 'y', count: 2 })
+    expect(changes).toHaveLength(seen)
+
+    pool.failNextWrites = 1
+    await expect(domain.batch([
+      { operation: 'delete', table: 'items', key: 'a' },
+      { operation: 'put', table: 'items', key: 'c', value: { label: 'z', count: 3 } },
+    ])).rejects.toThrow(/injected/)
+    expect([...table.keys()]).toEqual(['a', 'b'])
     expect(changes).toHaveLength(seen)
 
     // The write chain keeps serving after a rejected batch.

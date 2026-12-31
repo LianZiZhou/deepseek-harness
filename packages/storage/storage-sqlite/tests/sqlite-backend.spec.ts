@@ -85,6 +85,29 @@ describe('sqlite backend specifics', () => {
     }
   })
 
+  it('restores every table after a batch write fails on a later one', async () => {
+    const path = await freshDbPath()
+    const backend = backendAt(path)
+    const unit = await backend.kv.open({ ...DESCRIPTOR, tables: ['records', 'others'] })
+    await unit.putRecord('records', 'a', { n: 1 })
+    const db = new DatabaseSync(path)
+    try {
+      db.exec('CREATE TRIGGER block_others BEFORE INSERT ON "u_specimen_others" BEGIN SELECT RAISE(ABORT, \'blocked\'); END')
+      const writes = [
+        { operation: 'put', table: 'records', key: 'a', value: { n: 2 } },
+        { operation: 'put', table: 'others', key: 'b', value: { n: 3 } },
+      ] as const
+      await expect(unit.writeRecords!(writes)).rejects.toThrow(/blocked/)
+      expect((await unit.loadAll()).tables).toEqual({ records: { a: { n: 1 } }, others: {} })
+      db.exec('DROP TRIGGER block_others')
+      await unit.writeRecords!(writes)
+      expect((await unit.loadAll()).tables).toEqual({ records: { a: { n: 2 } }, others: { b: { n: 3 } } })
+    } finally {
+      await backend.close()
+      db.close()
+    }
+  })
+
   it('reports unknown-state when a failed batch cannot roll back', async () => {
     const path = await freshDbPath()
     const backend = backendAt(path)

@@ -6,7 +6,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { StorageError, type KvUnit } from '@deepseek-ai/dsh-storage'
+import { StorageError, type KvRecordWrite, type KvUnit } from '@deepseek-ai/dsh-storage'
 import { DomainError } from './error.ts'
 import type { DomainSpec, DomainGlobalSpec, TableKeyOf, TableValueOf } from './spec.ts'
 import type { DomainChanged } from './events.ts'
@@ -106,6 +106,13 @@ export interface KvTable<K extends string, V> {
 export type DomainGlobalHandleOf<S extends DomainSpec> =
   S extends { readonly global: DomainGlobalSpec<infer G> } ? DomainGlobal<G> : never
 
+/** {@link Domain.batch} 中对一条记录的写入：替换整条记录，或者删除它。 */
+export type DomainWrite<S extends DomainSpec> = {
+  [N in keyof S['tables'] & string]:
+    | { readonly operation: 'put'; readonly table: N; readonly key: TableKeyOf<S, N>; readonly value: TableValueOf<S, N> }
+    | { readonly operation: 'delete'; readonly table: N; readonly key: TableKeyOf<S, N> }
+}[keyof S['tables'] & string]
+
 /** One open domain, typed by its spec. */
 export interface Domain<S extends DomainSpec> {
   /** Domain name from the spec. */
@@ -119,6 +126,14 @@ export interface Domain<S extends DomainSpec> {
    * @returns the typed table handle.
    */
   table<N extends keyof S['tables'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>
+
+  /**
+   * 在写入链的一个槽位里，用一次后端操作完成多个表的写入。拒绝时一项也没有写入；例外是 `unknown-state`，规则与
+   * {@link KvTable.deleteMany} 相同。第一个 `domain/changed` 发出之前，内存已经是全部写入之后的状态。
+   * @param writes - 要写入的记录；同一个键出现多次时只写最后一次，删除不存在的键不写入也不发出事件。
+   * @returns 持久化并发出事件之后完成；后端不能原子写入多条记录时以 `batch-unsupported` 拒绝。
+   */
+  batch(writes: readonly DomainWrite<S>[]): Promise<void>
 
   /**
    * Close this domain: reject new writes immediately, drain already-queued
@@ -230,11 +245,37 @@ export class DomainImpl {
    * @returns the stable table handle.
    */
   table(name: string): KvTable<string, unknown> {
+    return this.requireTable(name)
+  }
+
+  private requireTable(name: string): KvTableImpl<string, unknown> {
     const table = this.tables.get(name)
     if (table === undefined) {
       throw new Error(`domain '${this.name}' declares no table '${name}'`)
     }
     return table
+  }
+
+  /**
+   * 在一个槽位里完成多个表的写入。
+   * @param writes - 要写入的记录。
+   * @returns 持久化并发出事件之后完成。
+   */
+  batch(writes: readonly KvRecordWrite[]): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.unit.writeRecords === undefined) {
+        throw new DomainError('batch-unsupported', `domain '${this.name}' is stored by a backend that cannot write several records in one operation`)
+      }
+      const last = new Map(writes.map(write => [JSON.stringify([write.table, write.key]), write]))
+      const effective = [...last.values()].flatMap((write) => {
+        const table = this.requireTable(write.table)
+        return write.operation === 'put' || table.has(write.key) ? [{ table, write }] : []
+      })
+      if (effective.length === 0) return
+      await this.unit.writeRecords(effective.map(({ write }) => write))
+      for (const { table, write } of effective) table.commit(write)
+      for (const { table, write } of effective) table.announce(write)
+    })
   }
 
   /**
@@ -385,6 +426,23 @@ class KvTableImpl<K extends string, V> implements KvTable<K, V> {
       this.emitPut(key, next)
       return next
     })
+  }
+
+  /** 写入链当前的状态里是否有这条记录。 */
+  has(key: K): boolean {
+    return this.records.has(key)
+  }
+
+  /** 把一次已经持久化的写入放进内存。 */
+  commit(write: KvRecordWrite): void {
+    if (write.operation === 'put') this.records.set(write.key, write.value)
+    else this.records.delete(write.key)
+  }
+
+  /** 通知一次已经放进内存的写入。 */
+  announce(write: KvRecordWrite): void {
+    if (write.operation === 'put') this.emitPut(write.key as K, write.value as V)
+    else this.emitDeleted(write.key as K)
   }
 
   private emitPut(key: K, value: V): void {

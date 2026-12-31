@@ -16,7 +16,7 @@
  */
 
 import { StorageError } from '@deepseek-ai/dsh-storage'
-import type { KvFacet, KvUnit, KvUnitDescriptor, StorageBackend } from '@deepseek-ai/dsh-storage'
+import type { KvFacet, KvRecordWrite, KvUnit, KvUnitDescriptor, StorageBackend } from '@deepseek-ai/dsh-storage'
 
 /** One unit's medium: tables of records plus the global slot (`null` = never written). */
 export interface MemoryMedium {
@@ -103,6 +103,20 @@ class MemoryKvUnit implements KvUnit {
     if (present.length === 0) return
     this.pool.consumeInjectedFailure()
     for (const key of present) records.delete(key)
+    this.pool.versions.set(this.descriptor.name, this.descriptor.version)
+  }
+
+  async writeRecords(writes: readonly KvRecordWrite[]): Promise<void> {
+    this.assertOpen()
+    const effective = writes.filter(({ operation, table, key }) => operation === 'put' || this.medium.tables.get(table)?.has(key) === true)
+    if (effective.length === 0) return
+    this.pool.consumeInjectedFailure()
+    for (const write of effective) {
+      const records = this.medium.tables.get(write.table) ?? new Map<string, unknown>()
+      this.medium.tables.set(write.table, records)
+      if (write.operation === 'put') records.set(write.key, write.value)
+      else records.delete(write.key)
+    }
     this.pool.versions.set(this.descriptor.name, this.descriptor.version)
   }
 

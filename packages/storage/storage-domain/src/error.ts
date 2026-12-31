@@ -6,6 +6,7 @@
 /** Discriminant codes carried by every {@link DomainError}. */
 export type DomainErrorCode =
   | 'already-open'
+  | 'batch-unsupported'
   | 'facet-unsupported'
   | 'invalid-record'
   | 'missing-key'
