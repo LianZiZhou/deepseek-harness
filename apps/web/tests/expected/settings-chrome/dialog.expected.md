@@ -3,6 +3,7 @@
   - navigation:
     - button "通用设置"
     - button "会话模式"
+    - button "聊天框预设"
     - button "上下文注入"
     - button "上下文压缩"
     - button "闲置上下文"
