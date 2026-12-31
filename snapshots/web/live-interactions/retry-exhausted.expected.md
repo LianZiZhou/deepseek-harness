@@ -8,9 +8,11 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Context editor"
   - button "More conversation views"
 - text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
 - button "Copy"
+- button "Edit message"
 - status: Failed
 - button "Failed" [disabled] [expanded]
 - button "Injected context"
@@ -19,6 +21,7 @@
 - status:
   - text: This turn failedThe model service had a temporary error. Try again later.
   - button "Details"
+- button "Continue"
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write

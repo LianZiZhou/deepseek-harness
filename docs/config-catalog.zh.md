@@ -1276,6 +1276,34 @@ export interface WorkspaceGroupRecord {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-workspace-grouping -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-command-continue -->
+<a id="deepseek-aidsh-command-continue"></a>
+
+## `@deepseek-ai/dsh-command-continue`
+
+- `inject`: `commands`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/interaction/command-continue/src/index.ts`](../packages/interaction/command-continue/src/index.ts)
+
+```ts config-catalog
+/** 记忆的授权只决定新限流提示的初始状态。 */
+export interface Config {
+  /** 允许在明确的限流重置时间自动继续的模型或供应商。默认为空。 */
+  autoResume: Volatile<RateLimitRule[]>
+  /** 休眠或时钟跳变后重新核对到期时间的最大间隔，单位为毫秒。 */
+  checkIntervalMs: number
+}
+
+/** 精确匹配提供商和模型标识；省略模型时覆盖该提供商的所有模型。 */
+export interface RateLimitRule {
+  /** 发起请求的供应商路由 ID。 */
+  readonly provider: string
+  /** 完整的模型 ID，保留 :free 等后缀。省略时匹配此供应商的所有模型。 */
+  readonly model?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-command-continue -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-basic -->
 <a id="deepseek-aidsh-compaction-basic"></a>
 
@@ -8278,7 +8306,6 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-workspace` | — | [`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-worktree` | `worktrees` · `workingDirectory` · `agents` | [`packages/experimental/client-ui-worktree/src/index.ts`](../packages/experimental/client-ui-worktree/src/index.ts) |
 | `@deepseek-ai/dsh-command-compact` | `commands` · `compaction` | [`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts) |
-| `@deepseek-ai/dsh-command-continue` | `commands` | [`packages/interaction/command-continue/src/index.ts`](../packages/interaction/command-continue/src/index.ts) |
 | `@deepseek-ai/dsh-command-feedback` | `commands` | [`packages/feedback/command-feedback/src/index.ts`](../packages/feedback/command-feedback/src/index.ts) |
 | `@deepseek-ai/dsh-command-goal` | `commands` · `goals` | [`packages/goal/command-goal/src/index.ts`](../packages/goal/command-goal/src/index.ts) |
 | `@deepseek-ai/dsh-commands` | — | [`packages/interaction/commands/src/index.ts`](../packages/interaction/commands/src/index.ts) |

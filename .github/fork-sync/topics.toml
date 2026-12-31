@@ -168,6 +168,8 @@ id = "continue-command"
 title = "/continue and the Continue button for interrupted turns"
 paths = [
   "packages/interaction/command-continue/**",
+  "packages/test-support/llm-replay/**",
+  "snapshots/web/live-interactions/**",
 ]
 
 [[topic]]

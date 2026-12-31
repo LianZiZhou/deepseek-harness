@@ -123,6 +123,9 @@
       "path": "../../typert/protocol"
     },
     {
+      "path": "../../interaction/command-continue"
+    },
+    {
       "path": "../../feedback/command-feedback"
     },
     {

@@ -8,14 +8,17 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Context editor"
   - button "More conversation views"
 - text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
 - button "Copy"
+- button "Edit message"
 - status: Stopped
 - button "Stopped" [disabled] [expanded]
 - button "Injected context"
 - paragraph: partial
 - text: Stopped
+- button "Continue"
 - button "Copy"
 - button "Good response"
 - button "Bad response"

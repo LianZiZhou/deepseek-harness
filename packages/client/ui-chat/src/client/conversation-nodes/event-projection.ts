@@ -148,7 +148,10 @@ export interface DisplayFailure {
  */
 export function displayFailure(failure: unknown): DisplayFailure {
   if (failure === null || typeof failure !== 'object') return { message: String(failure) }
-  const record = failure as { code?: unknown; message?: unknown }
+  const record = failure as { code?: unknown; message?: unknown; providerRetryAfterMs?: unknown }
+  if (record.code === 'QUOTA' && typeof record.providerRetryAfterMs === 'number' && record.providerRetryAfterMs > 0) {
+    return { code: 'RATE_LIMIT', message: '' }
+  }
   const code = typeof record.code === 'string' ? record.code : undefined
   // A provider's rejection of a credential may echo it masked or partially preserved.
   // Keep the raw diagnostic in the Session log, but never retain it in UI state.

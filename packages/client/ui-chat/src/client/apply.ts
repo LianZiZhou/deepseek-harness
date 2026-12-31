@@ -127,7 +127,8 @@ export function apply(ctx: Context): void {
             if (change.kind !== 'append') return
             for (const { event } of change.entries) {
               if (event.type !== 'turn/end' || event.data.reason.kind !== 'error') continue
-              const { code } = event.data.reason.error
+              const { code, providerRetryAfterMs } = event.data.reason.error
+              if (code === 'QUOTA' && providerRetryAfterMs !== undefined) continue
               if (quotaNoticeHolds.size > 0 || (code !== 'QUOTA' && code !== 'ACCOUNT_QUOTA')) continue
               quotaNotice.set({ code, seq: ++quotaNoticeSeq })
             }

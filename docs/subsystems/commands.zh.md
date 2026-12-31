@@ -205,6 +205,35 @@ Types: [Agent](core.zh.md)
 
 Source: [`packages/interaction/commands/src/index.ts`](../../packages/interaction/commands/src/index.ts)
 
+<a id="ctxratelimitresume--ratelimitresumeservice"></a>
+
+### `ctx.rateLimitResume` — `RateLimitResumeService`
+
+同一会话的所有订阅共享一次授权；停止服务即放弃所有等待。
+
+```ts cordis-catalog
+/**
+ * 订阅单个会话，不加载历史会话，也不恢复上个 Host 的计时。
+ * @param sessionId - 目标会话。
+ * @param signal - 此订阅的取消信号，不影响其他订阅或已授权的等待。
+ * @returns 当前状态及后续变化；没有可用授权时为 null。
+ */
+@Remote({ mode: 'stream' }) async *follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<RateLimitOffer | null>
+
+/**
+ * 更改这一次等待，不写偏好。
+ * @param sessionId - 目标会话。
+ * @param id - 当前 Host 为本次失败生成的唯一标识。
+ * @param enabled - 到期时是否继续。
+ * @returns 当前授权已设置为指定值时为 true；失效或错轮时为 false。
+ */
+@Remote('setEnabled') setEnabled(sessionId: SessionId, id: RateLimitOfferId, enabled: boolean): boolean
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/interaction/command-continue/src/rate-limit-resume.ts`](../../packages/interaction/command-continue/src/rate-limit-resume.ts)
+
 <a id="commands-events"></a>
 
 ### `commands/*` events

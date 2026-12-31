@@ -4834,6 +4834,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'rateLimitResume',
+    summary: '同一会话的所有订阅共享一次授权；停止服务即放弃所有等待。',
+    description: '同一会话的所有订阅共享一次授权；停止服务即放弃所有等待。',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<RateLimitOffer | null>',
+        description: '订阅单个会话，不加载历史会话，也不恢复上个 Host 的计时。',
+        parameters: [{ name: 'sessionId', description: '目标会话。' }, { name: 'signal', description: '此订阅的取消信号，不影响其他订阅或已授权的等待。' }],
+        returns: '当前状态及后续变化；没有可用授权时为 null。',
+      },
+      {
+        signature: '@Remote(\'setEnabled\') setEnabled(sessionId: SessionId, id: RateLimitOfferId, enabled: boolean): boolean',
+        description: '更改这一次等待，不写偏好。',
+        parameters: [{ name: 'sessionId', description: '目标会话。' }, { name: 'id', description: '当前 Host 为本次失败生成的唯一标识。' }, { name: 'enabled', description: '到期时是否继续。' }],
+        returns: '当前授权已设置为指定值时为 true；失效或错轮时为 false。',
+      },
+    ],
+  },
+  {
     key: 'readAloud',
     summary: 'Read-aloud calls never activate, read from, or submit to an Agent, and append no Session event.',
     description: 'Read-aloud calls never activate, read from, or submit to an Agent, and append no Session event.',
@@ -14056,6 +14075,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n};',
+  },
+  {
+    name: 'RateLimitOffer',
+    declaration: 'export interface RateLimitOffer {\n    readonly id: RateLimitOfferId;\n    readonly seq: number;\n    readonly provider: string;\n    readonly model: string;\n    readonly resetAt: number;\n    readonly enabled: boolean;\n}',
+  },
+  {
+    name: 'RateLimitOfferId',
+    declaration: 'export type RateLimitOfferId = Branded<\'RateLimitOfferId\'>;',
   },
   {
     name: 'ReadAloudStatus',

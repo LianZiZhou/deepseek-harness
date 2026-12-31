@@ -34,10 +34,10 @@ afterEach(async () => {
 })
 
 /** One live `turn/end` failure entry for a session event window. */
-const quotaEntry = (seq: number, code: string): SessionLiveEventEntry => ({
+const quotaEntry = (seq: number, code: string, providerRetryAfterMs?: number): SessionLiveEventEntry => ({
   type: 'event', event: {
     type: 'turn/end', seq: seq as SessionSeq, time: seq,
-    data: { turn: 0, reason: { kind: 'error', error: { code, message: 'balance' } } },
+    data: { turn: 0, reason: { kind: 'error', error: { code, message: 'balance', ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs } } } },
   },
 })
 
@@ -112,6 +112,13 @@ async function attach(runtime: SlotTestRuntime, descriptor: Awaited<ReturnType<t
 }
 
 describe('frame-wide quota notices', () => {
+  it('does not prompt for payment when the provider states when the quota will reset', async () => {
+    const b = await bench()
+    await attach(b.runtime, b.sourceDescriptor)
+    await b.runtime.sessions.appendEvent(SID, quotaEntry(0, 'QUOTA', 60_000))
+    expect(noticeFace(b.runtime).hooks.notice.getSnapshot()).toBeNull()
+  })
+
   it('publishes one notice per live append and republishes the latest', async () => {
     const b = await bench()
     await attach(b.runtime, b.sourceDescriptor)

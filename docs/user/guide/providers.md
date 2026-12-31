@@ -48,6 +48,8 @@ The provider answers with the first usable key or account in the list. When a re
 
 A reply that has started is never repeated on another account. An account that rests is still tried last, when no other can answer.
 
+If the last attempt still fails and the provider tells you when to retry, select **Resume automatically when the rate limit resets** below the error. Leave **Just this time** selected, or remember the choice for **This model** or **This provider**. Each failure needs its own retry time. A model rule matches its full ID on that provider: `deepseek-flash:free` does not cover `deepseek-flash`, and dsh never switches to the paid model for you.
+
 ## Use a proxy
 
 **Proxy** on a provider's page applies to that provider alone. **Default** follows the [proxy of the whole app](network-proxy.md), **Direct** connects without one, and **Custom** takes an HTTP, HTTPS, or SOCKS5 address, which may include a user name and password. A key or account can have a proxy of its own: choose **Edit** in its row's menu. When an account cannot connect, only an account with a different proxy takes over.

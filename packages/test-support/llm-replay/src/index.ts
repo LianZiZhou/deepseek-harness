@@ -67,7 +67,15 @@ interface ParsedSessionFixture {
  */
 export type ReplayEntry =
   | { kind: 'chunks'; chunks: StreamChunk[] }
-  | { kind: 'throw'; chunks: StreamChunk[]; message: string; code: string; accepted?: boolean }
+  | {
+    kind: 'throw'
+    chunks: StreamChunk[]
+    message: string
+    code: string
+    accepted?: boolean
+    /** 供应商指定的正数等待毫秒数；省略时不提供重试时间。 */
+    providerRetryAfterMs?: number
+  }
   | {
     kind: 'hang'
     /** Optional marker written after the prefix chunks are consumed and before the stream waits for cancellation. */
@@ -684,9 +692,10 @@ function readReplayEntry(value: unknown, file: string, location: string): Replay
     }
     case 'throw': {
       const accepted = value['accepted']
-      const keys = accepted === undefined
-        ? ['kind', 'chunks', 'message', 'code']
-        : ['kind', 'chunks', 'message', 'code', 'accepted']
+      const providerRetryAfterMs = value['providerRetryAfterMs']
+      const keys = ['kind', 'chunks', 'message', 'code']
+      if (accepted !== undefined) keys.push('accepted')
+      if (providerRetryAfterMs !== undefined) keys.push('providerRetryAfterMs')
       if (!hasExactKeys(value, keys)) {
         invalidOverride(file, location, 'has invalid throw-entry fields')
       }
@@ -699,12 +708,17 @@ function readReplayEntry(value: unknown, file: string, location: string): Replay
       if (accepted !== undefined && typeof accepted !== 'boolean') {
         invalidOverride(file, location, 'accepted must be a boolean')
       }
+      if (providerRetryAfterMs !== undefined && (typeof providerRetryAfterMs !== 'number'
+        || !Number.isFinite(providerRetryAfterMs) || providerRetryAfterMs <= 0)) {
+        invalidOverride(file, location, 'providerRetryAfterMs must be a positive finite number')
+      }
       return {
         kind: 'throw',
         chunks: readChunks(value['chunks'], file, location),
         message: value['message'],
         code: value['code'],
         ...(accepted === undefined ? {} : { accepted }),
+        ...(providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs }),
       }
     }
     case 'hang': {
@@ -972,7 +986,7 @@ async function* replayEntry(entry: ReplayEntry, signal: AbortSignal | undefined,
         if (paceMs > 0) await paceDelay(paceMs, signal)
         yield chunk
       }
-      throw LlmError.fromFailure({ message: entry.message, code: entry.code })
+      throw LlmError.fromFailure(entry)
     case 'hang':
       // Replay a stream that stalls until cancelled (mirrors MockAdapter): one
       // chunk, then wait for abort and surface it as the consumer expects.

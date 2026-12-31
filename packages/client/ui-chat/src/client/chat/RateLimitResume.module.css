@@ -1,0 +1,54 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 18px);
+  margin: 6px 0 2px 18px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  overflow-wrap: anywhere;
+}
+
+.card .toggle {
+  font: inherit;
+  font-weight: 500;
+}
+
+.details {
+  flex-direction: column;
+}
+
+.details,
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  max-width: 100%;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.choice input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--dsw-alias-button-primary-fill);
+  cursor: inherit;
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}
