@@ -207,7 +207,7 @@ export function DefaultsEditor(props: EditorPartProps & { readonly title: string
         {known?.value.skipped.filter(({ field }) => field !== 'model' || preview.missing === undefined).map(skipped => (
           <PageNotice key={`${skipped.field}:${skipped.value}`} tone="warning"><Skipped {...known} skipped={skipped} /></PageNotice>
         ))}
-        {known !== undefined && <KitNotes {...known} />}
+        {known !== undefined && <KitNotes {...known} listed />}
         {writable && nothingSet && <PageNotice><span className={css.stripText}>{t('empty')}</span></PageNotice>}
         {scope.kind === 'group' && workspaceId === undefined && <PageNotice><span className={css.stripText}>{t('group.empty')}</span></PageNotice>}
         <Composer preview={preview} catalog={catalog} context={context} editing={editing}

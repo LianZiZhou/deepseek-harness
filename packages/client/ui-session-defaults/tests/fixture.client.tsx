@@ -133,6 +133,8 @@ export function capability(name: string, patch: Partial<PreviewedCapability> = {
 
 /** 可选的 Host 服务的内容；没有给出的服务不存在。 */
 export interface HostExtras {
+  /** 套装生效之前关闭的项目。 */
+  readonly disabled?: NonNullable<SessionDefaultsPreview['kit']>['disabled']
   /** Host 没有写入会话的值。 */
   readonly skipped?: SessionDefaultsPreview['skipped']
   /** 套装和它列出的技能。 */
@@ -218,7 +220,9 @@ export function answerOf(
       },
     },
     ...planned.kit === undefined ? {} : {
-      kit: { ...planned.kit, expansion: { chain: [planned.kit.id], promptTemplates: [] }, missing: [] },
+      kit: { ...planned.kit, expansion: { chain: [planned.kit.id], promptTemplates: [] }, missing: [],
+        ...extras.disabled === undefined ? {} : { disabled: extras.disabled },
+      },
     },
   }
 }

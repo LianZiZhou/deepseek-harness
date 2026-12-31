@@ -91,9 +91,14 @@ describe('kits', () => {
 
   it('counts a switch that the kit overrides as not used, and offers no move for it', async () => {
     await renderPage(viewOf({ workspaces: { [APP]: { kit: 'review' } } }, { kits: KITS }), {
-      extras: { ...EXTRAS, layers: { workspaces: { [APP]: { skills: { lint: 'off', docs: 'on' }, mcp: {} } } } },
+      extras: {
+        ...EXTRAS, layers: { workspaces: { [APP]: { skills: { lint: 'off', docs: 'on' }, mcp: {} } } },
+        disabled: [{ kind: 'skill', name: 'lint' }],
+      },
     })
     pickLayer('Workspace')
+    // 套装重新打开了它，因此不说它已关闭。
+    expect(screen.queryByText(copy('kit.disabled', { names: 'lint' }))).toBeNull()
     expect(screen.getByText(copy('unused', { count: 1 }))).toBeTruthy()
     fireEvent.click(button(/^Kit · App.*Skills/))
     expect(screen.getByRole('radio', { name: 'Workspace' })).toHaveProperty('ariaChecked', 'true')
