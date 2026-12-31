@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This group declares Agent capabilities through ordinary Cordis configuration and manages selection and runtime revisions. The Host shares the Agent loop; each Agent sees the tools, prompts and skills of its selected revision. `prompt-presets` adds the user's own ordered transforms over the assembled system prompt, chosen per session and switchable at any time. `scenario-kits` bundles a preset, templates, and Skill and MCP server lists for one kind of work.
+This group declares Agent capabilities through ordinary Cordis configuration and manages selection and runtime revisions. The Host shares the Agent loop; each Agent sees the tools, prompts and skills of its selected revision. `prompt-presets` adds the user's own ordered transforms over the assembled system prompt, chosen per session and switchable at any time. `scenario-kits` bundles a preset, templates, and Skill and MCP server lists for one kind of work. `session-defaults` layers the mode, permission, model, and starting text that new Sessions begin with.
 
 ## Table of Contents
 
@@ -27,6 +27,7 @@ This group declares Agent capabilities through ordinary Cordis configuration and
 | [persona](persona/README.md) | Composable Agent persona | — |
 | [prompt-presets](prompt-presets/README.md) | User-owned system-prompt transforms, per session | `ctx.promptPresets` |
 | [scenario-kits](scenario-kits/README.md) | Agent preset, prompt templates, and Skill and MCP server lists a task starts with | `ctx.scenarioKits` |
+| [session-defaults](session-defaults/README.md) | Layered mode, permission, model, reasoning effort, and starting text of new Sessions | `ctx.sessionDefaults` |
 
 <a id="related-documentation"></a>
 ## Related documentation

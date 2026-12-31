@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/preset/session-defaults/README.md
+/:
+  en: e084e4bccb0d43c9
+  zh: c7772a7206e9bd8d
+/deepseek-ai-dsh-session-defaults:
+  en: 33f1d4e45afc6dac
+  zh: 647e760a0dbd40b3
+/deepseek-ai-dsh-session-defaults/summary:
+  en: 298182c34777c5c1
+  zh: c63370f1f184429f
+/deepseek-ai-dsh-session-defaults/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-session-defaults/use-this-package:
+  en: 5178ddb8e60a5850
+  zh: be8b0936c04198ef
+/deepseek-ai-dsh-session-defaults/use-this-package/configure:
+  en: 075d5971248d541c
+  zh: 22b2403b545e3061
+/deepseek-ai-dsh-session-defaults/use-this-package/combine-the-layers:
+  en: 271335e3bf58b751
+  zh: f26090983a359d8a
+/deepseek-ai-dsh-session-defaults/use-this-package/know-when-a-value-applies:
+  en: d234f58f012428a8
+  zh: d4e2e0fb77a4d851
+/deepseek-ai-dsh-session-defaults/understand-the-implementation:
+  en: 6efc5f43180dad61
+  zh: aaceead51f3ca2b2
+/deepseek-ai-dsh-session-defaults/understand-the-implementation/source-map:
+  en: 3e99f389bfb6af26
+  zh: 440028e84a15a93b
+/deepseek-ai-dsh-session-defaults/further-exploration:
+  en: c600add9e7fe3654
+  zh: 11b1b98dcee510ba
+/deepseek-ai-dsh-session-defaults/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-session-defaults/model-experience/session-start:
+  en: 77954a3564312383
+  zh: 5559b868f3537bcb
+/deepseek-ai-dsh-session-defaults/model-experience/session-start/what-the-model-sees:
+  en: c2aba18c69d646e6
+  zh: 3ef46d232d566d45
+/deepseek-ai-dsh-session-defaults/model-experience/session-start/token-effect:
+  en: 7360216f2f912cfc
+  zh: 64f573bce1db1b4d
+/deepseek-ai-dsh-session-defaults/model-experience/session-start/kv-cache-effect:
+  en: 40f6c793a9554b12
+  zh: 258b92a56d12497a
+/deepseek-ai-dsh-session-defaults/known-limitations-and-deferred-work:
+  en: 7c27bbfec7b1e45b
+  zh: 4e55f5051d261a11
+/deepseek-ai-dsh-session-defaults/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 9c6918ce849f6c93
