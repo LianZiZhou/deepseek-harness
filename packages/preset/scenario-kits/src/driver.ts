@@ -63,7 +63,7 @@ export interface DrivenKits {
    */
   blocking(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<readonly ScenarioKitReferent[]>
   /**
-   * 读取会话记录的套件。
+   * 读取会话记录的套件。较早的版本已经把套件的模板记录为手动打开的模板，这时展开结果不再列出它们。
    * @param session - 会话。
    * @returns 记录。
    */

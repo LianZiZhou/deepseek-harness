@@ -207,7 +207,10 @@ export default class ScenarioKitStore extends TypertRemoteService {
       expansions: draft => this.kits.expandAll(draft),
       inspect: (expansion, workspaceId) => this.referents.inspect(expansion, workspaceId),
       blocking: (expansion, workspaceId) => this.referents.blocking(expansion, workspaceId),
-      recordOf: session => this.projection.stateOf(session),
+      recordOf: (session) => {
+        const { kit, expansion, chosen, templateToggles } = this.projection.stateOf(session)
+        return { kit, chosen, expansion: templateToggles && expansion !== null ? { ...expansion, promptTemplates: [] } : expansion }
+      },
       recordDefault: (agent, kit, options) => this.enqueue(agent.session, () => this.recordDefault(agent, kit, options.withoutPermission)),
       sharedDefault: async (workspaceId) => {
         const directory = workspaceDirectory(this.selfCtx, workspaceId)
@@ -436,10 +439,10 @@ export default class ScenarioKitStore extends TypertRemoteService {
     for (const id of expansion.promptTemplates) if (stored.has(id)) await store.toggle(agent, id, 'auto')
   }
 
-  /** 会话记录的套件添加的模板；默认套件由驱动方决定时，模板也由驱动方提供。 */
+  /** 会话记录的套件添加的模板。模板由驱动方提供，或者已经由较早的版本记录为手动打开的模板时，没有需要添加的。 */
   private templatesOf(session: Session): PromptTemplateDefaults | undefined {
-    const { expansion } = this.projection.stateOf(session)
-    if (this.driver !== undefined || expansion === null) return undefined
+    const { expansion, templateToggles } = this.projection.stateOf(session)
+    if (this.driver !== undefined || expansion === null || templateToggles) return undefined
     return { mode: 'append', templates: expansion.promptTemplates }
   }
 
