@@ -120,7 +120,7 @@ A Session's workspace is the one that registered it, else the deepest one whose 
 
 #### What the model sees
 
-Nothing from this package itself. The mode it selects decides the system prompt and the tools, as if the user had picked the mode. The starting text reaches the model only as part of the message that the user sends.
+Nothing from this package itself. The mode set by `agentPreset` decides the system prompt and the tools, as if the user had picked the mode. The text set by `startText` reaches the model only as part of the message that the user sends.
 
 #### Token effect
 

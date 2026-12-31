@@ -122,7 +122,9 @@ export default class SessionDefaultsService extends TypertRemoteService {
     this.entryId = ctx.fiber.entry?.options.id ?? NAMESPACE
     this.settings = this.stored()
     const problem = orderProblem(this.settings.order)
-    if (problem !== undefined) throw new Error(`session-defaults: ${problem}`)
+    if (problem !== undefined) {
+      throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`session-defaults: ${problem}`)
+    }
   }
 
   protected async [Service.init](): Promise<void> {
@@ -409,7 +411,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     if (field === undefined || (!given && previous === undefined)) return unchanged(previous)
     try {
       const { id, broken } = await agentPresets.resolve(field.value)
-      if (broken !== undefined) throw new Error(broken)
+      if (broken !== undefined) throw /* plain-error: caught below and logged; callers do not branch on a code */ new Error(broken)
       const current = agentPresets.presetForSession(agent.session)
       const followed = followChoice({ target: id, given, current, previous, initial: last.initial })
       if (followed.write !== undefined && this.blankState(agent) !== undefined) await agentPresets.select(agent, followed.write)

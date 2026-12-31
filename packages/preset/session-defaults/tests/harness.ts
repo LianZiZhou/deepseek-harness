@@ -103,9 +103,10 @@ export async function harness(
   }
   ctx.provide('agentPresets', {
     get defaultId() { return modes.default },
-    resolve: (id: string) => modes.known.includes(id)
-      ? Promise.resolve({ id, ...id === 'faulty' ? { broken: 'a plugin is missing' } : {} })
-      : Promise.reject(new Error(`Unknown agent preset: ${id}`)),
+    resolve: (id: string) => {
+      if (!modes.known.includes(id)) return Promise.reject(new Error(`Unknown agent preset: ${id}`))
+      return Promise.resolve({ id, ...id === 'faulty' ? { broken: 'a plugin is missing' } : {} })
+    },
     presetForSession: (session: Session) => modeOf.stateOf(session),
     select,
   } as Pick<AgentPresetRegistry, 'defaultId' | 'presetForSession' | 'resolve' | 'select'> as AgentPresetRegistry)
