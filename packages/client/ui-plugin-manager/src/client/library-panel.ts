@@ -58,6 +58,16 @@ function installFrame(ctx: ClientContext): void {
     hooks: { page, pages: libraryPagesSource(ctx) },
     openPage: (next) => { page.set(next) },
   }
+  ctx.provide('libraryPages', {
+    open: (id) => {
+      const layout = ctx.get('layout')
+      const shown = ctx.slots.entries('main').some(({ options }) => options.key === LIBRARY_PANEL_ID)
+      if (layout === undefined || !shown || !ctx.slots.entries('library.page').some(({ options }) => options.id === id)) return false
+      page.set(id)
+      layout.selectPanel(LIBRARY_PANEL_ID)
+      return true
+    },
+  })
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: LIBRARY_PANEL_ID,

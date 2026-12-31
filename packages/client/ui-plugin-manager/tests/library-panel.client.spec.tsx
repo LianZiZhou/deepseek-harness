@@ -122,6 +122,23 @@ describe('library panel registration', () => {
     expect(ctx.librarySelection.workspaceId).toBe(APP)
   })
 
+  it('opens a registered page for another plugin and ignores an unknown one', async () => {
+    const { ctx, slots } = await bench(true, 'prompt-presets')
+    expect(ctx.libraryPages.open('prompt-presets')).toBe(false)
+    const selectPanel = vi.fn()
+    ctx.provide('layout', { selectPanel } as never)
+    const [main] = slots.entries('main')
+    assert(main?.inject)
+    const injected: object = main.inject({} as never)
+    const { hooks: { page } } = injected as LibraryPanelFace
+    expect(ctx.libraryPages.open('missing')).toBe(false)
+    expect(page.getSnapshot()).toBe('skill')
+    expect(selectPanel).not.toHaveBeenCalled()
+    expect(ctx.libraryPages.open('prompt-presets')).toBe(true)
+    expect(page.getSnapshot()).toBe('prompt-presets')
+    expect(selectPanel).toHaveBeenCalledExactlyOnceWith(LIBRARY_PANEL_ID)
+  })
+
   it('keeps the selected page in local storage', async () => {
     const { slots } = await bench(true)
     const [main] = slots.entries('main')

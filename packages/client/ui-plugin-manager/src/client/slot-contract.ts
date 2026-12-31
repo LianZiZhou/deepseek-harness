@@ -292,6 +292,15 @@ export interface LibraryPageProps {
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    /** Navigation to the Library pages, for other plugins. */
+    libraryPages: {
+      /**
+       * Select a rail page and show the Library.
+       * @param id - id of a `library.page` entry.
+       * @returns false, with nothing changed, when that page is not registered or no Library can show.
+       */
+      readonly open: (id: string) => boolean
+    }
     /** The project selected in the Library, for the Library pages of other plugins. */
     librarySelection: {
       readonly workspaceId: WorkspaceId | null

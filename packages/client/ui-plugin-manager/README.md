@@ -172,7 +172,7 @@ The **Project** menu chooses the project whose switches rows show. A switch then
 
 A plugin adds a page by registering `library.page` with an id, an order, and a label. Skills take order 0 and MCP servers 10. The Library renders each entry with `view` set to `icon` for its rail glyph, `count` for the number after its title, and `page` for the page itself; the page draws its own heading. It gets a 960px column, or a 1240px one when its root element carries `data-library-wide`. Page headings, rows, setting cards, and the save bar come from the [page parts of ui-primitives](../ui-primitives/README.md#component-catalog).
 
-Two factories serve these pages. `library.project` renders the **Project** menu, and `library.picker` renders grouped selection without management actions, with filters and folds of its own. The optional `ctx.librarySelection` service has the chosen project as `workspaceId`, `null` for all projects, and `subscribe` for its changes. Scenario kits use this scope for their list, import warnings, and preview.
+Two factories serve these pages. `library.project` renders the **Project** menu, and `library.picker` renders grouped selection without management actions, with filters and folds of its own. The optional `ctx.librarySelection` service has the chosen project as `workspaceId`, `null` for all projects, and `subscribe` for its changes. Scenario kits use this scope for their list, import warnings, and preview. `ctx.libraryPages.open(id)` selects a page and shows the Library; for a page that is not registered it returns `false` and changes nothing.
 
 ### Page tabs
 
