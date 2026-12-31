@@ -77,8 +77,8 @@ export interface ActiveWebHost {
 export interface WebWorkerSteps {
   /** 检查配置能否组合；不得写入，因为上一代可能仍在运行。 */
   validate(): Promise<void>
-  /** 启动 Host 并恢复上一代的工作；只在收到激活许可后调用。 */
-  start(connections: WebConnectionSource): Promise<ActiveWebHost>
+  /** 激活后启动并恢复 Host；只打印帮助等无需监听的命令结束时返回 undefined。 */
+  start(connections: WebConnectionSource): Promise<ActiveWebHost | undefined>
 }
 
 const parentMessageSchema = z.discriminatedUnion('type', [
@@ -253,7 +253,9 @@ export async function controlWebWorker(channel: WebWorkerChannel, steps: WebWork
     if (hasEnded()) return
     let host: ActiveWebHost
     try {
-      host = await steps.start(connections)
+      const started = await steps.start(connections)
+      if (started === undefined) return
+      host = started
     } catch (error) {
       // 停止请求会中断启动；绑定失败后父进程也会要求停止，但那是需要报告的错误。
       if (hasEnded() && !connections.bindFailed) return
