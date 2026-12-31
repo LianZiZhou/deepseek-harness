@@ -8,6 +8,7 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -280,7 +281,7 @@ interface LayerState {
 const NO_OVERRIDES: StoredOverrides = { skills: {}, mcp: {} }
 
 /** 保存各层的表；空字符串是存放全局开关的单例。 */
-const LAYER_TABLES: ReadonlySet<string> = new Set(['', 'projects', 'groups'])
+const LAYER_TABLES: ReadonlySet<string> = new Set(['', 'projects', 'groups', 'mcp_tool_switches'])
 
 /** One project MCP server the library registered with the MCP manager. */
 interface ProjectMount {
@@ -1583,20 +1584,25 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   /**
    * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
-   * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
+   * Agents. A Session whose set was never computed is left alone: its first use computes the current layers. An equal
+   * set changes nothing.
    * @param session - the Session.
    * @param notify - items whose change its model is told about in one notice before its next request; empty tells nothing.
+   * @param stillWanted - asked once the new set is computed; `false` keeps the earlier set. Omitted, the new set always applies.
    * @throws RemoteError `capability-library/invalid-shared-layer` when the project's shared layer is invalid.
    */
-  async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void> {
+  async refreshSession(session: Session, notify: readonly CapabilityRef[], stillWanted?: () => boolean): Promise<void> {
     const previous = this.pinned.get(session)
     if (previous === undefined) return
     const before = await previous.catch(() => undefined)
     const effective = await this.compute(session)
+    if (stillWanted?.() === false || isDeepStrictEqual(before?.effective, effective)) return
+    // 还没有告诉模型的变化，只在新的集合仍然如此时才成立。
+    const pending = before?.pending.filter(change => effective.enabled(change) === change.enabled) ?? []
     const changes = before === undefined ? [] : notify
       .filter((ref, index) => notify.findIndex(other => itemKey(other) === itemKey(ref)) === index)
       .flatMap(ref => effective.enabled(ref) === before.effective.enabled(ref) ? [] : [{ ...ref, enabled: effective.enabled(ref) }])
-    this.pinned.set(session, Promise.resolve({ effective, pending: [...before?.pending ?? [], ...changes] }))
+    this.pinned.set(session, Promise.resolve({ effective, pending: [...pending, ...changes] }))
     for (const agent of this.liveAgents()) {
       if (agent.session === session) await this.refreshMask(agent)
     }
@@ -1686,8 +1692,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private async layersFor(workspace: Workspace | undefined, projectRoot: string | undefined, draft: LayerDraft = {}): Promise<Layers> {
     const global = this.globalLayer()
-    const deniedTools = [...this.requireDomain().table('mcp_tool_switches').entries()]
-      .flatMap(([server, { off }]) => off.map(tool => `mcp__${server}__${tool}`))
+    const deniedTools = this.deniedTools()
     if (workspace === undefined || projectRoot === undefined) return { global, overrides: [], deniedTools }
     const { changes, order = this.layerOrder() } = draft
     const group = this.workspaceGroups().find(({ workspaceIds }) => workspaceIds.includes(workspace.id))
@@ -1703,6 +1708,11 @@ export default class CapabilityLibrary extends TypertRemoteService {
       overrides: aboveProject ? [...project, ...groupLayer] : [...groupLayer, ...project],
       ...group === undefined ? {} : { group: { id: group.id, title: group.title, aboveProject } },
     }
+  }
+
+  /** Full names of the MCP tools the user switched off one by one. */
+  private deniedTools(): string[] {
+    return [...this.requireDomain().table('mcp_tool_switches').entries()].flatMap(([server, { off }]) => off.map(tool => `mcp__${server}__${tool}`))
   }
 
   private workspaceGroups(): readonly WorkspaceGroupSummary[] {
@@ -1723,7 +1733,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   private layerState(): LayerState {
     return {
       placement: JSON.stringify([this.layerOrder(), this.workspaceGroups()]),
-      stored: canonicalJson([this.layersRevision(), this.globalLayer()]),
+      stored: canonicalJson([this.layersRevision(), this.globalLayer(), this.deniedTools()]),
     }
   }
 

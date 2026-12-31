@@ -957,9 +957,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `capability-library/unknown-workspace`、`capability-library/unknown-group`、 `capability-library/invalid-name` 或 `capability-library/invalid-shared-layer`。'],
       },
       {
-        signature: 'async refreshSession(session: Session, notify: readonly CapabilityRef[]): Promise<void>',
-        description: 'Recompute one Session\'s fixed set after its Session layer changed, and replace the MCP visibility masks of its Agents. A Session whose set was never computed is left alone: its first use computes the current layers.',
-        parameters: [{ name: 'session', description: 'the Session.' }, { name: 'notify', description: 'items whose change its model is told about in one notice before its next request; empty tells nothing.' }],
+        signature: 'async refreshSession(session: Session, notify: readonly CapabilityRef[], stillWanted?: () => boolean): Promise<void>',
+        description: 'Recompute one Session\'s fixed set after its Session layer changed, and replace the MCP visibility masks of its Agents. A Session whose set was never computed is left alone: its first use computes the current layers. An equal set changes nothing.',
+        parameters: [{ name: 'session', description: 'the Session.' }, { name: 'notify', description: 'items whose change its model is told about in one notice before its next request; empty tells nothing.' }, { name: 'stillWanted', description: 'asked once the new set is computed; `false` keeps the earlier set. Omitted, the new set always applies.' }],
         throws: ['RemoteError `capability-library/invalid-shared-layer` when the project\'s shared layer is invalid.'],
       },
     ],
@@ -8457,8 +8457,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'capability-library/changed',
     mode: 'emit',
     signature: '\'capability-library/changed\'(): void',
-    summary: '全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。',
-    description: '全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。',
+    summary: '全局开关（含单个 MCP 工具的开关）、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。',
+    description: '全局开关（含单个 MCP 工具的开关）、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。',
     parameters: [],
   },
   {
@@ -11219,7 +11219,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DrivenKits',
-    declaration: 'export interface DrivenKits {\n    readonly dispose: () => void;\n    expansions(draft?: {\n        readonly kit: string;\n        readonly document: ScenarioKit;\n    }): Readonly<Record<string, ScenarioKitExpansion>>;\n    inspect(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, resources?: readonly CapabilityItemView[]): Promise<ScenarioKitPreview>;\n    blocking(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<readonly ScenarioKitReferent[]>;\n    recordOf(session: Session): ScenarioKitRecord;\n    recordDefault(agent: Agent, kit: string | null, options: {\n        readonly withoutPermission: boolean;\n    }): Promise<void>;\n    sharedDefault(workspaceId: WorkspaceId): Promise<string | undefined>;\n    privateDefaults(): Readonly<Record<string, string>>;\n    suppliedDefaults(): Readonly<Record<string, string>>;\n    clearPrivateDefaults(): Promise<void>;\n    capabilityLayer(expansion: ScenarioKitExpansion): CapabilitySessionLayer;\n}',
+    declaration: 'export interface DrivenKits {\n    readonly dispose: () => void;\n    expansions(draft?: {\n        readonly kit: string;\n        readonly document: ScenarioKit;\n    }): Readonly<Record<string, ScenarioKitExpansion>>;\n    inspect(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, resources?: readonly CapabilityItemView[]): Promise<ScenarioKitPreview>;\n    blocking(expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined): Promise<readonly ScenarioKitReferent[]>;\n    recordOf(session: Session): ScenarioKitRecord;\n    recordDefault(agent: Agent, kit: string | null, options: {\n        readonly withoutPermission: boolean;\n    }): Promise<boolean>;\n    sharedDefault(workspaceId: WorkspaceId): Promise<string | undefined>;\n    privateDefaults(): Readonly<Record<string, string>>;\n    suppliedDefaults(): Readonly<Record<string, string>>;\n    clearPrivateDefaults(): Promise<void>;\n    capabilityLayer(expansion: ScenarioKitExpansion): CapabilitySessionLayer;\n}',
   },
   {
     name: 'DroppedPromptPreset',

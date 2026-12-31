@@ -127,7 +127,7 @@ kind: "package-reference"
 
 `layers()` 读取现有的每个分组和 Workspace 的分组层与项目私有层，并附带 `revision`。`saveLayers({ expectedRevision, groups, workspaces })` 用一次存储操作替换所列 id 的整层；空的层会被删除。依据其他版本的保存以 `capability-library/layers-conflict` 拒绝，未知分组以 `capability-library/unknown-group` 拒绝；任何一部分被拒绝或存储失败时，一项也不写入。
 
-分组层、成员或次序改变后，新会话使用新的结果，已打开的会话保持自己的集合。有存活 Agent 的项目随即启动或停止它的项目 MCP 服务器。
+分组层、成员或次序改变后，新会话使用新的结果；已打开的会话保持自己的集合，直到 [`refreshSession`](#session-sets) 或 `applyNow` 重新计算它。有存活 Agent 的项目随即启动或停止它的项目 MCP 服务器。
 
 <a id="mcp-library-wide-switches"></a>
 ### MCP 库级开关
@@ -168,11 +168,12 @@ kind: "package-reference"
 
 对于检出，只有 `list` 在 `~/.dsh/skills` 或 `~/.agents/skills` 中标为 `removable`、且目录本身就是 git 检出顶层的 Skill 才符合条件；项目、自定义、内置和插件提供的 Skill 报告 `not-updatable`。对于当前分支跟踪某个远程分支、且没有未提交的修改、未跟踪文件或被忽略的文件的检出，能力库对该远程运行 `git ls-remote`，因此一次检查会使用用户的 git 配置和凭据助手联系每个符合条件的 Skill 的 git 主机；有本地修改的检出报告 `local-changes`，不联系远程。`update-available` 表示远程分支指向 `HEAD` 不包含的提交。`updateSkills` 再次检查每个指定的 Skill，只对有可用更新的干净检出用 `git pull --ff-only` 快进，因此本地修改和本地提交绝不会被覆盖或合并；已分叉的检出报告 `failed`。git 运行时不会弹出终端或 askpass 提示，受 `skillUpdates` 的时限约束，返回 git 的消息前会去掉 URL 中的凭据。能力库在调用方请求时检查。用 `setSkillAutoUpdate` 开启自动更新后，Host 运行期间还会每隔 `skillUpdates.autoHours` 更新一次，不替换被修改过的副本。
 
+<a id="session-sets"></a>
 ### 会话发生的变化
 
-[skill 工具](../../skill/tool-skill/README.zh.md)会从目录、按名称加载和 `/name` 调用中省略会话集合所排除的 Skill。会话的每个 Agent 都会获得一个工具限制，移除被排除服务器 `mcp__<serverName>__` 命名空间中的所有工具，包括该服务器之后注册的工具；服务器仍保持其唯一的共享连接。会话集合在首次计算时固定，即在 Agent 创建时或首次目录步骤时。写入只影响新会话，除非传入 `applyNow: true`；此时每个集合发生变化的活动会话立即切换，其 Agent 的限制被替换，其模型会在下一次请求前收到一条通知。
+[skill 工具](../../skill/tool-skill/README.zh.md)会从目录、按名称加载和 `/name` 调用中省略会话集合所排除的 Skill。会话的每个 Agent 都会获得一个工具限制，移除被排除服务器 `mcp__<serverName>__` 命名空间中的所有工具，包括该服务器之后注册的工具；服务器仍保持其唯一的共享连接。会话集合在首次计算时固定，即在 Agent 创建时或首次目录步骤时。写入只影响新会话，以及由[会话默认值](../../preset/session-defaults/README.zh.md#know-when-a-value-applies)刷新的空白会话，除非传入 `applyNow: true`；此时每个集合发生变化的活动会话立即切换，其 Agent 的限制被替换，其模型会在下一次请求前收到一条通知。
 
-会话层位于项目覆盖之上。`registerSessionLayer(provider)` 添加一个提供者，例如[场景套装](../../preset/scenario-kits/README.zh.md)，它在计算会话集合时返回该会话的 Skill 和 MCP 服务器清单；返回的释放函数会移除它。`add` 清单包含每个列出的条目；`only` 清单包含列出的条目，在下层包含时保留其 `keep` 条目和项目自身文件提供的条目，并排除其他所有条目，包括没有任何层指定的 MCP 服务器。`refreshSession(session, notify)` 在会话层改变后重新计算已固定的集合，替换其 Agent 的限制，并告知其模型 `notify` 中哪些条目发生了变化。`previewSession({ workspaceId, layers, changes, order })` 针对一个并不存在的会话作答：给出每个列出的条目在指定会话层之下的状态，决定它的最高一层（`default`、`project-file`、`library`、`private`、`shared`、带有 id 的 `group`，或某个会话层的序号），以及 `overridden` 中给出相反结果的更低各层。`changes` 接受尚未保存的层，按 `saveLayers` 的规则校验；`order` 代替已登记的次序。
+会话层位于项目覆盖之上。`registerSessionLayer(provider)` 添加一个提供者，例如[场景套装](../../preset/scenario-kits/README.zh.md)，它在计算会话集合时返回该会话的 Skill 和 MCP 服务器清单；返回的释放函数会移除它。`add` 清单包含每个列出的条目；`only` 清单包含列出的条目，在下层包含时保留其 `keep` 条目和项目自身文件提供的条目，并排除其他所有条目，包括没有任何层指定的 MCP 服务器。`refreshSession(session, notify, stillWanted?)` 在会话层改变后重新计算已固定的集合，替换其 Agent 的限制，并告知其模型 `notify` 中哪些条目发生了变化。`previewSession({ workspaceId, layers, changes, order })` 针对一个并不存在的会话作答：给出每个列出的条目在指定会话层之下的状态，决定它的最高一层（`default`、`project-file`、`library`、`private`、`shared`、带有 id 的 `group`，或某个会话层的序号），以及 `overridden` 中给出相反结果的更低各层。`changes` 接受尚未保存的层，按 `saveLayers` 的规则校验；`order` 代替已登记的次序。
 
 事件 `capability-library/changed` 表示某一层的开关、分组、分组的成员或次序变了；Host 把它转发给客户端。在能力库之外编辑 `.dsh/capabilities.json` 不会发出通知。
 
@@ -235,7 +236,7 @@ kind: "package-reference"
 | `importProjectMcp({ workspaceId, names? })` | 是 | 把服务器从 `.mcp.json` 复制到 `.dsh/mcp.json`；返回已导入和已跳过的名称及原因 |
 | `effective(session)` | 否 | 会话的固定集合；`enabled({ kind, name })` 逐项作答 |
 | `registerSessionLayer(provider)` | 否 | 添加会话层提供者；返回其释放函数 |
-| `refreshSession(session, notify)` | 否 | 重新计算一个会话已固定的集合，并通知其模型指定条目中发生变化的项 |
+| `refreshSession(session, notify, stillWanted?)` | 否 | 重新计算一个会话已固定的集合，并通知其模型指定条目中发生变化的项；新的集合算好时 `stillWanted` 返回 `false` 则保留原来的集合 |
 | `previewSession(request)` | 否 | 列出每个条目在一个假设的会话中的状态、决定它的层和被覆盖的层 |
 | `registerLayerOrder(read)`、`refreshLayers()` | 否 | 提供分组层的位置并返回释放函数；重新读取它和分组 |
 

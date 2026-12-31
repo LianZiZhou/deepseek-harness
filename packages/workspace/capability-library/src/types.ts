@@ -862,7 +862,7 @@ export interface ConfiguredMcpRemoveRequest {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * 全局开关、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。
+     * 全局开关（含单个 MCP 工具的开关）、本机的项目层、分组层、分组或它的成员、层的次序变了，或者通过本服务写入了共享文件；使用者重新读取。
      * 直接编辑共享文件、技能和 MCP 服务器本身的增减都不发出此事件。
      * @mode emit
      */
