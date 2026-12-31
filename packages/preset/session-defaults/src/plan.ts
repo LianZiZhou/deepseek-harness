@@ -29,12 +29,6 @@ export interface PlannedLayers {
 /** 用户能设置的层和 `default` 层，以种类为键。 */
 type Layers = Partial<Record<DefaultsScopeKind, DefaultsLayer>>
 
-/** 一个套件给出的一组值，以及选择该套件的层。 */
-interface KitEntry {
-  readonly kit: ChosenKit
-  readonly values: SessionDefaults
-}
-
 /**
  * 按次序排出某个会话参与解析的层。
  *
@@ -61,7 +55,9 @@ export function planLayers(data: DefaultsData, context: DefaultsContext): Planne
   const decided = resolveDefaults(first.layers).model
   const route = context.route ?? decided?.value
   if (route === undefined) return first
-  const decidedByKit = decided?.contributions.some(({ effect, via }) => effect === 'applied' && via !== undefined)
+  // 定出模型的套件在第二步落选时，仍然留下它的模型。
+  const kitModel = (decided?.contributions ?? []).flatMap(({ effect, scope, via, value }) =>
+    effect === 'applied' && via !== undefined ? [{ scope, via, values: { model: value } }] : [])
   const provider = data.settings.providers[route.provider]
   const model = provider?.models?.[route.model]
   const final = arrange(data, context, {
@@ -71,7 +67,7 @@ export function planLayers(data: DefaultsData, context: DefaultsContext): Planne
       provider: layerOf(data, context, { kind: 'provider', provider: route.provider }, provider.defaults),
     },
     ...model === undefined ? {} : { model: layerOf(data, context, { kind: 'model', ...route }, model) },
-  }, decidedByKit ? first.kit : undefined)
+  }, kitModel)
   return { ...final, route }
 }
 
@@ -101,21 +97,17 @@ function layerOf(
   return { scope, values, ...usable ? {} : { unusableKit: true } }
 }
 
-/** 按次序排好各层，选出套件，并把套件的值插入到选择它的层之下。`decidedModel` 是已经定出模型的套件。 */
-function arrange(data: DefaultsData, context: DefaultsContext, layers: Layers, decidedModel?: ChosenKit): PlannedLayers {
+/** 按次序排好各层，选出套件，并把套件的值插入到选择它的层之下。`kitModel` 是套件已经定出的模型。 */
+function arrange(data: DefaultsData, context: DefaultsContext, layers: Layers, kitModel: readonly DefaultsLayer[] = []): PlannedLayers {
   const ordered = data.settings.order.flatMap((kind) => {
     const layer = layers[kind]
     return layer === undefined ? [] : [layer]
   })
   if (context.kit !== undefined) ordered.push(layerOf(data, context, { kind: 'session' }, { kit: context.kit }))
   const kit = chosenKit(data, ordered)
-  const entries = kitEntries(data, ordered, kit, decidedModel)
+  const entries = kitEntries(data, ordered, kit, kitModel)
   return {
-    layers: ordered.flatMap(layer => [
-      ...entries.filter(entry => entry.kit.scope.kind === layer.scope.kind)
-        .map(entry => ({ scope: layer.scope, via: entry.kit.id, values: entry.values })),
-      layer,
-    ]),
+    layers: ordered.flatMap(layer => [...entries.filter(({ scope }) => scope.kind === layer.scope.kind), layer]),
     ...kit === undefined ? {} : { kit },
   }
 }
@@ -130,14 +122,15 @@ function chosenKit({ settings }: DefaultsData, layers: readonly DefaultsLayer[])
 
 /** 生效套件的值，以及落选的套件仍然留下的值。 */
 function kitEntries(
-  data: DefaultsData, layers: readonly DefaultsLayer[], kit: ChosenKit | undefined, decidedModel: ChosenKit | undefined,
-): readonly KitEntry[] {
-  const entries: KitEntry[] = []
+  data: DefaultsData, layers: readonly DefaultsLayer[], kit: ChosenKit | undefined, kitModel: readonly DefaultsLayer[],
+): readonly DefaultsLayer[] {
+  const entries = kitModel.filter(({ scope }) => scope.kind !== kit?.scope.kind)
   if (kit !== undefined) {
     const { model, permission, ...rest } = valuesOf(data, kit)
     const followsModel = kit.scope.kind === 'provider' || kit.scope.kind === 'model'
     entries.push({
-      kit,
+      scope: kit.scope,
+      via: kit.id,
       values: {
         ...rest,
         ...model === undefined || followsModel ? {} : { model },
@@ -145,14 +138,10 @@ function kitEntries(
       },
     })
   }
-  if (decidedModel !== undefined && decidedModel.scope.kind !== kit?.scope.kind) {
-    const { model } = valuesOf(data, decidedModel)
-    entries.push({ kit: decidedModel, values: { ...model === undefined ? {} : { model } } })
-  }
   if (kit?.fromSharedFile) {
     const without = chosenKit(data, layers.filter(({ scope }) => scope.kind !== 'workspace'))
     const permission = without === undefined ? undefined : valuesOf(data, without).permission
-    if (without !== undefined && permission !== undefined) entries.push({ kit: without, values: { permission } })
+    if (without !== undefined && permission !== undefined) entries.push({ scope: without.scope, via: without.id, values: { permission } })
   }
   return entries
 }

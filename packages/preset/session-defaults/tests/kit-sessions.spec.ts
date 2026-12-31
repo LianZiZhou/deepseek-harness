@@ -1,8 +1,10 @@
 /** 会话跟随默认套件和提示词预设，经过真实的场景套件、提示词预设和能力库。 */
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { describe, expect, it, vi } from 'vitest'
 import type { PromptPreset } from '@deepseek-ai/dsh-prompt-presets'
 import type { ScenarioKit } from '@deepseek-ai/dsh-scenario-kits'
 import type { SessionDefaultsSettings } from '@deepseek-ai/dsh-session-defaults'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { harness, pick, recordsOf } from './harness.ts'
 
 const FULL = 'danger-full-access'
@@ -100,13 +102,28 @@ describe('a new session', () => {
   })
 
   it('skips prompt presets it cannot use, with one warning each', async () => {
-    const host = await kitted({ user: { promptPresets: { mode: 'replace', items: ['removed', 'parked', 'style'] } } })
+    const host = await harness({ user: { kit: 'lazy', promptPresets: { mode: 'append', items: ['removed', 'style'] } } }, {
+      composed: { ...composed, kits: { lazy: { name: 'Lazy', promptTemplates: ['parked'] } } },
+    })
     const session = await host.create('one')
-    expect(host.promptPresetsOf(session)).toEqual(['style'])
+    expect(host.promptPresetsOf(session)).toEqual(['style', 'matched'])
     expect(host.warn.mock.calls.map(([message]) => String(message))).toEqual([
+      'session-defaults: prompt preset "parked" of scenario kit "lazy" is switched off',
       'session-defaults: prompt preset "removed" of the user layer is not stored',
-      'session-defaults: prompt preset "parked" of the user layer is switched off',
     ])
+  })
+
+  it('takes the next layer when a kit cannot be checked, and says why', async () => {
+    const host = await harness({ user: { kit: 'plain' }, workspaces: { project: { kit: 'coding' } } }, {
+      composed: { ...composed, kits: { ...KITS, plain: { name: 'Plain', promptTemplates: ['notes'] } } },
+    })
+    host.ctx.agentPresets.list = () => Promise.reject(new Error('presets closed'))
+    const session = await host.create('one')
+    expect(host.kitsOf(session)).toEqual(['default:plain'])
+    expect(host.warn).toHaveBeenCalledWith(
+      'session-defaults: scenario kit "coding" of the workspace layer cannot be used; the next layer applies: presets closed')
+    expect((await host.ctx.sessionDefaults.preview({ workspaceId: brandString<WorkspaceId>('project') })).skipped)
+      .toMatchObject([{ field: 'kit', value: 'coding', reason: 'unavailable', missing: [] }])
   })
 })
 

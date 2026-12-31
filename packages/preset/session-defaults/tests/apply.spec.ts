@@ -1,5 +1,5 @@
 /** 服务把各层应用到空白会话，并在第一轮开始之前让会话继续跟随各层。 */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SessionDefaultsSettings, StartText } from '@deepseek-ai/dsh-session-defaults'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { harness, pick, recordsOf, settled } from './harness.ts'
@@ -94,6 +94,15 @@ describe('a new session', () => {
 })
 
 describe('a blank session', () => {
+  it('keeps its mode, with a warning, when the new one cannot be composed', async () => {
+    const host = await harness({ user: { agentPreset: 'chat' } })
+    const session = await host.create('one')
+    vi.spyOn(host.ctx.agentPresets, 'select').mockRejectedValueOnce(new Error('a plugin did not start'))
+    await host.save({ user: { agentPreset: 'plan' } })
+    expect(host.stateOf(session).mode).toBe('chat')
+    expect(host.warn).toHaveBeenCalledWith('session-defaults: session mode "plan" is not available: a plugin did not start')
+  })
+
   it('follows changed settings, and returns to the ordinary defaults once a value is removed', async () => {
     const host = await harness()
     const session = await host.create('one')
