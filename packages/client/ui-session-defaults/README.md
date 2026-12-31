@@ -63,7 +63,7 @@ The Host half is an empty `apply`, present only so the package holds a Loader ro
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly. The session-defaults plugin applies the saved mode, permission, model, and effort; an opening text reaches the model only as part of a message that the user sends.
+Indirectly, through the session-defaults plugin, which applies the saved mode, permission, model, and effort; an opening text reaches the model only as part of a message that the user sends.
 
 #### KV Cache effect
 

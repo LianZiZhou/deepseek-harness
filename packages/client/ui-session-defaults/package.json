@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-session-defaults",
   "description": "Settings page of the dsh web client that sets the composer of new sessions layer by layer, and seeds the opening text into blank sessions",
-  "version": "0.2.3-alpha.2",
+  "version": "0.4.1-alpha.1",
   "publishConfig": {
     "access": "public"
   },

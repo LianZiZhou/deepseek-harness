@@ -113,8 +113,8 @@ export function buildCatalog(sources: CatalogSources): DefaultsCatalog {
  * @param route - 模型。
  * @returns 可用 {@link routeOf} 还原的 id。
  */
-export function routeId({ provider, model }: ModelRoute): string {
-  return JSON.stringify([provider, model])
+export function routeId(route: ModelRoute): string {
+  return JSON.stringify([route.provider, route.model])
 }
 
 /**

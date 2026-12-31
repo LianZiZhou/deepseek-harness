@@ -100,12 +100,8 @@ export class SessionDefaultsController {
     if (result.ok) this.adopt(result.value)
     else {
       const { error } = result
-      this.set({
-        saving: false,
-        problem: error.code === 'session-defaults/conflict'
-          ? { kind: 'conflict' }
-          : { kind: 'failed', ...error.code === 'session-defaults/invalid' ? { reason: error.details.reason } : {} },
-      })
+      const failed: SaveProblem = { kind: 'failed', ...error.code === 'session-defaults/invalid' ? { reason: error.details.reason } : {} }
+      this.set({ saving: false, problem: error.code === 'session-defaults/conflict' ? { kind: 'conflict' } : failed })
     }
     await this.load()
   }

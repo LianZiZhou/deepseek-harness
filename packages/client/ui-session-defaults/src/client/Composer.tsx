@@ -198,6 +198,7 @@ function OpeningText({
     onStartText(text === '' && next === 'append' ? undefined : { mode: next, text })
   }, [onStartText, startText])
   const mine = sources.find(({ key }) => key === editingKey)
+  const placeholder = mode === 'replace' ? t('startText.cleared') : t('startText.placeholder')
   return (
     <div className={css.draft} data-lit={isLit(sources, highlight) || undefined}
       onPointerEnter={() => { onHighlight({ field: 'startText' }) }} onPointerLeave={() => { onHighlight({}) }}
@@ -208,7 +209,7 @@ function OpeningText({
           {source === undefined
             ? (
               <textarea className={css.area} rows={(startText?.text ?? '').split('\n').length} aria-label={t('label.startText')}
-                placeholder={mode === 'replace' ? t('startText.cleared') : t('startText.placeholder')}
+                placeholder={placeholder}
                 data-effect={mine?.effect} value={startText?.text ?? ''} onChange={write} />
             )
             : <span className={css.segmentText} data-effect={source.effect}>{source.text}</span>}

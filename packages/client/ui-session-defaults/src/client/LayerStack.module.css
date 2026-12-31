@@ -189,9 +189,9 @@ button.layer:disabled {
 .empty[data-unavailable]::before {
   display: block;
   width: 8px;
-  height: 1px;
+  height: 0.5px;
   margin-block-start: 12px;
-  background: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-label-tertiary);
   content: '';
 }
 
