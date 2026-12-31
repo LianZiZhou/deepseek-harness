@@ -186,7 +186,7 @@ patchqueue queue --base "$base" --head "$checkpoint" --onto "$onto" --blame
 补丁越少触碰 upstream 文件，冲突越少。按收益排序的候选：
 
 1. **向 upstream 提交通用扩展点**：`Agent.resume()` 与 `agent/admit-context` / `agent/admit-messages` 瀑布（`agent-loop-hooks`）、`system-prompt` 的 finalize 覆盖（`prompt-presets`）、完全访问免确认的配置项（`permission-full-access`）。一旦被接受，对应主题只剩叠加层。
-2. **fork 自有 bundle 叠加**：把 `packages/bundle/base|web-app/cordis.patch.yml` 中挂载 fork 插件的条目移到 fork 自有的 bundle / `deploy/cordis.patch.yml` overlay，`integration` 主题少一个高频冲突点。
+2. **fork 自有 bundle 叠加**：把 `packages/bundle/base|web-app/cordis.patch.yml` 中挂载 fork 插件的条目移到 fork 自有的 bundle，`integration` 主题少一个高频冲突点。
 3. **把功能从 upstream 包里移到 fork 包**：`session-rewrite` 改动 55 个 upstream 文件，其中 `session-controller` 的命令与远程命名空间可尝试做成独立插件包，只在注册点留一行接线；`reasoning-effort-ui` 与 `sidebar-edition` 优先用 slot 贡献而不是改组件。
 4. **fork 文档独立成文**：fork 功能说明写入 fork 自有页面，upstream 文档（`architecture`、各包 README、`providers` 指南）只保留必要链接。本次 52 个冲突文件中有 22 个是 11 对中英 README / 文档。
 5. **及时删除被 upstream 吸收的改动**：例如 upstream #9303（LibreOffice kit Linux glibc engine）已覆盖 fork 的 `scripts/libreoffice-*` 改动；`--blame` 指向的提交若已实现同等功能，应删除 fork 版本而不是合并。
