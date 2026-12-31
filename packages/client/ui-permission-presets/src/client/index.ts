@@ -36,6 +36,7 @@ import {
   de, en, es, fr, ja, PERMISSION_ACCESS_NS, pt, ru, zh,
 } from './locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
+import { createPermissionDefaults, type PermissionDefaults } from './defaults.ts'
 import {
   isModeSelectable,
   PermissionModeRegistry,
@@ -46,6 +47,7 @@ import { PermissionPresetSettingsController } from './settings-store.ts'
 
 export type { PermissionRowInjected, PermissionRowProps } from './PermissionRow.tsx'
 export type { PermissionCatalogState } from './catalog.ts'
+export type { PermissionDefaultChoice, PermissionDefaults } from './defaults.ts'
 export type {
   PendingPermissionConfirmation, PermissionConfirmationAnswer, PermissionSkipState, PermissionSwitch,
 } from './confirmation.ts'
@@ -77,6 +79,8 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Browser registry where permission modes announce their selection and confirmation UI metadata. */
     permissionModes: PermissionModeRegistry
+    /** 其他设置页为新会话选择权限时使用的目录、展示和确认。 */
+    permissionDefaults: PermissionDefaults
   }
 }
 
@@ -169,6 +173,8 @@ export function apply(ctx: ClientContext): void {
   const describe = ctx.configForms.describe()
   const confirmations = new PermissionConfirmationController(describe, ctx, registry, catalog.store)
   ctx.effect(() => () => { confirmations.dispose() }, 'ui-permission: confirmation controller')
+  const disposeDefaults = ctx.reflect.provide('permissionDefaults', createPermissionDefaults(catalog.store, registry, confirmations))
+  ctx.effect(() => () => { void disposeDefaults() }, 'ui-permission: new-session defaults service')
 
   const sessionFor = (session: ClientSessionContext): SessionFace | undefined =>
     sessions.binding(session.sessionId)?.session

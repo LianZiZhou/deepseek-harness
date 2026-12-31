@@ -528,6 +528,24 @@ describe('ui-agent-preset apply', () => {
     } finally { await b.ctx.fiber.dispose() }
   })
 
+  it('gives other settings pages the offered modes and their names', async () => {
+    const b = await analyticsBench()
+    try {
+      const section = (b.slots.entries('settings.section')[0]!.inject as
+        () => AgentPresetSectionInjected & Record<string, unknown>)()
+      const offered = () => b.ctx.sessionModes.roster.getSnapshot().offered.map(option => option.id)
+      await section.load()
+      await b.ctx.sessionModes.load()
+      expect(offered()).toContain('chat')
+      expect(b.ctx.sessionModes.nameOf('chat')).toBe('聊天模式')
+      expect(b.ctx.sessionModes.nameOf('gone')).toBe('gone')
+      await section.setChat(false)
+      await vi.waitFor(() => { expect(offered()).not.toContain('chat') })
+      // 已保存的聊天模式仍要能显示名称。
+      expect(b.ctx.sessionModes.roster.getSnapshot().options.map(option => option.id)).toContain('chat')
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
   it('refreshes a showing surface when its namespace changes, and ignores others', async () => {
     const { ctx, slots, calls, remote } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)

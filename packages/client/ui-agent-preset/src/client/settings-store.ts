@@ -178,6 +178,8 @@ export function presetOptions(
 
 /** Agent-preset roster snapshot for the display surfaces. */
 export interface AgentPresetSettingsState extends PresetDisplayRoster {
+  /** 新会话可以选择的模式；关闭聊天模式后不含内置的聊天模式。 */
+  offered: readonly AgentPresetOption[]
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
   error: string | null
 }
@@ -186,6 +188,7 @@ const INITIAL: AgentPresetSettingsState = {
   status: 'idle',
   error: null,
   options: [],
+  offered: [],
 }
 
 /** Reads the roster for the surfaces that only display it. */
@@ -219,6 +222,7 @@ export class AgentPresetSettingsController {
       unavailable,
       error: null,
       options: presetOptions(presets),
+      offered: presetOptions(visibleModes(this.ctx, presets).rows),
     })
   }
 
