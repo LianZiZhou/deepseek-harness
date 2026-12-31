@@ -1,15 +1,17 @@
 /** One preset's page: its settings beside the prompt they produce, with edits staged under a floating save bar. */
 
-import { useCallback, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useId, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
-  Button, IconPlusOutlineRegular, Input, Menu, PageCard, PageColumns, PageCrumb, PageField, PageHeading, PageSaveBar,
-  PageSection, Switch, TextArea, useMenuState, useRowOrder,
+  Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, Input, Menu, PageCard, PageColumns,
+  PageCrumb, PageField, PageHeading, PageSaveBar, PageSection, Switch, TextArea, useMenuState, useRowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { DefaultTargetsState } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import type { PromptRuleKind } from '@deepseek-ai/dsh-prompt-presets/types'
 import { matchBlocker } from './match-model.ts'
-import { ModelsSection } from './ModelsSection.tsx'
+import { FoldedModels, ModelsSection } from './ModelsSection.tsx'
 import { PresetActions, PresetTags } from './PresetList.tsx'
 import type { PagePartProps } from './PresetsPage.tsx'
+import { previewedPreset } from './page-store.ts'
 import { RULE_KINDS, autoSelectBlocker, draftBlocker, isShadowed, type PresetDraft } from './preset-model.ts'
 import { PromptPresetPreview } from './PromptPreview.tsx'
 import { RuleRow } from './RuleRow.tsx'
@@ -31,8 +33,8 @@ export function PresetEditor(props: PagePartProps & { readonly draft: PresetDraf
   const { state, draft, closeEditor, setEnabled, t } = props
   const row = draft.creating ? undefined : state.rows.find(entry => entry.promptPreset === draft.id)
   const toggle = useCallback((enabled: boolean): void => { void setEnabled(draft.id, enabled) }, [draft.id, setEnabled])
-  const names = useMemo(() => Object.fromEntries(state.rows.map(entry => [entry.promptPreset, entry.name])), [state.rows])
   const part: EditorPartProps = { ...props, disabled: !state.writable || state.saving }
+  const { targets } = state
   return (
     <div data-library-wide="">
       <PageCrumb label={t('nav')} onOpen={closeEditor} />
@@ -54,33 +56,117 @@ export function PresetEditor(props: PagePartProps & { readonly draft: PresetDraf
       {state.error === null ? null : <p className={css.error} role="alert">{t('error', { message: state.error })}</p>}
       <PageColumns
         labels={{ choice: t('pane.label'), settings: t('pane.edit'), result: t('pane.preview') }}
-        settings={(
-          <>
-            <Basics {...part} />
-            <ModelsSection {...part} />
-            <Rules {...part} />
-          </>
-        )}
+        settings={targets === null
+          ? (
+            <>
+              <Basics {...part} />
+              <ModelsSection {...part} />
+              <Rules {...part} />
+            </>
+          )
+          : (
+            <>
+              <Identity {...part} />
+              <Rules {...part} />
+              <Targets {...part} targets={targets} />
+              <FoldedModels {...part} />
+              <PageCard><Alone {...part} /></PageCard>
+            </>
+          )}
         saveBar={<SaveBar {...part} />}
-        result={(
-          <PromptPresetPreview
-            preview={state.preview}
-            task={state.previewTask}
-            onRefresh={props.refreshPreview}
-            scope={state.previewScope}
-            onScope={props.setPreviewScope}
-            draftId={draft.id}
-            names={names}
-            t={t}
-          />
-        )}
+        result={targets === null ? <Sections {...part} /> : <Result {...part} targets={targets} />}
       />
     </div>
   )
 }
 
+/** 这个预设在哪些层作为默认值；部署指定的默认预设也列在其中，去掉它时立即写入。 */
+function Targets({ state, draft, disabled, targets, changeTargets, reloadTargets, setDefault, renderFactorySlot }: EditorPartProps & {
+  readonly targets: DefaultTargetsState
+}): ReactNode {
+  const isDefault = !draft.creating && state.defaultId === draft.id
+  const onRemove = useCallback((): void => { void setDefault('') }, [setDefault])
+  const builtin = useMemo(() => ({ onRemove }), [onRemove])
+  return renderFactorySlot('sessionDefaults.targets', {
+    targets, disabled: disabled || state.busy, onChange: changeTargets, onReload: reloadTargets, ...isDefault ? { builtin } : {},
+  })
+}
+
+/** 新会话的完整结果，下面收起这个预设对各提示词小节的改动。 */
+function Result(props: EditorPartProps & { readonly targets: DefaultTargetsState }): ReactNode {
+  const { state: { rows }, draft: edited, targets, renderFactorySlot, t } = props
+  const [open, setOpen] = useState(false)
+  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
+  const id = useId()
+  const unnamed = t('newPreset')
+  const draft = useMemo(() => ({ kind: 'prompt-preset' as const, ...previewedPreset(rows, edited, unnamed) }), [edited, rows, unnamed])
+  const Chevron = open ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
+  return (
+    <div className={css.results}>
+      {renderFactorySlot('sessionDefaults.result', { draft, targets })}
+      <PageCard>
+        <button type="button" className={css.foldRow} aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggle}>
+          <span>{t('preview.text')}</span>
+          <Chevron size={14} aria-hidden="true" />
+        </button>
+      </PageCard>
+      {open && <div id={id} className={css.sections}><Sections {...props} /></div>}
+    </div>
+  )
+}
+
+/** 这个预设对正在查看的任务的提示词所做的改动。 */
+function Sections({ state, draft, refreshPreview, setPreviewScope, t }: EditorPartProps): ReactNode {
+  const names = useMemo(() => Object.fromEntries(state.rows.map(entry => [entry.promptPreset, entry.name])), [state.rows])
+  return (
+    <PromptPresetPreview
+      preview={state.preview}
+      task={state.previewTask}
+      onRefresh={refreshPreview}
+      scope={state.previewScope}
+      onScope={setPreviewScope}
+      draftId={draft.id}
+      names={names}
+      t={t}
+    />
+  )
+}
+
+/** 名称和描述在一行；新建时还有 id。 */
+function Identity({ state, draft, disabled, setId, idBlocker, setName, setDescription, t }: EditorPartProps): ReactNode {
+  const changeId = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setId(event.target.value) }, [setId])
+  const changeName = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setName(event.target.value) }, [setName])
+  const changeDescription = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setDescription(event.target.value)
+  }, [setDescription])
+  // 还没有填写的 id 不算错误。
+  const complaint = draft.id === '' ? undefined : idBlocker()
+  return (
+    <div className={css.identity}>
+      <Input className={css.name as string} value={draft.name} placeholder={t('presetName')} aria-label={t('presetName')}
+        autoFocus={draft.creating} disabled={disabled} onChange={changeName} />
+      <Input className={css.description as string} value={draft.description} placeholder={t('presetDescription')}
+        aria-label={t('presetDescription')} disabled={disabled} onChange={changeDescription} />
+      {draft.creating && (
+        <Input className={css.id as string} value={draft.id} placeholder={t('presetIdExample')} aria-label={t('presetId')}
+          aria-invalid={complaint !== undefined} spellCheck={false} disabled={state.saving} onChange={changeId} />
+      )}
+      {complaint === undefined ? null : <p className={css.error} role="alert">{t(complaint.key, complaint.params)}</p>}
+    </div>
+  )
+}
+
+function Alone({ draft, disabled, setExclusive, t }: EditorPartProps): ReactNode {
+  return (
+    <PageField compact label={t('editor.exclusive')} hint={t('editor.exclusiveHint')}>
+      <Switch checked={draft.exclusive} label={t('editor.exclusive')} disabled={disabled} onChange={setExclusive} />
+    </PageField>
+  )
+}
+
 /** The preset's identity and whether it runs alone. */
-function Basics({ state, draft, disabled, setId, idBlocker, setName, setDescription, setExclusive, t }: EditorPartProps): ReactNode {
+function Basics(props: EditorPartProps): ReactNode {
+  const { state, draft, disabled, setId, idBlocker, setName, setDescription, t } = props
   const changeId = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setId(event.target.value) }, [setId])
   const changeName = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setName(event.target.value) }, [setName])
   // An empty id is not wrong yet, only unfinished: the field complains once there is something in it.
@@ -115,9 +201,7 @@ function Basics({ state, draft, disabled, setId, idBlocker, setName, setDescript
           disabled={disabled}
         />
       </PageField>
-      <PageField compact label={t('editor.exclusive')} hint={t('editor.exclusiveHint')}>
-        <Switch checked={draft.exclusive} label={t('editor.exclusive')} disabled={disabled} onChange={setExclusive} />
-      </PageField>
+      <Alone {...props} />
     </PageCard>
   )
 }
@@ -218,7 +302,9 @@ function AddRule({ disabled, onAdd, t }: Pick<EditorPartProps, 'disabled' | 't'>
 /** The save bar of a page that holds staged edits; it names what stands in the way of a save. */
 function SaveBar({ state, draft, idBlocker, discard, save, t }: EditorPartProps): ReactNode {
   const submit = useCallback((): void => { void save() }, [save])
-  if (!draft.dirty && !draft.creating) return null
+  const { targets } = state
+  const unsaved = draft.dirty || targets?.dirty === true
+  if (!unsaved && !draft.creating) return null
   const idComplaint = idBlocker()
   const ruleProblem = draftBlocker(draft, state.preview.baseline.map(section => section.name), state.protectedSections)
   const blocked = idComplaint !== undefined || ruleProblem !== undefined
@@ -230,7 +316,10 @@ function SaveBar({ state, draft, idBlocker, discard, save, t }: EditorPartProps)
   }
   const failure = (): string | undefined => {
     if (state.saveConflict) return t('saveConflict')
-    return state.saveError === null ? undefined : t('error', { message: state.saveError })
+    if (state.saveError !== null) return t('error', { message: state.saveError })
+    if (!state.targetsUnsaved) return undefined
+    const reason = targets?.problem?.kind === 'failed' ? targets.problem.reason : undefined
+    return reason === undefined ? t('targetsUnsaved') : t('targetsUnsavedReason', { reason })
   }
   const [idle, running] = draft.creating ? [t('create'), t('creating')] as const : [t('save'), t('saving')] as const
   return (
@@ -240,7 +329,7 @@ function SaveBar({ state, draft, idBlocker, discard, save, t }: EditorPartProps)
       cancelLabel={t('cancel')}
       saveLabel={state.saving ? running : idle}
       busy={state.saving}
-      saveDisabled={blocked || !draft.dirty}
+      saveDisabled={blocked || !unsaved}
       onCancel={discard}
       onSave={submit}
     />

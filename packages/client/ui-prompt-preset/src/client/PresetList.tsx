@@ -2,8 +2,8 @@
 
 import { useCallback, useMemo, type ReactNode } from 'react'
 import {
-  ActionMenu, IconPersonalizationOutlineRegular, PageBlank, PageCreateButton, PageHeading, PageRow, PageRows,
-  PageRowsSkeleton, Switch, Tag, useRowOrder, type MenuEntry, type RowOrder,
+  ActionMenu, IconCopyOutlineRegular, IconPersonalizationOutlineRegular, IconTrashOutlineRegular, PageBlank, PageCreateButton,
+  PageHeading, PageRow, PageRows, PageRowsSkeleton, Switch, Tag, useRowOrder, type MenuEntry, type RowOrder,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PromptPresetRow, PromptTemplateSelector } from '@deepseek-ai/dsh-prompt-presets/types'
 import { selectorLabel } from './ModelPicker.tsx'
@@ -81,18 +81,24 @@ export function PresetTags({ row, writable, t }: Pick<PagePartProps, 't'> & {
  * @param props - the preset, the page state, and the actions.
  * @returns the menu.
  */
-export function PresetActions({ row, state, setDefault, confirmDelete, t }: Pick<PagePartProps, 'state' | 'setDefault' | 'confirmDelete' | 't'> & {
+export function PresetActions({ row, state, duplicate, setDefault, confirmDelete, t }: Pick<
+  PagePartProps, 'state' | 'duplicate' | 'setDefault' | 'confirmDelete' | 't'
+> & {
   readonly row: PromptPresetRow
 }): ReactNode {
   const select = useCallback((id: string): void => {
     if (id === 'delete') confirmDelete(row.promptPreset)
+    else if (id === 'duplicate') duplicate(row.promptPreset, t('copyName', { name: row.name }))
     else void setDefault(row.isDefault ? '' : row.promptPreset)
-  }, [confirmDelete, row.isDefault, row.promptPreset, setDefault])
+  }, [confirmDelete, duplicate, row.isDefault, row.name, row.promptPreset, setDefault, t])
   if (!state.writable) return null
+  // 复制会离开正在编辑的内容，所以要先保存或放弃改动。
+  const unsaved = state.draft?.dirty === true || state.targets?.dirty === true
   const items: MenuEntry[] = [
-    { id: 'default', label: t(row.isDefault ? 'clearDefault' : 'setDefault') },
+    { id: 'duplicate', label: t('duplicate'), icon: <IconCopyOutlineRegular size={16} />, disabled: unsaved },
+    ...state.layeredDefaults ? [] : [{ id: 'default', label: t(row.isDefault ? 'clearDefault' : 'setDefault') }],
     ...row.source === 'user'
-      ? [{ type: 'separator' as const, id: 'danger' }, { id: 'delete', label: t('deletePreset'), danger: true }]
+      ? [{ type: 'separator' as const, id: 'danger' }, { id: 'delete', label: t('deletePreset'), icon: <IconTrashOutlineRegular size={16} />, danger: true }]
       : [],
   ]
   return <ActionMenu label={t('actions', { name: row.name })} items={items} busy={state.busy || state.saving || state.deleting}

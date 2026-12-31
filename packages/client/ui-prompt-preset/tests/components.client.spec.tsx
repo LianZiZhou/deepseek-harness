@@ -21,6 +21,7 @@ import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controlle
 import type { ModelsDevState, PromptPresetSeatState, PromptPresetPageState } from '../src/client/index.ts'
 import { mintRuleKey } from '../src/client/preset-model.ts'
 import { en } from '../src/client/locales.ts'
+import type { DefaultTargetsState } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 
 afterEach(cleanup)
 
@@ -73,6 +74,10 @@ const PAGE_READY: PromptPresetPageState = {
   saveConflict: false,
   pendingDelete: null,
   deleting: false,
+  deleteRefused: null,
+  layeredDefaults: false,
+  targets: null,
+  targetsUnsaved: false,
   pendingSwitch: null,
   preview: {
     status: 'ready',
@@ -192,6 +197,9 @@ function renderPage(
     confirmSwitch: vi.fn(),
     cancelSwitch: vi.fn(),
     beginCreate: vi.fn(),
+    duplicate: vi.fn(),
+    changeTargets: vi.fn(),
+    reloadTargets: vi.fn(),
     discard: vi.fn(),
     setId: vi.fn(),
     idBlocker: () => undefined,
@@ -1410,5 +1418,117 @@ describe('the stack preview', () => {
     const actions = renderPage({ selectedId: 'shout', draft: draftOf() })
     chooseFrom(new RegExp(en['preview.withStack']), en['preview.alone'])
     expect(actions.setPreviewScope).toHaveBeenCalledWith('alone')
+  })
+})
+
+const TARGETS: DefaultTargetsState = {
+  item: { kind: 'prompt-preset', id: 'shout' }, status: 'ready', view: null, draft: null, dirty: false, saving: false, problem: null,
+}
+
+describe('the page of a preset with the session defaults plugin', () => {
+  const page = (state: Partial<PromptPresetPageState> = {}, overrides: Record<string, unknown> = {}) => {
+    const renderFactorySlot = vi.fn((name: string, _props: Record<string, unknown>) => <div data-testid={name} />)
+    const draft = { ...draftOf({ kind: 'append', text: 'x' })!, dirty: false }
+    const shown = { layeredDefaults: true, targets: TARGETS, selectedId: 'shout', draft, ...state }
+    const actions = renderPage(shown, { renderFactorySlot, ...overrides })
+    const propsOf = (name: string): Record<string, unknown> | undefined =>
+      renderFactorySlot.mock.calls.findLast(call => call[0] === name)?.[1]
+    return { actions, propsOf }
+  }
+
+  it('edits the name and description on one line, beside where the preset is a default and what a session gets', () => {
+    const { actions, propsOf } = page()
+    fireEvent.change(screen.getByRole('textbox', { name: en.presetName }), { target: { value: 'Loud' } })
+    fireEvent.change(screen.getByRole('textbox', { name: en.presetDescription }), { target: { value: 'All caps' } })
+    expect(actions.setName).toHaveBeenCalledWith('Loud')
+    expect(actions.setDescription).toHaveBeenCalledWith('All caps')
+    expect(propsOf('sessionDefaults.targets')).toEqual({
+      targets: TARGETS, disabled: false, onChange: actions.changeTargets, onReload: actions.reloadTargets,
+    })
+    expect(propsOf('sessionDefaults.result')).toMatchObject({
+      targets: TARGETS, draft: { kind: 'prompt-preset', id: 'shout', document: { name: 'Shout', rules: [{ kind: 'append', text: 'x' }] } },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: en['editor.exclusive'] }))
+    expect(actions.setExclusive).toHaveBeenCalledWith(true)
+  })
+
+  it('takes the id of a new preset, and says what is wrong with it', () => {
+    const { actions } = page({ selectedId: null, draft: { ...draftOf()!, id: 'Loud', creating: true } }, {
+      idBlocker: () => ({ key: 'idInvalid' }),
+    })
+    expect(screen.getByRole('alert').textContent).toBe(en.idInvalid)
+    fireEvent.change(screen.getByRole('textbox', { name: en.presetId }), { target: { value: 'loud' } })
+    expect(actions.setId).toHaveBeenCalledWith('loud')
+    cleanup()
+    page({ selectedId: null, draft: { ...draftOf()!, id: '', creating: true } }, { idBlocker: () => ({ key: 'idRequired' }) })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('stops being the deployment’s default from its chip', () => {
+    const { actions, propsOf } = page({ defaultId: 'shout' })
+    const { builtin } = propsOf('sessionDefaults.targets') as { builtin: { onRemove: () => void } }
+    builtin.onRemove()
+    expect(actions.setDefault).toHaveBeenCalledWith('')
+  })
+
+  it('keeps the model conditions behind one row that counts them', () => {
+    const { actions } = page({ draft: { ...draftOf()!, dirty: false, match: [{ vendor: 'anthropic' }], autoModels: 'deepseek-*' } })
+    const row = screen.getByRole('button', { name: `${en['autoSelect.models']}2` })
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('textbox', { name: en['autoSelect.patterns'] })).toBeNull()
+    fireEvent.click(row)
+    fireEvent.change(screen.getByRole('textbox', { name: en['autoSelect.patterns'] }), { target: { value: 'deepseek-r*' } })
+    expect(actions.setAutoModels).toHaveBeenCalledWith('deepseek-r*')
+    fireEvent.click(row)
+    expect(screen.queryByRole('textbox', { name: en['autoSelect.patterns'] })).toBeNull()
+  })
+
+  it('shows model conditions that cannot be saved', () => {
+    page({ draft: { ...draftOf()!, autoModels: 'deepseek-*', autoScopes: [] } })
+    expect(screen.getByText(en['autoSelect.error.scopeRequired'])).toBeTruthy()
+  })
+
+  it('unfolds what the preset does to the prompt under the result', () => {
+    page()
+    const row = screen.getByRole('button', { name: en['preview.text'] })
+    expect(screen.queryByRole('region', { name: en['preview.heading'] })).toBeNull()
+    fireEvent.click(row)
+    expect(screen.getByRole('region', { name: en['preview.heading'] })).toBeTruthy()
+    fireEvent.click(row)
+    expect(screen.queryByRole('region', { name: en['preview.heading'] })).toBeNull()
+  })
+
+  it('offers to save changed layers, and names the part that was not saved', () => {
+    const dirty = { ...TARGETS, dirty: true }
+    page({ targets: dirty })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(false)
+    cleanup()
+    page({ targets: dirty, targetsUnsaved: true })
+    expect(screen.getByText(en.targetsUnsaved)).toBeTruthy()
+    cleanup()
+    page({ targets: { ...dirty, problem: { kind: 'failed', reason: 'offline' } }, targetsUnsaved: true })
+    expect(screen.getByText(translate('targetsUnsavedReason', { reason: 'offline' }))).toBeTruthy()
+  })
+
+  it('copies a preset without unsaved edits, and leaves the default to its page', () => {
+    const { actions } = page({ draft: null, selectedId: null, targets: null })
+    const menu = (): void => { fireEvent.click(screen.getByRole('button', { name: translate('actions', { name: 'Shout' }) })) }
+    menu()
+    expect(screen.queryByRole('menuitem', { name: en.setDefault })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: en.duplicate }))
+    expect(actions.duplicate).toHaveBeenCalledWith('shout', translate('copyName', { name: 'Shout' }))
+    cleanup()
+    page({ targets: { ...TARGETS, dirty: true } })
+    menu()
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: en.duplicate }).disabled).toBe(true)
+  })
+
+  it('says why a preset was not deleted', () => {
+    page({ draft: null, targets: null, pendingDelete: 'shout', deleteRefused: {} })
+    expect(screen.getByText(en.deleteLayered)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(en.deleteRefused)
+    cleanup()
+    page({ draft: null, targets: null, pendingDelete: 'shout', deleteRefused: { reason: 'offline' } })
+    expect(screen.getByRole('alert').textContent).toBe(translate('deleteRefusedReason', { reason: 'offline' }))
   })
 })

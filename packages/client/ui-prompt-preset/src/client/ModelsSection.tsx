@@ -5,7 +5,7 @@
 
 import { useCallback, useId, useState, type ReactNode } from 'react'
 import {
-  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, PageField,
+  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, PageCard, PageField,
   PageSection, TextArea,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PROMPT_PRESET_SCOPES } from '@deepseek-ai/dsh-prompt-presets/auto-select'
@@ -18,11 +18,39 @@ import { autoSelectBlocker, draftPatterns } from './preset-model.ts'
 import css from './PresetsPage.module.css'
 
 /**
+ * 把按模型自动套用的设置收在一行里，行上写出条件的数量。
+ * @param props - 页面的回调和状态，以及打开的草稿。
+ * @returns 一行按钮，展开后下面是全部设置。
+ */
+export function FoldedModels(props: EditorPartProps): ReactNode {
+  const { draft, t } = props
+  const [unfolded, setUnfolded] = useState(false)
+  const toggle = useCallback((): void => { setUnfolded(value => !value) }, [])
+  const id = useId()
+  const count = draft.match.length + draftPatterns(draft).length
+  // 不能保存的条件始终显示。
+  const open = unfolded || autoSelectBlocker(draft) !== undefined || matchBlocker(draft.match) !== undefined
+  const Chevron = open ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
+  return (
+    <>
+      <PageCard>
+        <button type="button" className={css.foldRow} aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggle}>
+          <span>{t('autoSelect.models')}</span>
+          {count === 0 ? null : <span className={css.foldCount}>{count}</span>}
+          <Chevron size={14} aria-hidden="true" />
+        </button>
+      </PageCard>
+      {open && <div id={id}><ModelsSection {...props} unfolded /></div>}
+    </>
+  )
+}
+
+/**
  * Render the section.
- * @param props - the page's face and state, and the open draft.
+ * @param props - the page's face and state, the open draft, and whether the name patterns show without a fold of their own.
  * @returns the section, with its dialog while it is open.
  */
-export function ModelsSection(props: EditorPartProps): ReactNode {
+export function ModelsSection(props: EditorPartProps & { readonly unfolded?: boolean }): ReactNode {
   const { state, draft, disabled, setMatch, usePromptPresetModelsDev, useLocale, ensureModelsDev, refreshModelsDev, t } = props
   const catalog = usePromptPresetModelsDev(value => value)
   const locale = useLocale(value => value.active)
@@ -93,8 +121,8 @@ function ScopeCheckbox({ scope, checked, disabled, label, onScope }: {
   return <Checkbox checked={checked} disabled={disabled} label={label} onChange={change} />
 }
 
-/** Model-name patterns with their own agents; folded until the preset has one. */
-function Patterns(props: EditorPartProps): ReactNode {
+/** Model-name patterns with their own agents; folded until the preset has one, unless the section itself was unfolded. */
+function Patterns(props: EditorPartProps & { readonly unfolded?: boolean }): ReactNode {
   const {
     draft, disabled, setAutoModels, setAutoScope, usePromptPresetModelCatalog, pickerGroups, refreshModelCatalog, t,
   } = props
@@ -105,17 +133,21 @@ function Patterns(props: EditorPartProps): ReactNode {
   const id = useId()
   const blocker = autoSelectBlocker(draft)
   // A refused choice stays in view.
-  const open = unfolded || blocker !== undefined
+  const open = unfolded || props.unfolded === true || blocker !== undefined
   const Chevron = open ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
   return (
     <div className={css.fold}>
-      <button type="button" className={css.foldToggle} aria-expanded={open} aria-controls={id} onClick={toggle}>
-        <Chevron size={14} aria-hidden="true" />
-        {t('autoSelect.models')}
-        {count === 0 ? null : <span className={css.foldCount}>{count}</span>}
-      </button>
+      {props.unfolded === true
+        ? null
+        : (
+          <button type="button" className={css.foldToggle} aria-expanded={open} aria-controls={id} onClick={toggle}>
+            <Chevron size={14} aria-hidden="true" />
+            {t('autoSelect.models')}
+            {count === 0 ? null : <span className={css.foldCount}>{count}</span>}
+          </button>
+        )}
       {open && (
-        <div id={id} className={css.foldBody} role="group" aria-label={t('autoSelect.models')}>
+        <div id={id} className={css.foldBody} data-plain={props.unfolded} role="group" aria-label={t('autoSelect.models')}>
           <PageField stacked label={t('autoSelect.patterns')} hint={t('autoSelect.modelsHint')}>
             <TextArea
               value={draft.autoModels}

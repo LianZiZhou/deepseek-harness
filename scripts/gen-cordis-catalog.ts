@@ -244,6 +244,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   settingsNavigation: 'client-side Settings navigation for plugin pages — packages/client/ui-settings-general/README.md owns the API',
   sessionModes: 'client-side session mode names for Settings pages — packages/client/ui-agent-preset/README.md owns the API',
+  defaultTargets: 'client-side editor of the layers a kit or prompt preset is the default of — packages/client/ui-session-defaults/README.md owns the API',
   permissionDefaults: 'client-side permission choices for Settings pages — packages/client/ui-permission-presets/README.md owns the API',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   deviceRecognition: 'client-side evidence request for the active device recognizer — packages/host/device-hub/README.md owns the API',

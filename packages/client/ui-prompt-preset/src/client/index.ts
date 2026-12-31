@@ -23,6 +23,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 // Type-only: pulls the Library's SlotMap merge (the 'library.page' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+// 只有类型：ctx.defaultTargets，以及默认值部件的插槽。
+import type {} from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 import { PresetsPage } from './PresetsPage.tsx'
 import type { PromptPresetPageInjected } from './PresetsPage.tsx'
@@ -140,6 +142,9 @@ export function apply(ctx: ClientContext): void {
     confirmSwitch: () => { page.confirmSwitch() },
     cancelSwitch: () => { page.cancelSwitch() },
     beginCreate: () => { page.beginCreate() },
+    duplicate: (id, name) => { page.duplicate(id, name) },
+    changeTargets: (change) => { page.changeTargets(change) },
+    reloadTargets: () => { page.reloadTargets() },
     discard: () => { page.discard() },
     setId: (id) => { page.setId(id) },
     idBlocker: () => page.idBlocker(),

@@ -410,6 +410,10 @@ describe('the page face', () => {
     expect(calls).toContain('update:shout')
 
     page.setExclusive(true)
+    // 没有加载管理会话默认值的插件时，没有可以修改的层。
+    page.changeTargets(settings => settings)
+    page.reloadTargets()
+    page.duplicate('missing', 'Copy')
     page.setMatch([{ family: 'claude' }])
     expect(page.hooks.promptPresetPage.getSnapshot().draft).toMatchObject({ exclusive: true, match: [{ family: 'claude' }] })
   })
