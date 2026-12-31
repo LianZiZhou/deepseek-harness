@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
-  callsOf, filterItems, groupByProject, groupBySource, installAddress, invertSelection, itemKey, itemSwitch, orderGroups, overrideFor,
-  projectOverride, rangeOf, selectAll, selectedItems, sortItems, sourceAvatar, sourceIdentity, sourcePage, toggleItems,
-  type LibraryItemKey, type UsageIndex,
+  callsOf, decidingLayer, filterItems, groupByProject, groupBySource, installAddress, invertSelection, itemKey, itemSwitch, orderGroups,
+  overrideFor, rangeOf, selectAll, selectedItems, sortItems, sourceAvatar, sourceIdentity, sourcePage, toggleItems,
+  type LibraryItemKey, type ProjectGroup, type ProjectScope, type UsageIndex,
 } from '../src/client/library-model.ts'
 import { installed, item } from './library-fixture.client.ts'
+
+const group = (aboveProject: boolean): NonNullable<ProjectGroup> => ({ id: 'g' as NonNullable<ProjectGroup>['id'], title: 'Clients', aboveProject })
+/** The private or shared layer of a project whose group ranks below or above the project; without a rank it has no group. */
+const scope = (layer: ProjectScope['layer'], above?: boolean): ProjectScope => ({ layer, group: above === undefined ? undefined : group(above) })
 
 const LABELS = { unknown: 'Unknown source', bundled: 'Included with DSH' }
 
@@ -67,7 +71,7 @@ describe('arranging and counting', () => {
   const items = [
     item('skill', 'quiet', { globalEnabled: false }), item('skill', 'latest'), item('skill', 'busy'),
   ]
-  const names = (sort: Parameters<typeof sortItems>[1]) => sortItems(items, sort, { usage, window: 'week', layer: undefined }).map(entry => entry.name)
+  const names = (sort: Parameters<typeof sortItems>[1]) => sortItems(items, sort, { usage, window: 'week', scope: undefined }).map(entry => entry.name)
 
   it('adds up the calls of the chosen window', () => {
     expect((['day', 'week', 'month'] as const).map(window => callsOf(usage, 'skill:busy', window))).toEqual([3, 3, 7])
@@ -97,30 +101,62 @@ describe('switches', () => {
   it('writes only what differs from all projects, and locks what the library cannot switch', () => {
     const entry = item('skill', 'pdf')
     expect(itemSwitch(entry, undefined).on).toBe(true)
-    expect(overrideFor(entry, 'private', false)).toBe('off')
-    expect(overrideFor({ ...entry, overrides: { private: 'off' } }, 'private', true)).toBe('inherit')
-    expect(itemSwitch({ ...entry, overrides: { shared: 'off' } }, 'shared').on).toBe(false)
+    expect(overrideFor(entry, scope('private'), false)).toBe('off')
+    expect(overrideFor({ ...entry, overrides: { private: 'off' } }, scope('private'), true)).toBe('inherit')
+    expect(itemSwitch({ ...entry, overrides: { shared: 'off' } }, scope('shared')).on).toBe(false)
+  })
+
+  it('takes the switch of a group below the project as what the project inherits', () => {
+    const entry = item('skill', 'pdf', { overrides: { group: 'off' } })
+    const below = scope('private', false)
+    expect(itemSwitch(entry, below)).toEqual({ on: false })
+    expect(overrideFor(entry, below, true)).toBe('on')
+    const own = { ...entry, overrides: { group: 'off', private: 'on' } } as const
+    expect(itemSwitch(own, below)).toEqual({ on: true })
+    expect(overrideFor(own, below, false)).toBe('inherit')
+    const shared = { ...entry, overrides: { group: 'off', shared: 'on' } } as const
+    expect(itemSwitch(shared, below).on).toBe(true)
+    expect(overrideFor(shared, below, false)).toBe('off')
+    expect(overrideFor(shared, scope('shared', false), false)).toBe('inherit')
+    expect(itemSwitch(entry, undefined)).toEqual({ on: true })
+  })
+
+  it('locks what a group above the project decides and leaves the other items to the project', () => {
+    const above = scope('private', true)
+    expect(itemSwitch(item('skill', 'pdf', { overrides: { group: 'off', private: 'on' } }), above)).toEqual({ on: false, locked: 'group' })
+    expect(itemSwitch(item('skill', 'pdf', { overrides: { private: 'off' } }), above)).toEqual({ on: false })
+    const server = item('mcp', 'github', { globalSwitch: 'mcp-manager', globalEnabled: false, overrides: { group: 'on' } })
+    expect(itemSwitch(server, above)).toEqual({ on: false, locked: 'disconnected' })
   })
 })
 
 describe('project groups and badges', () => {
-  it('splits project-provided, overridden, and inherited items and leaves empty groups out', () => {
+  it('splits project-provided, overridden, group, and inherited items and leaves empty groups out', () => {
     const items = [
       item('skill', 'own', { scope: 'project' }),
       item('skill', 'set', { overrides: { shared: 'off' } }),
+      item('skill', 'grouped', { overrides: { group: 'off' } }),
+      item('skill', 'both', { overrides: { group: 'off', private: 'on' } }),
       item('skill', 'plain'),
     ]
-    const labels = { provided: 'Project skills', overridden: 'Set in app', inherited: 'Following all projects' }
-    expect(groupByProject(items, labels).map(group => [group.label, group.items.map(entry => entry.name)])).toEqual([
-      ['Project skills', ['own']], ['Set in app', ['set']], ['Following all projects', ['plain']],
+    const labels = { provided: 'Project skills', overridden: 'Set in app', group: 'Decided by group Clients', inherited: 'Following all projects' }
+    const split = (above: boolean) =>
+      groupByProject(items, labels, group(above)).map(entry => [entry.label, entry.items.map(({ name }) => name)])
+    expect(split(false)).toEqual([
+      ['Project skills', ['own']], ['Set in app', ['set', 'both']], ['Decided by group Clients', ['grouped']], ['Following all projects', ['plain']],
     ])
-    expect(groupByProject([item('skill', 'plain')], labels).map(group => group.id)).toEqual(['project:inherited'])
+    expect(split(true)).toEqual([
+      ['Project skills', ['own']], ['Set in app', ['set']], ['Decided by group Clients', ['grouped', 'both']], ['Following all projects', ['plain']],
+    ])
+    expect(groupByProject([item('skill', 'plain')], labels, undefined).map(({ id }) => id)).toEqual(['project:inherited'])
   })
 
-  it('reports the private override before the shared one', () => {
-    expect(projectOverride(item('mcp', 'x', { overrides: { private: 'on', shared: 'off' } }))).toEqual({ value: 'on', layer: 'private' })
-    expect(projectOverride(item('mcp', 'x', { overrides: { shared: 'off' } }))).toEqual({ value: 'off', layer: 'shared' })
-    expect(projectOverride(item('mcp', 'x'))).toBeUndefined()
+  it('names the layer that decides an item', () => {
+    const every = item('mcp', 'x', { overrides: { private: 'on', shared: 'off', group: 'off' } })
+    expect(decidingLayer(every, group(false))).toBe('private')
+    expect(decidingLayer(every, group(true))).toBe('group')
+    expect(decidingLayer(item('mcp', 'x', { overrides: { shared: 'off', group: 'on' } }), group(false))).toBe('shared')
+    expect(decidingLayer(item('mcp', 'x'), undefined)).toBeUndefined()
   })
 })
 

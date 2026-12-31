@@ -107,6 +107,36 @@ it('undoes a batch by giving every item the switch it had', async () => {
   expect(snapshot().notice).toBeNull()
 })
 
+it('leaves out what a group above the project decides and says so, and changes the rest', async () => {
+  const seed: HostSeed = { group: { title: 'Clients', aboveProject: true }, items: [
+    item('skill', 'pdf', { overrides: { group: 'on' } }), item('skill', 'notes'), item('mcp', 'github', { overrides: { group: 'off', private: 'on' } }),
+  ] }
+  const { face, host, listed, snapshot } = await opened(seed, APP)
+  face.switchItems(snapshot().items, false)
+  await settled()
+  expect(host.setSkillSwitch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ names: ['notes'] }))
+  expect(host.setProjectOverride).not.toHaveBeenCalled()
+  expect(snapshot().report).toEqual({ changed: 1, skipped: [{ name: 'pdf', reason: 'group' }] })
+  expect(snapshot().notice).toMatchObject({ kind: 'off', count: 1, name: 'notes' })
+  face.switchItems([listed('pdf')], false)
+  expect(snapshot().report).toEqual({ changed: 0, skipped: [{ name: 'pdf', reason: 'group' }] })
+  face.inheritItems([listed('github'), listed('notes')])
+  await settled()
+  expect(listed('github').overrides).toEqual({ group: 'off' })
+  expect(snapshot().notice?.kind).toBe('cleared')
+})
+
+it('reads a project again when a layer changes elsewhere, and leaves the list of all projects alone', async () => {
+  const { host, library } = await opened(PAIR)
+  library.followLayers()
+  await settled()
+  expect(host.list).toHaveBeenCalledTimes(1)
+  const chosen = await opened(PAIR, APP)
+  chosen.library.followLayers()
+  await settled()
+  expect(chosen.host.list).toHaveBeenCalledTimes(2)
+})
+
 it('returns a switch to what the Host lists and reports its message when a write is refused', async () => {
   const { face, host, listed, snapshot } = await opened()
   host.setGlobalEnabled.mockResolvedValueOnce(refuse('bad name', 'capability-library/invalid-name'))

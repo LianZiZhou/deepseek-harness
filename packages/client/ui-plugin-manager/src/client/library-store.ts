@@ -15,7 +15,8 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { serverConfigText } from './library-mcp-config.ts'
 import {
-  itemKey, itemSwitch, overrideFor, sameTarget, type LibraryItemKey, type LibrarySort, type UsageWindow,
+  itemKey, itemSwitch, overrideFor, sameTarget, type LibraryItemKey, type LibrarySort, type ProjectGroup, type ProjectScope,
+  type UsageWindow,
 } from './library-model.ts'
 
 /** Connection tests that run at once. */
@@ -28,7 +29,7 @@ export interface LibraryReport {
     readonly name: string
     readonly reason:
       | 'missing' | 'conflict' | 'unchanged' | 'not-removable' | 'failed' | 'local-changes' | 'not-updatable' | 'up-to-date'
-      | 'edited' | 'removed' | 'exists' | 'occupied' | 'invalid' | 'too-large'
+      | 'edited' | 'removed' | 'exists' | 'occupied' | 'invalid' | 'too-large' | 'group'
     readonly message?: string
   }[]
 }
@@ -37,7 +38,7 @@ export interface LibraryReport {
 export interface LibraryNotice {
   readonly id: number
   readonly kind:
-    | 'on' | 'off' | 'inherited' | 'removed' | 'restored' | 'updated' | 'installed' | 'created' | 'server-added'
+    | 'on' | 'off' | 'inherited' | 'cleared' | 'removed' | 'restored' | 'updated' | 'installed' | 'created' | 'server-added'
     | 'servers-removed' | 'imported' | 'copied' | 'up-to-date' | 'updates-found'
   readonly count: number
   /** The item, when the operation changed only one. */
@@ -69,6 +70,8 @@ export interface LibraryState {
   readonly workspaceId: WorkspaceId | undefined
   /** The directory that holds that project's shared layer. */
   readonly projectRoot: string | undefined
+  /** The workspace group that project belongs to. */
+  readonly group: ProjectGroup
   /** Folders an installation can write to, the default one first. */
   readonly installTargets: readonly SkillInstallFolder[]
   /** Whether repository avatars and catalog icons may be loaded from their public hosts. */
@@ -252,7 +255,7 @@ export function createLibraryPreferences(persistName?: string): SnapshotStore<Li
 }
 
 const INITIAL: LibraryState = {
-  status: 'idle', items: [], workspaceId: undefined, projectRoot: undefined, installTargets: [], remoteIcons: false, autoUpdate: false,
+  status: 'idle', items: [], workspaceId: undefined, projectRoot: undefined, group: undefined, installTargets: [], remoteIcons: false, autoUpdate: false,
   usage: undefined, busy: false, failure: null, report: undefined, notice: null, trash: undefined, configured: undefined,
   projectMcp: undefined, projectMcpFailure: null, updates: {}, added: [], checkingUpdates: false, servers: {}, testable: false,
   tests: {}, tools: {}, signIn: null,
@@ -302,6 +305,11 @@ export class LibraryController {
   /** Stop publishing late settlements. */
   dispose(): void {
     this.disposed = true
+  }
+
+  /** Read a project's listing again after a switch, a group, or the order of the layers changed elsewhere. */
+  followLayers(): void {
+    if (this.state().status === 'ready' && this.pending === 0 && this.preferences.getSnapshot().workspaceId !== null) void this.load()
   }
 
   /**
@@ -485,9 +493,10 @@ export class LibraryController {
       this.select({ selected: this.selection.getSnapshot().selected.filter(key => !stale.has(key)) })
       this.patch({ updates: Object.fromEntries(Object.entries(updates).filter(([name]) => !stale.has(`skill:${name}`))) })
     }
-    const { installTargets, remoteIcons, autoUpdate, projectRoot } = answer.value
+    const { installTargets, remoteIcons, autoUpdate, projectRoot, group } = answer.value
     this.patch({
-      status: 'ready', items: answer.value.items, workspaceId: answer.value.workspaceId, projectRoot, installTargets, remoteIcons, autoUpdate,
+      status: 'ready', items: answer.value.items, workspaceId: answer.value.workspaceId, projectRoot, group, installTargets, remoteIcons,
+      autoUpdate,
     })
   }
 
@@ -598,7 +607,7 @@ export class LibraryController {
     this.pending = 0
     this.reversal = undefined
     this.select({ selected: [], selecting: { skill: false, mcp: false } })
-    this.patch({ status: 'loading', items: [], workspaceId: undefined, projectRoot: undefined, projectMcp: undefined,
+    this.patch({ status: 'loading', items: [], workspaceId: undefined, projectRoot: undefined, group: undefined, projectMcp: undefined,
       projectMcpFailure: null, updates: {}, added: [], checkingUpdates: false, report: undefined, notice: null, failure: null, busy: false,
       trash: undefined })
     this.preferences.set({ ...this.preferences.getSnapshot(), workspaceId })
@@ -607,24 +616,34 @@ export class LibraryController {
 
   private switchItems(items: readonly CapabilityItemView[], enabled: boolean): void {
     const layer = this.layer()
-    const wanted = items.filter(item => itemSwitch(item, layer).on !== enabled)
-    if (wanted.length === 0) return
-    const steps = layer === undefined
+    const scope: ProjectScope | undefined = layer === undefined ? undefined : { layer, group: this.state().group }
+    const differing = items.filter(item => itemSwitch(item, scope).on !== enabled)
+    // A project override below the group would be stored without any effect.
+    const wanted = differing.filter(item => itemSwitch(item, scope).locked !== 'group')
+    const skipped = differing.filter(item => !wanted.includes(item)).map(({ name }) => ({ name, reason: 'group' as const }))
+    if (wanted.length === 0) {
+      if (skipped.length > 0) this.reportSkipped({ changed: 0, skipped })
+      return
+    }
+    const steps = scope === undefined
       ? [{ items: wanted, change: { layer: 'global', enabled } as const }]
-      : stepsOf(wanted, item => ({ layer, value: overrideFor(item, layer, enabled) }))
+      : stepsOf(wanted, item => ({ layer: scope.layer, value: overrideFor(item, scope, enabled) }))
     const named = enabled ? 'on' : 'off'
-    void this.runSteps(steps, items.length > 1 ? named : undefined)
+    void this.runSteps(steps, items.length > 1 ? named : undefined, skipped)
   }
 
   private inheritItems(items: readonly CapabilityItemView[]): void {
     const layer = this.layer()
     if (layer === undefined) return
     const own = items.filter(item => item.overrides[layer] !== undefined)
-    if (own.length > 0) void this.runSteps([{ items: own, change: { layer, value: 'inherit' } }], own.length > 1 ? 'inherited' : undefined)
+    const named = this.state().group === undefined ? 'inherited' : 'cleared'
+    if (own.length > 0) void this.runSteps([{ items: own, change: { layer, value: 'inherit' } }], own.length > 1 ? named : undefined)
   }
 
-  /** Write switches, showing the result at once; a named operation is announced with its reversal. */
-  private async runSteps(steps: readonly SwitchStep[], named: 'on' | 'off' | 'inherited' | undefined): Promise<void> {
+  /** Write switches, showing the result at once; a named operation is announced with its reversal, and items left out are reported. */
+  private async runSteps(
+    steps: readonly SwitchStep[], named: 'on' | 'off' | 'inherited' | 'cleared' | undefined, left: LibraryReport['skipped'] = [],
+  ): Promise<void> {
     const project = this.project
     const reverse = steps.flatMap(({ items, change }) => stepsOf(items, item => (
       change.layer === 'global' ? { layer: 'global', enabled: item.globalEnabled } : { layer: change.layer, value: item.overrides[change.layer] ?? 'inherit' }
@@ -633,7 +652,10 @@ export class LibraryController {
     const results = await Promise.all(steps.map(step => this.writeSwitch(step)))
     if (this.disposed || project !== this.project) return
     const changed = results.flatMap(result => result.changed)
-    this.reportSkipped({ changed: changed.length, skipped: results.flatMap(result => result.skipped).filter(({ reason }) => reason !== 'unchanged') })
+    this.reportSkipped({
+      changed: changed.length,
+      skipped: [...left, ...results.flatMap(result => result.skipped).filter(({ reason }) => reason !== 'unchanged')],
+    })
     if (named === undefined || changed.length === 0) return
     const names = new Set(changed)
     const undo = reverse

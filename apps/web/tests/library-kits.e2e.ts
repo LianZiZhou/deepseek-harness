@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
+import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { newEnglishPage } from './support.ts'
 
@@ -21,12 +22,13 @@ async function openNorthLibrary(extraSkills: readonly string[] = []) {
   const origin = new URL(scaffold.baseUrl).origin
   await page.route(url => url.origin !== origin, route => route.abort())
 
+  const workspaces: Workspace[] = []
   for (const project of ['North', 'South']) {
     const root = join(scaffold.workspaceCwd, project)
     const dir = join(root, project === 'North' ? '.agents' : '.dsh', 'skills', 'review')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'SKILL.md'), `---\nname: review\ndescription: ${project} review\n---\nReview the draft.\n`)
-    await scaffold.ctx.workspaceRegistry.create(root, project)
+    workspaces.push(await scaffold.ctx.workspaceRegistry.create(root, project))
   }
   const north = join(scaffold.workspaceCwd, 'North', '.dsh')
   await mkdir(north, { recursive: true })
@@ -50,7 +52,7 @@ async function openNorthLibrary(extraSkills: readonly string[] = []) {
   const panel = page.getByRole('region', { name: 'Library', exact: true })
   await chooseProject(page, panel, 'All projects', 'North')
   await panel.locator('[data-capability-item=review]').getByText('North review').waitFor()
-  return { page, panel }
+  return { page, panel, ctx: scaffold.ctx, south: workspaces[1]! }
 }
 
 async function chooseProject(page: Page, panel: Locator, current: string, next: string): Promise<void> {
@@ -98,6 +100,34 @@ it('shows each project its own Skill of a shared name and its own switch', async
   await chooseProject(page, panel, 'South', 'North')
   await skill.getByText('North review').waitFor()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
+})
+
+it('shows the switch of the project\'s group, and locks it while the group ranks above the project', async () => {
+  const { page, panel, ctx, south } = await openNorthLibrary()
+  await ctx.settings.update('ui-workspace-grouping', { groups: [{ id: 'clients', title: 'Clients', workspaceIds: [south.id] }] })
+  await expect.poll(() => ctx.workspaceGroups.list().length).toBe(1)
+  await ctx.capabilityLibrary.refreshLayers()
+  await ctx.capabilityLibrary.saveLayers({
+    expectedRevision: (await ctx.capabilityLibrary.layers()).revision,
+    groups: { clients: { skills: { review: 'off' }, mcp: {} } },
+  })
+  const skill = panel.locator('[data-capability-item=review]')
+  const toggle = skill.getByRole('switch', { name: 'Turn review on or off' })
+  const mark = skill.getByRole('img', { name: 'Group: Clients', exact: true })
+  expect(await toggle.getAttribute('aria-checked')).toBe('true')
+  await chooseProject(page, panel, 'North', 'South')
+  await mark.waitFor()
+  expect(await toggle.getAttribute('aria-checked')).toBe('false')
+  await toggle.click()
+  await skill.getByText('Set here', { exact: true }).waitFor()
+  await toggle.click()
+  await mark.waitFor()
+  await expect.poll(async () => (await ctx.capabilityLibrary.layers()).workspaces).toEqual({})
+
+  // The open page follows the new order without a reload.
+  await ctx.settings.update('session-defaults', { order: ['default', 'user', 'workspace', 'group', 'provider', 'model'] })
+  await expect.poll(() => toggle.isDisabled(), { timeout: 10_000 }).toBe(true)
+  expect(await toggle.getAttribute('title')).toBe('Decided by workspace group Clients. Change it in Library > New session defaults.')
 })
 
 it('creates a kit from the project\'s Skills and MCP servers and keeps it after a reload', async () => {

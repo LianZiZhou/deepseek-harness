@@ -27,7 +27,7 @@ const SKIP_LABELS = {
   missing: 'badge.missing', conflict: 'status.conflict', unchanged: 'bulk.unchanged', failed: 'bulk.failed',
   'not-removable': 'bulk.protected', 'not-updatable': 'update.unsupported', 'local-changes': 'update.localChanges',
   'up-to-date': 'update.current', 'edited': 'bulk.edited', 'removed': 'update.removed', 'exists': 'install.taken',
-  'occupied': 'bulk.occupied', 'invalid': 'install.invalid-name', 'too-large': 'bulk.tooLarge',
+  'group': 'bulk.group', 'occupied': 'bulk.occupied', 'invalid': 'install.invalid-name', 'too-large': 'bulk.tooLarge',
 } as const
 
 /**

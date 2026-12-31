@@ -184,6 +184,7 @@ const NOTICE_LABELS = {
   'on': ['notice.on', 'notice.onMany'],
   'off': ['notice.off', 'notice.offMany'],
   'inherited': ['notice.inherited', 'notice.inheritedMany'],
+  'cleared': ['notice.cleared', 'notice.clearedMany'],
   'removed': ['notice.removed', 'notice.removedMany'],
   'restored': ['notice.restored', 'notice.restoredMany'],
   'updated': ['notice.updated', 'notice.updatedMany'],

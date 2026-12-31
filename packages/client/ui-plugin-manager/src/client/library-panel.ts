@@ -136,6 +136,7 @@ function installKindPages(ctx: ClientContext): void {
       hooks: { ...library.hooks, ...installs.hooks, ...catalogs.hooks },
     }
     scope.on('connection/reset', () => { kinds.reload() })
+    scope.effect(() => scope.remote.$on('capability-library/changed', () => { controller.followLayers() }), 'ui-plugin-manager: layer changes')
     scope.remoteAccess.whenAccess('capabilityLibrary/list', function* () {
       for (const [index, kind] of LIBRARY_ENTRY_KINDS.entries()) {
         const face: LibraryKindPageFace = { ...kinds, kind }

@@ -16,7 +16,7 @@ import type { LibraryTranslate } from './LibraryControls.tsx'
 import type { LibraryDetailProps } from './LibraryDetail.tsx'
 import { ProjectMenu } from './LibraryProjectMenu.tsx'
 import { ProjectServers, RemoveServersDialog, type ServerDialogState } from './LibraryMcp.tsx'
-import { GroupHeader, ServerRow, SkillRow, type GroupAction, type RowAction, type RowContext } from './LibraryRows.tsx'
+import { GroupHeader, inheritLabel, ServerRow, SkillRow, type GroupAction, type RowAction, type RowContext } from './LibraryRows.tsx'
 import { SkillDialog } from './LibrarySkill.tsx'
 import { SkillReport, TrashDialog } from './LibraryStatus.tsx'
 import { ICON_TYPES, iconOf } from './library-icon-file.ts'
@@ -25,7 +25,7 @@ import {
   callsOf, filterItems, groupByProject, groupBySource, installAddress, invertSelection, itemKey, itemSwitch, locallyDiscovered, orderGroups,
   rangeOf, selectAll, selectedItems, sortItems, toggleItems,
   type LibraryCollection, type LibraryGroup, type LibraryItemKey, type LibrarySort,
-  type LibraryStatusFilter, type UsageIndex, type UsageWindow,
+  type LibraryStatusFilter, type ProjectScope, type UsageIndex, type UsageWindow,
 } from './library-model.ts'
 import type { LibraryState } from './library-store.ts'
 import css from './LibraryList.module.css'
@@ -49,14 +49,14 @@ interface Section {
 function hasStatus(item: CapabilityItemView, status: LibraryStatusFilter, facts: {
   readonly library: LibraryState
   readonly usage: UsageIndex
-  readonly layer: 'private' | 'shared' | undefined
+  readonly scope: ProjectScope | undefined
   readonly server: ProjectMcpServerView | undefined
 }): boolean {
-  const { library, usage, layer, server } = facts
+  const { library, usage, scope, server } = facts
   switch (status) {
     case 'all': return true
-    case 'on': return itemSwitch(item, layer).on
-    case 'off': return !itemSwitch(item, layer).on
+    case 'on': return itemSwitch(item, scope).on
+    case 'off': return !itemSwitch(item, scope).on
     case 'update': return library.updates[item.name]?.state === 'update-available'
     case 'unused': return callsOf(usage, itemKey(item), 'month') === 0
     case 'attention': {
@@ -104,7 +104,11 @@ export function LibraryList(props: LibraryListProps): ReactNode {
 
   const project = prefs.workspaceId === null ? undefined : workspaces.find(workspace => workspace.workspaceId === prefs.workspaceId)
   const listedProject = library.workspaceId !== undefined && library.workspaceId === prefs.workspaceId ? project : undefined
-  const layer = listedProject === undefined ? undefined : prefs.layer
+  const { group } = library
+  const scope = useMemo(
+    (): ProjectScope | undefined => listedProject === undefined ? undefined : { layer: prefs.layer, group },
+    [listedProject, prefs.layer, group],
+  )
   const items = useMemo(() => library.items.filter(item => item.kind === kind), [library.items, kind])
   const usage: UsageIndex = useMemo(() => new Map(library.usage?.items.map(entry => [itemKey(entry), entry])), [library.usage])
   const projectServers = useMemo(() => new Map(library.projectMcp?.servers.map(server => [server.name, server])), [library.projectMcp])
@@ -118,8 +122,8 @@ export function LibraryList(props: LibraryListProps): ReactNode {
   const narrowed = filter.trim() !== '' || status !== 'all' || collection !== 'all'
   const matching = useMemo(() => filterItems(items, filter, origins).filter(item => (
     (collection === 'all' || locallyDiscovered(item) === (collection === 'local'))
-    && hasStatus(item, status, { library, usage, layer, server: item.scope === 'project' ? projectServers.get(item.name) : undefined })
-  )), [items, filter, origins, collection, status, library, usage, layer, projectServers])
+    && hasStatus(item, status, { library, usage, scope, server: item.scope === 'project' ? projectServers.get(item.name) : undefined })
+  )), [items, filter, origins, collection, status, library, usage, scope, projectServers])
 
   const chosenSort = prefs.sort[kind]
   const sort: LibrarySort = chosenSort === 'project' && listedProject === undefined ? 'source' : chosenSort
@@ -128,8 +132,9 @@ export function LibraryList(props: LibraryListProps): ReactNode {
       return groupByProject(matching, {
         provided: t(kind === 'skill' ? 'group.provided.skill' : 'group.provided.mcp'),
         overridden: t('group.overridden', { project: listedProject.title }),
+        group: t('group.byGroup', { group: group?.title ?? '' }),
         inherited: t('group.inherited'),
-      }).map(group => ({ id: group.id, group, items: group.items }))
+      }, group).map(group => ({ id: group.id, group, items: group.items }))
     }
     if (sort === 'source') {
       const groups = orderGroups(groupBySource(matching, prefs.groupNames, origins))
@@ -139,15 +144,15 @@ export function LibraryList(props: LibraryListProps): ReactNode {
         ...single.length === 0 ? [] : [{ id: 'single', items: single }],
       ]
     }
-    const sorted = sortItems(matching, sort, { usage, window: prefs.window, layer })
-    const off = kind === 'mcp' && !narrowed ? sorted.filter(item => !itemSwitch(item, layer).on) : []
+    const sorted = sortItems(matching, sort, { usage, window: prefs.window, scope })
+    const off = kind === 'mcp' && !narrowed ? sorted.filter(item => !itemSwitch(item, scope).on) : []
     if (off.length === 0) return [{ id: 'all', items: sorted }]
-    const on = sorted.filter(item => itemSwitch(item, layer).on)
+    const on = sorted.filter(item => itemSwitch(item, scope).on)
     return [
       ...on.length === 0 ? [] : [{ id: 'all', items: on }],
       { id: 'off', group: { id: 'off', label: t('group.off'), renamable: false, items: off }, items: off },
     ]
-  }, [sort, listedProject, matching, kind, prefs.groupNames, prefs.window, t, origins, usage, layer, narrowed])
+  }, [sort, listedProject, matching, kind, prefs.groupNames, prefs.window, t, origins, usage, scope, group, narrowed])
   const folded = useCallback((id: string): boolean => {
     if (narrowed) return searchFolds.has(id)
     return prefs.folds[`${kind}|${id}`] ?? (id === 'off' || matching.length > FOLD_ABOVE)
@@ -247,10 +252,10 @@ export function LibraryList(props: LibraryListProps): ReactNode {
   }, [updateSkills, checkUpdates, remove])
 
   const context: RowContext = useMemo(() => ({
-    t, layer, selecting, selected: selectedKeys, usage, window: prefs.window, library, configured, projectServers, serverIcons,
+    t, scope, selecting, selected: selectedKeys, usage, window: prefs.window, library, configured, projectServers, serverIcons,
     onSelect: select, onSelectGroup: selectGroup, onSwitch: switchItems, onAction: act,
     onLoadTools: props.loadTools, onSetTools: props.setTools,
-  }), [t, layer, selecting, selectedKeys, usage, prefs.window, library, configured, projectServers, serverIcons, select, selectGroup,
+  }), [t, scope, selecting, selectedKeys, usage, prefs.window, library, configured, projectServers, serverIcons, select, selectGroup,
     switchItems, act, props.loadTools, props.setTools])
 
   const bulk: BulkActions = useMemo(() => ({
@@ -682,12 +687,12 @@ function SelectionBar({ kind, chosen, context, project, bulk }: {
   readonly project: string | undefined
   readonly bulk: BulkActions
 }): ReactNode {
-  const { t, library, layer, configured } = context
+  const { t, library, scope, configured } = context
   const none = chosen.length === 0
   const count = none ? t('select.hint') : t('select.count', { count: String(chosen.length) })
   const updates = chosen.filter(item => library.updates[item.name]?.state === 'update-available').length
   const removable = chosen.some(item => kind === 'skill' ? item.removable : configured.get(item.name)?.removable === true)
-  const overridden = layer !== undefined && chosen.some(item => item.overrides[layer] !== undefined)
+  const overridden = scope !== undefined && chosen.some(item => item.overrides[scope.layer] !== undefined)
   return (
     <div className={css.selectionBar} role="toolbar" aria-label={t('select.label')} data-library-selection-bar="">
       <span className={css.selectionCount} aria-live="polite">{count}</span>
@@ -700,7 +705,7 @@ function SelectionBar({ kind, chosen, context, project, bulk }: {
       <span className={css.selectionActions}>
         <Button variant="outline" size="sm" disabled={none} onClick={bulk.on}>{t('bulk.on')}</Button>
         <Button variant="outline" size="sm" disabled={none} onClick={bulk.off}>{t('bulk.off')}</Button>
-        {project === undefined || !overridden ? null : <Button variant="outline" size="sm" onClick={bulk.inherit}>{t('row.inherit')}</Button>}
+        {project === undefined || !overridden ? null : <Button variant="outline" size="sm" onClick={bulk.inherit}>{t(inheritLabel(scope))}</Button>}
         {updates === 0 ? null : <Button variant="outline" size="sm" disabled={library.busy} onClick={bulk.update}>{t('update.selected', { count: String(updates) })}</Button>}
         {kind === 'mcp' && library.testable ? <Button variant="outline" size="sm" disabled={none} onClick={bulk.test}>{t('test.short')}</Button> : null}
         {kind === 'mcp' ? <Button variant="outline" size="sm" disabled={!chosen.some(item => configured.has(item.name))} onClick={bulk.copy}>{t('mcp.copy')}</Button> : null}
