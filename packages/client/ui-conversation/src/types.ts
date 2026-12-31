@@ -6,6 +6,10 @@ import type { BusyEnterBehavior } from './submission-settings.ts'
 export interface ConversationConfig {
   /** Enter key behavior while a turn is running. */
   busyEnter: Volatile<BusyEnterBehavior>
+  /** 选择另一个 Workspace 时，草稿是否留在原来的 Workspace。 */
+  separateWorkspaceDrafts: Volatile<boolean>
+  /** 清空或删除整份草稿前是否先确认。 */
+  confirmDraftRemoval: Volatile<boolean>
   /** Maximum generic-file uploads allowed to run concurrently in browser Workers. */
   maxConcurrentFileUploads: Volatile<number>
 }
