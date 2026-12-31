@@ -63,6 +63,8 @@ import type {
   CapabilityListRequest,
   CapabilityListValue,
   CapabilityOverrideRequest,
+  CapabilityPreviewItem,
+  CapabilityPreviewRequest,
   CapabilityRef,
   CapabilityRemoveFailure,
   CapabilityRemoveSkillsRequest,
@@ -326,13 +328,17 @@ class Effective implements EffectiveCapabilities {
   }
 
   enabled(ref: CapabilityRef): boolean {
-    let enabled = resolveEnabled(this.layers, ref)
+    return this.decide(ref).enabled
+  }
+
+  /** 一项是否可用，以及由最高的哪一层决定。 */
+  decide(ref: CapabilityRef): Decided {
+    const { layers = [], projectProvided } = this.session ?? {}
     const key = mapKey(ref.kind)
-    for (const layer of this.session?.layers ?? []) {
-      const list = layer[key]
-      if (list !== undefined) enabled = applySessionList(list, ref.name, enabled, this.session?.projectProvided[key].has(ref.name) === true)
-    }
-    return enabled
+    return layers.reduce((below: Decided, layer, index): Decided => {
+      const enabled = sessionDecision(layer[key], ref.name, projectProvided?.[key].has(ref.name) === true)
+      return enabled === undefined ? below : { enabled, decidedBy: { by: 'session-layer', index } }
+    }, resolveStored(this.layers, ref))
   }
 
   /** Full names of the single MCP tools this set excludes. */
@@ -352,23 +358,30 @@ class Effective implements EffectiveCapabilities {
   }
 }
 
-/** Apply one Session list to the lower layers' result for one item. */
-function applySessionList(list: CapabilitySessionList, name: string, below: boolean, projectProvided: boolean): boolean {
+/** 一项是否可用，以及它的依据。 */
+type Decided = Pick<CapabilityPreviewItem, 'enabled' | 'decidedBy'>
+
+/** What one Session list decides for one item; undefined keeps the lower layers' result. */
+function sessionDecision(list: CapabilitySessionList | undefined, name: string, projectProvided: boolean): boolean | undefined {
+  if (list === undefined) return undefined
   if (list.items.includes(name)) return true
   switch (list.mode) {
     case 'add':
-      return below
+      return undefined
     case 'only':
-      return (projectProvided || list.keep?.includes(name) === true) && below
+      return projectProvided || list.keep?.includes(name) === true ? undefined : false
   }
 }
 
 /** Resolve one item: a private override, else a shared override, else the library-wide switch, else enabled. */
-function resolveEnabled(layers: Layers, ref: CapabilityRef): boolean {
+function resolveStored(layers: Layers, ref: CapabilityRef): Decided {
   const key = mapKey(ref.kind)
-  const override = layers.private?.[key][ref.name] ?? layers.shared?.[key][ref.name]
-  if (override !== undefined) return override === 'on'
-  return layers.global[key][ref.name]?.enabled ?? true
+  for (const layer of ['private', 'shared'] as const) {
+    const override = layers[layer]?.[key][ref.name]
+    if (override !== undefined) return { enabled: override === 'on', decidedBy: { by: layer } }
+  }
+  const stored = layers.global[key][ref.name]
+  return stored === undefined ? { enabled: true, decidedBy: { by: 'default' } } : { enabled: stored.enabled, decidedBy: { by: 'library' } }
 }
 
 function mapKey(kind: CapabilityKind): 'skills' | 'mcp' {
@@ -617,7 +630,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
           ...privateOverride === undefined ? {} : { private: privateOverride },
           ...sharedOverride === undefined ? {} : { shared: sharedOverride },
         },
-        effective: resolveEnabled(layers, item),
+        effective: resolveStored(layers, item).enabled,
         calls: counts.get(itemKey(item)) ?? 0,
       }
     }).sort((left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name))
@@ -1488,6 +1501,26 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   /**
+   * 列出一个假设的新会话会有的全部技能和 MCP 服务器，以及各自由哪一层决定。不读写任何会话，也不启动服务器。
+   * @param request - 会话所在的工作区，以及代替已登记的会话层使用的各层，从低到高。
+   * @returns 每一项的结果，与 {@link list} 的次序相同。
+   * @throws RemoteError `capability-library/unknown-workspace` 或 `capability-library/invalid-shared-layer`。
+   */
+  async previewSession({ workspaceId, layers }: CapabilityPreviewRequest): Promise<readonly CapabilityPreviewItem[]> {
+    const workspace = workspaceId === undefined ? undefined : this.requireWorkspace(workspaceId)
+    const { items } = await this.list(workspaceId === undefined ? {} : { workspaceId })
+    const effective = await this.computeWith(workspace, layers)
+    return items.map(({ kind, name, scope, present, mcpStatus }) => {
+      const { enabled, decidedBy } = effective.decide({ kind, name })
+      return {
+        kind, name, scope, present, enabled,
+        ...mcpStatus === undefined ? {} : { mcpStatus },
+        decidedBy: decidedBy.by === 'default' && scope === 'project' ? { by: 'project-file' } : decidedBy,
+      }
+    })
+  }
+
+  /**
    * Recompute one Session's fixed set after its Session layer changed, and replace the MCP visibility masks of its
    * Agents. A Session whose set was never computed is left alone: its first use computes the current layers.
    * @param session - the Session.
@@ -1522,9 +1555,13 @@ export default class CapabilityLibrary extends TypertRemoteService {
 
   private async compute(session: Session): Promise<Effective> {
     const workspace = await this.workspaceOf(session)
+    return this.computeWith(workspace, [...this.sessionLayers].flatMap(provider => provider(session) ?? []))
+  }
+
+  /** The set of a Session in one Workspace under the given Session layers. */
+  private async computeWith(workspace: Workspace | undefined, sessionLayers: readonly CapabilitySessionLayer[]): Promise<Effective> {
     const projectRoot = workspace === undefined ? undefined : await findProjectRoot(this.directoryOf(workspace))
     const layers = await this.layersFor(workspace, projectRoot)
-    const sessionLayers = [...this.sessionLayers].flatMap(provider => provider(session) ?? [])
     if (sessionLayers.length === 0) return new Effective(layers, workspace?.id)
     return new Effective(layers, workspace?.id, await this.sessionLayersFor(sessionLayers, workspace, projectRoot))
   }
@@ -1698,7 +1735,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
         for (const [name, server] of servers) {
           if (grants[name]?.hash !== server.hash) continue
           const ref = { kind: 'mcp' as const, name }
-          if (!resolveEnabled(layers, ref) && !sessions.some(effective => effective?.enabled(ref) === true)) continue
+          if (!resolveStored(layers, ref).enabled && !sessions.some(effective => effective?.enabled(ref) === true)) continue
           wanted.set(name, { server, projectRoot })
         }
       } catch (error) {
