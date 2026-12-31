@@ -96,7 +96,10 @@ describe('process shutdown', () => {
     expect(exit).not.toHaveBeenCalled()
     expect(complete).not.toHaveBeenCalled()
 
-    await shutdown.shutdown(0)
+    expect(shutdown.requestedExit).toBeUndefined()
+    const exiting = shutdown.shutdown(0)
+    expect(shutdown.requestedExit).toBe(exiting)
+    await exiting
     expect(dispose).toHaveBeenCalledOnce()
     expect(complete).toHaveBeenCalledWith(0)
   })

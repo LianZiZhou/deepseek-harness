@@ -5,6 +5,8 @@ export const PROCESS_SHUTDOWN_TIMEOUT_MS = 5_000
 
 /** Process-exit controller shared by normal completion and Unix signal handlers. */
 export interface ProcessShutdown {
+  /** 应用请求退出后的清理结果；仅释放插件、继续持有工作时为空。 */
+  readonly requestedExit: Promise<void> | undefined
   /** Start or join graceful disposal before allowing natural completion with `code`. */
   shutdown(code: number): Promise<void>
   /**
@@ -71,6 +73,7 @@ export function createProcessShutdown(
   }
 
   return {
+    get requestedExit() { return pending },
     shutdown(code) {
       return start(code, false)
     },

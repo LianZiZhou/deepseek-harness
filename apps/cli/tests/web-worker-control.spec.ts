@@ -52,6 +52,13 @@ async function runServing(host: ActiveWebHost, overrides: Partial<WebWorkerSteps
   return worker
 }
 
+it('应用打印帮助后直接退出，不宣布服务就绪', async () => {
+  const { parent, done } = run(scriptedHost(), { start: async () => undefined })
+  parent.tell({ type: 'web-activate' })
+  await done
+  expect(parent.types).toEqual(['web-validated'])
+})
+
 it('只在激活后启动 Host，并在释放写权后报告', async () => {
   const host = scriptedHost()
   const { parent, start, done } = run(host)

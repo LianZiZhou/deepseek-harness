@@ -100,7 +100,9 @@ export function activeWebHost({ control, webServer, adopted, links, shutdown }: 
   }
 }
 
-async function startWebHost(options: RunProfileOptions, links: KeeperLinks, connections: WebConnectionSource): Promise<ActiveWebHost> {
+async function startWebHost(
+  options: RunProfileOptions, links: KeeperLinks, connections: WebConnectionSource,
+): Promise<ActiveWebHost | undefined> {
   const incompatible = incompatibleKeepers(links.keepers)
   if (incompatible !== undefined) throw new DesktopUpdateTaskError(`dsh web: ${incompatible}`, 'DESKTOP_UPDATE_KEEPER_INCOMPATIBLE')
   let releaseSchedule: (() => void) | undefined
@@ -113,6 +115,11 @@ async function startWebHost(options: RunProfileOptions, links: KeeperLinks, conn
       releaseSchedule = holdScheduleStart(hostCtx)
     },
   })
+  // --help 和参数错误由应用处理。等待已有的退出流程设置退出码，不在销毁的上下文注册服务。
+  if (shutdown.requestedExit !== undefined) {
+    await shutdown.requestedExit
+    return undefined
+  }
   const adopted = new AdoptedWork(ctx, links, { strict: true })
   const control = installDesktopUpdateTaskControl(ctx, { adopted, strict: true })
   try {
