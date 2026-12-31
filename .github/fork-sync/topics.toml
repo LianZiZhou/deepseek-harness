@@ -586,3 +586,10 @@ paths = [
   "apps/web/tests/snapshots/streaming-fence-highlight/**",
   "apps/web/tests/expected/{agent-preset-authoring,plugin-config,plugin-manager,shortcuts,shortcuts-workspace,voice-input-cloud}/**",
 ]
+
+[[topic]]
+id = "gateway-carrier-streams"
+title = "Carrier streams run on the Gateway's own Context"
+paths = [
+  "packages/api/gateway/**",
+]
