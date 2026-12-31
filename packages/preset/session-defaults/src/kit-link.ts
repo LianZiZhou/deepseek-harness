@@ -163,9 +163,10 @@ export class KitLink {
    * 记录各层为一个空白会话选出的套件；用户自己选过套件时不写入。
    * @param agent - 会话的 Agent。
    * @param kit - 选出的套件；没有时为 undefined。
+   * @returns 是否写入了记录，写入时技能和 MCP 服务器已重新计算。
    */
-  async recordDefault(agent: Agent, kit: ChosenKit | undefined): Promise<void> {
-    await this.driven?.recordDefault(agent, kit?.id ?? null, { withoutPermission: kit?.fromSharedFile === true })
+  async recordDefault(agent: Agent, kit: ChosenKit | undefined): Promise<boolean> {
+    return await this.driven?.recordDefault(agent, kit?.id ?? null, { withoutPermission: kit?.fromSharedFile === true }) ?? false
   }
 }
 

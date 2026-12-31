@@ -43,6 +43,7 @@ import { StoredSettings } from './stored-settings.ts'
 import { templatesOf, TemplateSource } from './template-source.ts'
 import type {
   AppliedDefaults,
+  ChosenKit,
   DefaultsBaseline,
   DefaultsContext,
   EditableScope,
@@ -105,6 +106,8 @@ export default class SessionDefaultsService extends TypertRemoteService {
   private readonly queues = new Map<SessionId, Promise<void>>()
   /** 已经写进日志的说明；设置变化后清空，避免每次重新应用都重复。 */
   private readonly reported = new Set<string>()
+  /** 技能和 MCP 服务器的开关在会话算出自己的集合之后又变过的会话。 */
+  private readonly staleCapabilities = new WeakSet<Session>()
   private readonly kits = new KitLink((message) => { this.report(message) })
   private readonly planner: DefaultsPlanner
   private readonly templates: TemplateSource
@@ -142,7 +145,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     ctx.on('settings/document-updated', () => { this.refresh() })
     ctx.on('permission-presets/catalog-changed', () => { this.refreshPreview() })
     ctx.on('prompt-preset/changed', () => { this.refreshPreview() })
-    ctx.on('capability-library/changed', () => { this.refreshPreview() })
+    ctx.on('capability-library/changed', () => { this.refreshCapabilities() })
     ctx.on('scenario-kit/changed', () => { this.refreshKits() })
     const reread = (): void => {
       this.planner.invalidate()
@@ -161,7 +164,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     })
     ctx.inject(['capabilityLibrary'], (child) => {
       child.effect(() => child.capabilityLibrary.registerLayerOrder(() => capabilityOrder(this.stored.current.order)))
-      this.refreshPreview()
+      this.refreshCapabilities()
     })
     ctx.on('agent-preset/new-session', async ({ cwd, sessionId }, next) => await this.modeFor(cwd, sessionId) ?? next())
     // 创建流程等待监听者完成，因此第一轮不会早于默认值开始；只有迟迟不回答的模型目录例外，见 BoundedReads。
@@ -312,6 +315,12 @@ export default class SessionDefaultsService extends TypertRemoteService {
     this.refresh()
   }
 
+  /** 技能和 MCP 服务器的开关、分组或它们的次序变了，空白会话重新计算自己的集合。 */
+  private refreshCapabilities(): void {
+    for (const { session } of this.selfCtx.agents.list()) this.staleCapabilities.add(session)
+    this.refreshPreview()
+  }
+
   /** 套件或项目文件变了。 */
   private refreshKits(): void {
     this.reported.clear()
@@ -446,7 +455,21 @@ export default class SessionDefaultsService extends TypertRemoteService {
     if (!isDeepStrictEqual(next, applied)) session.append('session-defaults/applied', next)
     this.reportSkipped(planPromptPresets(ctx, resolved, route)?.skipped ?? [])
     await this.templates.place(agent, { situation, unusableKits, blank: { route, templates: templatesOf(resolved) } })
-    await this.kits.recordDefault(agent, kit)
+    await this.followCapabilities(agent, kit)
+  }
+
+  /** 记录各层选出的套件，并让空白会话的技能和 MCP 服务器跟随各层；会话在计算期间开始了第一轮时保持原来的集合。 */
+  private async followCapabilities(agent: Agent, kit: ChosenKit | undefined): Promise<void> {
+    const { session } = agent
+    // 先取走标记：在这之后的变化会重新标记，并再次排队。
+    const stale = this.staleCapabilities.delete(session)
+    try {
+      if (await this.kits.recordDefault(agent, kit) || !stale) return
+      await this.selfCtx.get('capabilityLibrary')?.refreshSession(session, [], () => this.blankState(agent) !== undefined)
+    } catch (error) {
+      if (stale) this.staleCapabilities.add(session)
+      throw error
+    }
   }
 
   /** 会话的位置，以及用户在会话里自己选的套件；该套件使用应用时的内容。 */

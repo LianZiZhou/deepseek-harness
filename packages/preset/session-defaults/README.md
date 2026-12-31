@@ -126,16 +126,17 @@ The switches of groups and workspaces are not in the settings of this package. T
 
 To clear a layer, save the settings without it and save empty switches for it. To restore the default order, save `DEFAULT_ORDER` from `./resolve`.
 
+<a id="know-when-a-value-applies"></a>
 ### Know when a value applies
 
 | Situation | Result |
 |---|---|
 | A top-level Session is created | It starts with the values of the layers. A mode or model named by its creator stays |
-| The settings, the ordinary defaults, or the groups change | Every open blank Session follows |
+| The settings, the ordinary defaults, the groups, or the Skill and MCP server switches change | Every open blank Session follows |
 | The user changed a value in the blank Session | That value stays; the others keep following |
 | A blank Session opens again after a restart | It is brought up to date, and the user's own changes stay |
 | The user picks or clears a kit in the blank Session | The Session gets the values of that choice; values the user changed by hand afterwards stay |
-| The first turn started | Only prompt presets still follow the settings and the Session's model. Its kit and every other value stay |
+| The first turn started | Only prompt presets still follow the settings and the Session's model. Its kit, Skills, MCP servers, and every other value stay |
 | A mode, permission, model, effort, kit, or prompt preset is not available | It is skipped and logged once; the other values apply, and it applies as soon as it becomes available |
 | A provider's model catalog does not answer within `catalogWaitMs` | The last answer is used. Without one, the Session is created with its other values and keeps its model; the model and effort of the layers apply when the answer arrives, unless the first turn started or the user picked a model |
 | The Session belongs to a subagent | The layers do not apply |
@@ -222,9 +223,8 @@ None at the start: every value is settled before the first request of the Sessio
 - **Every way to create a Session counts** — Sessions created by webhooks, schedules, or messaging connectors start with the layers too, except for the starting text, which this package only publishes in the `sessionDefaults` projection for a client to put into its message box.
 - **A turn can start before the first catalog answer** — a program that creates a Session and sends a prompt at once while the provider's model catalog is slow gets the deployment's default model for that Session. The missing answer is logged.
 - **A closed blank Session picks its mode without its own model** — when a stored blank Session is reused, a mode set for the model the user had picked in it is applied just after it opens, not before.
-- **An open blank Session keeps its Skill and MCP server switches** — a changed switch, group, or layer order reaches new Sessions only, while the kit and the other defaults of a blank Session follow, so such a Session can differ from the preview.
 - **Settings and switches are saved one after the other** — they have separate revisions, so the second save can be refused after the first one succeeded.
-- **Edits of `.dsh/capabilities.json` outside the app are not announced** — a client reads the preview again to see them.
+- **Edits of `.dsh/capabilities.json` outside the app are not announced** — a client reads the preview again to see them, and an open blank Session follows them only at the next announced change.
 
 <a id="dev-note"></a>
 ### Dev Note
