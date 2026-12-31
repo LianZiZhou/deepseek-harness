@@ -149,11 +149,12 @@ describe('handing keepers over to a replaced application', () => {
     const host = new FakeHost(keepers).keep('units', true)
     const saving = Promise.withResolvers<undefined>()
     const resume = Promise.withResolvers<undefined>()
-    const save = KeeperRecords.prototype.save
-    const spy = vi.spyOn(KeeperRecords.prototype, 'save').mockImplementationOnce(async function (this: KeeperRecords, record) {
+    const spy = vi.spyOn(KeeperRecords.prototype, 'save')
+    spy.mockImplementationOnce(async function (this: KeeperRecords, record) {
       saving.resolve(undefined)
       await resume.promise
-      await save.call(this, record)
+      spy.mockRestore()
+      await this.save(record)
     })
     onTestFinished(() => { spy.mockRestore() })
 
