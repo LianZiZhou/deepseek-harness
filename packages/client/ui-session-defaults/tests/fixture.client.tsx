@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { AgentPresetSettingsState } from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import type {
@@ -10,6 +11,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import { bindSnapshotSelector, RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { CommonKeyOf, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   DefaultsBaseline, KitDefaults, ModelRoute, SessionDefaultsPreview, SessionDefaultsPreviewRequest, SessionDefaultsSaveRequest,
   SessionDefaultsSettings, SessionDefaultsView,
@@ -17,8 +19,8 @@ import type {
 import { conflictsOf, DEFAULT_ORDER, planLayers, resolveDefaults } from '@deepseek-ai/dsh-session-defaults/resolve'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { buildCatalog, type Copy, type DefaultsCatalog } from '../src/client/catalog.ts'
-import { en } from '../src/client/locales.ts'
+import { buildCatalog, type DefaultsCatalog } from '../src/client/catalog.ts'
+import { en, type SessionDefaultsKey } from '../src/client/locales.ts'
 import { SessionDefaultsController } from '../src/client/page-store.ts'
 import { SessionDefaultsPage, type SessionDefaultsPageProps } from '../src/client/SessionDefaultsPage.tsx'
 import type { WorkspaceTitles } from '../src/client/use-catalog.ts'
@@ -35,7 +37,10 @@ export const BIG: ModelRoute = { provider: 'other', model: 'big' }
 
 export const BASELINE: DefaultsBaseline = { agentPreset: 'standard', permission: 'ask', model: PRO, reasoningEffort: 'high' }
 
-export const copy: Copy = (key, params = {}) => en[key].replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name]))
+const COPY = { ...commonEn, ...en }
+
+export const copy: Translate<SessionDefaultsKey | CommonKeyOf> = (key, params = {}) =>
+  COPY[key].replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name]))
 
 export function settingsOf(patch: Partial<SessionDefaultsSettings> = {}): SessionDefaultsSettings {
   return { order: DEFAULT_ORDER, user: {}, groups: {}, workspaces: {}, providers: {}, ...patch }

@@ -187,12 +187,12 @@ describe('default for', () => {
       expect(screen.getByText(copy('targets.replacesKit', { layer, kit }))).toBeTruthy()
       expect(screen.getByRole('img', { name: copy('targets.instead', { kit }) })).toBeTruthy()
     }
-    expect(screen.queryByRole('button', { name: copy('stack.append') })).toBeNull()
+    expect(screen.queryByRole('button', { name: copy('stack.combine') })).toBeNull()
   })
 
   it('says what replacing drops', async () => {
     const { draft } = await open(A11Y, viewOf({ user: { promptPresets: { mode: 'append', items: ['a11y'] } } }))
-    fireEvent.click(button(copy('stack.append')))
+    fireEvent.click(button(copy('stack.combine')))
     pick(copy('stack.replace'))
     expect(draft().user.promptPresets).toEqual({ mode: 'replace', items: ['a11y'] })
     expect(screen.getByText(copy('targets.replacesPrompts', { layer: 'Global' }))).toBeTruthy()
@@ -202,7 +202,7 @@ describe('default for', () => {
     await open(A11Y, viewOf({ user: { promptPresets: { mode: 'append', items: ['a11y'] } } }, { writable: false }))
     expect(screen.queryByRole('button', { name: copy('targets.add') })).toBeNull()
     expect(screen.queryByRole('button', { name: copy('targets.remove', { layer: 'Global' }) })).toBeNull()
-    expect(button(copy('stack.append'))).toHaveProperty('disabled', true)
+    expect(button(copy('stack.combine'))).toHaveProperty('disabled', true)
   })
 
   it('removes the default set by the deployment', async () => {
@@ -233,10 +233,11 @@ describe('default for', () => {
 })
 
 describe('marks of a list row', () => {
-  function open(item: DefaultsTarget, view: SessionDefaultsView | null) {
+  function open(item: DefaultsTarget, view: SessionDefaultsView | null, workspaces?: WorkspaceTitles) {
     const saved = createSnapshotStore({ view })
     const load = vi.fn()
-    const { container } = render(<UsedBy {...{ ...catalogProps(), item, load, useSaved: bindSnapshotSelector(saved) } as UsedByProps} />)
+    const injected = { ...catalogProps(workspaces), item, load, useSaved: bindSnapshotSelector(saved) } as UsedByProps
+    const { container } = render(<UsedBy {...injected} />)
     return { container, load, saved }
   }
 
@@ -251,6 +252,12 @@ describe('marks of a list row', () => {
     expect(screen.getByRole('img').textContent).toBe('Notes')
     act(() => { saved.set({ view: viewOf({ user: { kit: 'deploy' } }) }) })
     expect(container.innerHTML).toBe('')
+  })
+
+  it('names the default workspace in the language of the page', () => {
+    const workspaces = { items: [{ workspaceId: APP, title: 'default-workspace' }] }
+    open(REVIEW, viewOf({ workspaces: { [APP]: { kit: 'review' } } }), workspaces)
+    expect(screen.getByRole('img').textContent).toBe('Default workspace')
   })
 
   it('shows the layers that add a prompt preset', () => {

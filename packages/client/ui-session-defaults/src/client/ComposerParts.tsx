@@ -103,24 +103,28 @@ const STACK_ICONS = { append: IconFilesDiffOutlineRegular, replace: IconArchiveO
 /**
  * 画叠加方式的图标按钮和菜单。
  * @param props.value - 现在的方式。
+ * @param props.append - 叠加的文案；叠加不决定先后的内容使用另一条。
  * @param props.disabled - 不能改时为 true。
  * @param props.onChange - 选择另一种方式。
  * @param props.t - 文案。
  * @returns 按钮和菜单。
  */
-export function StackModeMenu({ value, disabled = false, onChange, t }: {
+export function StackModeMenu({ value, append = 'stack.append', disabled = false, onChange, t }: {
   readonly value: StackMode
+  readonly append?: 'stack.append' | 'stack.combine'
   readonly disabled?: boolean
   readonly onChange: (value: StackMode) => void
   readonly t: Copy
 }): ReactNode {
   const choose = useCallback((id: string): void => { onChange(id === 'replace' ? 'replace' : 'append') }, [onChange])
   const Icon = STACK_ICONS[value]
+  const names = { append: t(append), replace: t('stack.replace') }
   return (
-    <ActionMenu label={t(`stack.${value}`)} selectedIds={[value]} disabled={disabled} onSelect={choose} className={css.stackMode} icon={<Icon size={14} />}
+    <ActionMenu label={names[value]} selectedIds={[value]} disabled={disabled} onSelect={choose}
+      className={css.stackMode} icon={<Icon size={14} />}
       items={(['append', 'replace'] as const).map((mode) => {
         const ModeIcon = STACK_ICONS[mode]
-        return { id: mode, label: t(`stack.${mode}`), icon: <ModeIcon size={16} /> }
+        return { id: mode, label: names[mode], icon: <ModeIcon size={16} /> }
       })} />
   )
 }
