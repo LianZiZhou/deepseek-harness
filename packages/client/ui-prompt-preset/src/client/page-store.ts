@@ -9,6 +9,7 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { DefaultTargetsEditor, DefaultTargetsState } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
 // Type-only: pulls the ctx.remote merge into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -94,6 +95,14 @@ export interface PromptPresetPageState {
   saveConflict: boolean
   pendingDelete: string | null
   deleting: boolean
+  /** 删除之前没能从各层去掉这个预设，因此没有删除；没有原因时 `reason` 省略。 */
+  deleteRefused: { readonly reason?: string } | null
+  /** 是否由管理会话默认值的插件设置默认预设；为 false 时，在这里设置部署的默认预设。 */
+  layeredDefaults: boolean
+  /** 打开的预设在哪些层作为默认值；没有加载管理会话默认值的插件时为 null。 */
+  targets: DefaultTargetsState | null
+  /** 预设已保存，而 `targets` 没有保存。 */
+  targetsUnsaved: boolean
   /**
    * Set while an action would discard unsaved edits: `to` names the preset the
    * editor opens next, the draft's own for a reset to its stored values, or is
@@ -135,6 +144,10 @@ const INITIAL: PromptPresetPageState = {
   saveConflict: false,
   pendingDelete: null,
   deleting: false,
+  deleteRefused: null,
+  layeredDefaults: false,
+  targets: null,
+  targetsUnsaved: false,
   pendingSwitch: null,
   preview: EMPTY_PREVIEW,
   previewTask: null,
@@ -166,6 +179,8 @@ export class PromptPresetPageController {
   private previewSession: SessionId | undefined
   /** Template ids that session runs, from its projection. */
   private previewActive: readonly string[] = []
+  /** 打开的预设的“默认用于”；新建的预设在保存之前没有 id。 */
+  private targets: { readonly id: string | undefined; readonly editor: DefaultTargetsEditor; readonly unfollow: () => void } | undefined
 
   constructor(
     private readonly ctx: ClientContext,
@@ -258,6 +273,7 @@ export class PromptPresetPageController {
       rows: roster.presets,
       defaultId: roster.default,
       revision: roster.revision,
+      layeredDefaults: this.ctx.get('defaultTargets') !== undefined,
     })
     this.followRoster(previous)
   }
@@ -292,8 +308,7 @@ export class PromptPresetPageController {
    * @param id - the preset to edit.
    */
   select(id: string): void {
-    const state = this.store.getSnapshot()
-    if (state.draft?.dirty === true && state.draft.id !== id) {
+    if (this.unsaved() && this.store.getSnapshot().draft?.id !== id) {
       this.set({ pendingSwitch: { to: id } })
       return
     }
@@ -304,7 +319,7 @@ export class PromptPresetPageController {
   close(): void {
     const { draft, saving } = this.store.getSnapshot()
     if (draft === null || saving) return
-    if (draft.dirty) {
+    if (this.unsaved()) {
       this.set({ pendingSwitch: { to: null } })
       return
     }
@@ -317,6 +332,7 @@ export class PromptPresetPageController {
     this.previewTimer = undefined
     // A preview reply still in flight belongs to the draft being dropped.
     this.previewGeneration += 1
+    this.leaveTargets()
     this.set({ selectedId: null, draft: null, pendingSwitch: null, saveError: null, saveConflict: false, preview: EMPTY_PREVIEW })
   }
 
@@ -328,23 +344,13 @@ export class PromptPresetPageController {
       this.shut()
       return
     }
+    if (this.targets?.id !== id) this.followTargets(id)
     this.set({
       selectedId: id,
       pendingSwitch: null,
       saveError: null,
       saveConflict: false,
-      draft: {
-        id,
-        name: row.name,
-        description: row.description ?? '',
-        rules: row.rules.map(rule => ({ key: mintRuleKey(), rule })),
-        ...draftAutoSelect(row.autoSelect),
-        exclusive: row.exclusive,
-        match: row.match ?? [],
-        revision: state.revision,
-        creating: false,
-        dirty: false,
-      },
+      draft: draftOf(row, state.revision),
       preview: EMPTY_PREVIEW,
     })
     this.schedulePreview({ immediate: true })
@@ -352,15 +358,32 @@ export class PromptPresetPageController {
 
   /** Open the editor on a preset that saving will create. */
   beginCreate(): void {
+    this.create({
+      id: '', name: '', description: '', rules: [], ...draftAutoSelect(undefined),
+      exclusive: false, match: [], revision: undefined, creating: true, dirty: false,
+    })
+  }
+
+  /**
+   * 以一个预设的内容打开新预设的页面；“默认用于”不复制。
+   * @param id - 被复制的预设。
+   * @param name - 新预设的名称。
+   */
+  duplicate(id: string, name: string): void {
+    const { rows } = this.store.getSnapshot()
+    const row = rows.find(entry => entry.promptPreset === id)
+    if (row === undefined || this.unsaved()) return
+    this.create({ ...draftOf(row, undefined), id: unusedId(rows, `${id}-copy`), name, creating: true, dirty: true })
+  }
+
+  private create(draft: PresetDraft): void {
+    this.followTargets(undefined)
     this.set({
       selectedId: null,
       pendingSwitch: null,
       saveError: null,
       saveConflict: false,
-      draft: {
-        id: '', name: '', description: '', rules: [], ...draftAutoSelect(undefined),
-        exclusive: false, match: [], revision: undefined, creating: true, dirty: false,
-      },
+      draft,
       preview: EMPTY_PREVIEW,
     })
     this.schedulePreview({ immediate: true })
@@ -370,7 +393,7 @@ export class PromptPresetPageController {
   discard(): void {
     const { draft, saving } = this.store.getSnapshot()
     if (draft === null || saving) return
-    if (draft.dirty) this.set({ pendingSwitch: { to: draft.creating ? null : draft.id } })
+    if (this.unsaved()) this.set({ pendingSwitch: { to: draft.creating ? null : draft.id } })
     else this.shut()
   }
 
@@ -393,15 +416,57 @@ export class PromptPresetPageController {
 
   /** Discard the staged edits and follow through on the action that asked. */
   confirmSwitch(): void {
-    const pending = this.store.getSnapshot().pendingSwitch
+    const { draft, pendingSwitch: pending } = this.store.getSnapshot()
     if (pending === null) return
     if (pending.to === null) this.shut()
-    else this.open(pending.to)
+    else {
+      if (pending.to === draft?.id) this.reloadTargets()
+      this.open(pending.to)
+    }
   }
 
   /** Keep editing after a blocked switch. */
   cancelSwitch(): void {
     this.set({ pendingSwitch: null })
+  }
+
+  /** 开始编辑一个预设的“默认用于”，并把它的状态放进页面状态。 */
+  private followTargets(id: string | undefined): void {
+    this.leaveTargets()
+    const editor = this.ctx.get('defaultTargets')?.edit('prompt-preset', id)
+    if (editor === undefined) return
+    const follow = (): void => { this.set({ targets: editor.store.getSnapshot() }) }
+    this.targets = { id, editor, unfollow: editor.store.subscribe(follow) }
+    follow()
+  }
+
+  private leaveTargets(): void {
+    this.targets?.unfollow()
+    this.targets?.editor.close()
+    this.targets = undefined
+    this.set({ targets: null, targetsUnsaved: false })
+  }
+
+  /**
+   * 修改“默认用于”；改动与预设一起保存。
+   * @param change - 对各层的修改。
+   */
+  changeTargets(change: Parameters<DefaultTargetsEditor['change']>[0]): void {
+    if (this.store.getSnapshot().saving) return
+    this.set({ targetsUnsaved: false })
+    this.targets?.editor.change(change)
+  }
+
+  /** 放弃“默认用于”的改动，并重新读取各层。 */
+  reloadTargets(): void {
+    this.set({ targetsUnsaved: false })
+    void this.targets?.editor.revert()
+  }
+
+  /** 打开的预设或它的“默认用于”是否有未保存的改动。 */
+  private unsaved(): boolean {
+    const { draft, targets } = this.store.getSnapshot()
+    return draft?.dirty === true || targets?.dirty === true
   }
 
   /** Patch the open draft and mark it edited. */
@@ -544,20 +609,30 @@ export class PromptPresetPageController {
   }
 
   /**
-   * Store the open draft, creating the preset when it is new, and keep it open.
+   * Store the open draft, creating the preset when it is new, then the layers that use it, and keep it open.
+   * 两次写入相互独立：“默认用于”没有保存时，它的改动留在页面上，再次保存只写这一部分。
    * @returns when the write and the re-read have settled.
    */
   async save(): Promise<void> {
     const state = this.store.getSnapshot()
     const draft = state.draft
-    if (draft === null || !draft.dirty || state.saving || this.idBlocker() !== undefined) return
+    if (draft === null || !this.unsaved() || state.saving || this.idBlocker() !== undefined) return
     if (draftBlocker(draft, state.preview.baseline.map(section => section.name), state.protectedSections) !== undefined) return
     if (autoSelectBlocker(draft) !== undefined || matchBlocker(draft.match) !== undefined) return
-    this.set({ saving: true, saveError: null, saveConflict: false })
-    // An update replaces the whole document; the switch writes `enabled` and the list writes `order`, so send the stored ones back.
-    const row = state.rows.find(entry => entry.promptPreset === draft.id)
+    this.set({ saving: true, saveError: null, saveConflict: false, targetsUnsaved: false })
     const content = draftInput(draft)
-    const { name } = content
+    if (draft.dirty && !await this.saveDocument(draft, content, state.rows)) return
+    const { targets } = this
+    const done = this.store.getSnapshot().targets?.dirty !== true || await targets?.editor.save(draft.id) === true
+    this.set({ saving: false, targetsUnsaved: !done })
+    await this.load()
+    if (done) this.notify(draft.creating ? 'created' : 'saved', content.name)
+    if (draft.dirty) this.rosterChanged()
+  }
+
+  private async saveDocument(draft: PresetDraft, content: PromptPresetInput, rows: readonly PromptPresetRow[]): Promise<boolean> {
+    // An update replaces the whole document; the switch writes `enabled` and the list writes `order`, so send the stored ones back.
+    const row = rows.find(entry => entry.promptPreset === draft.id)
     const document: PromptPresetInput = { ...row === undefined ? {} : { enabled: row.enabled, order: row.order }, ...content }
     const result = draft.creating
       ? await this.ctx.remote.promptPresets.create(draft.id, document)
@@ -568,15 +643,12 @@ export class PromptPresetPageController {
       })
       // The roster is read again, so that giving up the edits shows what changed.
       if (result.error.code === 'prompt-preset/conflict') await this.load()
-      return
+      return false
     }
     // The page stays on the stored preset; its rule keys stay too, so open rules stay open.
-    this.set({
-      saving: false, selectedId: draft.id, draft: { ...draft, name, creating: false, dirty: false },
-    })
-    await this.load()
-    this.notify(draft.creating ? 'created' : 'saved', name)
-    this.rosterChanged()
+    this.set({ selectedId: draft.id, draft: { ...draft, name: content.name, creating: false, dirty: false } })
+    if (this.targets !== undefined) this.targets = { ...this.targets, id: draft.id }
+    return true
   }
 
   /** Name a finished write in the page's toast. */
@@ -594,18 +666,23 @@ export class PromptPresetPageController {
    * @param id - the preset to delete, or null to cancel.
    */
   confirmDelete(id: string | null): void {
-    this.set({ pendingDelete: id })
+    this.set({ pendingDelete: id, deleteRefused: null })
   }
 
   /**
-   * Delete the preset the confirmation names.
+   * Delete the preset the confirmation names, after the layers that use it; it stays when they could not be changed.
    * @returns when the write and the re-read have settled.
    */
   async remove(): Promise<void> {
     const state = this.store.getSnapshot()
     const id = state.pendingDelete
     if (id === null || state.deleting) return
-    this.set({ deleting: true })
+    this.set({ deleting: true, deleteRefused: null })
+    const deleteRefused = await this.ctx.get('defaultTargets')?.forget({ kind: 'prompt-preset', id })
+    if (deleteRefused !== undefined) {
+      this.set({ deleting: false, deleteRefused })
+      return
+    }
     const result = await this.ctx.remote.promptPresets.deletePreset(id)
     if (!result.ok) {
       this.set({ deleting: false, pendingDelete: null, error: result.error.message })
@@ -737,6 +814,57 @@ export class PromptPresetPageController {
   dispose(): void {
     if (this.previewTimer !== undefined) clearTimeout(this.previewTimer)
     this.previewTimer = undefined
+    this.leaveTargets()
+  }
+}
+
+/** The editor's draft of a stored preset. */
+function draftOf(row: PromptPresetRow, revision: number | undefined): PresetDraft {
+  return {
+    id: row.promptPreset,
+    name: row.name,
+    description: row.description ?? '',
+    rules: row.rules.map(rule => ({ key: mintRuleKey(), rule })),
+    ...draftAutoSelect(row.autoSelect),
+    exclusive: row.exclusive,
+    match: row.match ?? [],
+    revision,
+    creating: false,
+    dirty: false,
+  }
+}
+
+/** An id no stored preset has: the base, or the base with a number. */
+function unusedId(rows: readonly PromptPresetRow[], base: string): string {
+  const taken = new Set(rows.map(row => row.promptPreset))
+  let id = base
+  for (let suffix = 2; taken.has(id); suffix += 1) id = `${base}-${String(suffix)}`
+  return id
+}
+
+/**
+ * 换掉还没有填好的内容，得到 Host 能够预览的预设：不能使用的 id 换成没有使用的，没写完的规则关闭，不完整的匹配条件去掉。
+ * @param rows - 已保存的预设。
+ * @param draft - 编辑中的预设。
+ * @param unnamed - 没有名称时使用的名称。
+ * @returns 预览使用的 id 和文档。
+ */
+export function previewedPreset(
+  rows: readonly PromptPresetRow[], draft: PresetDraft, unnamed: string,
+): { readonly id: string; readonly document: PromptPresetInput } {
+  const row = draft.creating ? undefined : rows.find(entry => entry.promptPreset === draft.id)
+  const unusable = draft.creating && idBlocker(draft.id, rows.map(entry => entry.promptPreset)) !== undefined
+  const { autoSelect, match, ...content } = draftInput(draft)
+  return {
+    id: unusable ? unusedId(rows, 'new-preset') : draft.id,
+    document: {
+      ...row === undefined ? {} : { enabled: row.enabled, order: row.order },
+      ...content,
+      name: draft.name.trim() === '' ? unnamed : draft.name,
+      rules: wireRules(draft),
+      ...autoSelect === undefined || autoSelectBlocker(draft) !== undefined ? {} : { autoSelect },
+      ...match === undefined || matchBlocker(match) !== undefined ? {} : { match },
+    },
   }
 }
 

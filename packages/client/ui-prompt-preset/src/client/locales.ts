@@ -123,6 +123,9 @@ export type PromptPresetKey =
   | 'notice.deleted' | 'models.heading' | 'models.add' | 'models.none' | 'models.source' | 'models.catalog'
   | 'models.manual' | 'models.done' | 'pane.label' | 'pane.edit' | 'pane.preview' | 'preview.task'
   | 'preview.scope' | 'preview.layout' | 'rule.reorder' | 'rule.reorderHint' | 'autoSelect.patterns'
+  // defaults kept by the session defaults plugin
+  | 'targetsUnsaved' | 'targetsUnsavedReason' | 'deleteLayered' | 'deleteRefused' | 'deleteRefusedReason'
+  | 'presetIdExample' | 'preview.text' | 'duplicate' | 'copyName'
 
 /** English copy. */
 export const en: Record<PromptPresetKey, string> = {
@@ -354,6 +357,15 @@ export const en: Record<PromptPresetKey, string> = {
   'rule.reorder': 'Reorder rule {position}',
   'rule.reorderHint': 'Drag, or press the up and down arrow keys. Rules run from top to bottom.',
   'autoSelect.patterns': 'Name patterns',
+  targetsUnsaved: 'The preset is saved, but “Default for” isn’t.',
+  targetsUnsavedReason: 'The preset is saved, but “Default for” isn’t: {reason}',
+  deleteLayered: 'It also stops being a default anywhere. Tasks already running under it keep running.',
+  deleteRefused: 'Not deleted: its defaults could not be removed.',
+  deleteRefusedReason: 'Not deleted: its defaults could not be removed ({reason}).',
+  presetIdExample: 'ID, such as terse. It can’t be changed later.',
+  'preview.text': 'Prompt text',
+  duplicate: 'Duplicate',
+  copyName: '{name} copy',
 }
 
 /** Chinese copy. */
@@ -586,6 +598,15 @@ export const zh: Record<PromptPresetKey, string> = {
   'rule.reorder': '调整第 {position} 条规则的顺序',
   'rule.reorderHint': '拖动或按上下方向键调整顺序，规则从上到下依次执行',
   'autoSelect.patterns': '名称模式',
+  targetsUnsaved: '预设已保存，“默认用于”没有保存。',
+  targetsUnsavedReason: '预设已保存，“默认用于”没有保存：{reason}',
+  deleteLayered: '把它设为默认的地方会一并取消；正在使用它的任务会继续运行',
+  deleteRefused: '没有删除：无法取消它的默认设置',
+  deleteRefusedReason: '没有删除：无法取消它的默认设置（{reason}）',
+  presetIdExample: 'ID，如 terse，创建后不能修改',
+  'preview.text': '提示词内容',
+  duplicate: '复制一份',
+  copyName: '{name} 副本',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -818,6 +839,15 @@ export const ja = {
   'rule.reorder': 'ルール {position} の順序を変更',
   'rule.reorderHint': 'ドラッグするか上下の矢印キーで順序を変更します。ルールは上から順に実行されます。',
   'autoSelect.patterns': '名前のパターン',
+  targetsUnsaved: 'プリセットは保存しましたが、「既定で使う場所」は保存できませんでした。',
+  targetsUnsavedReason: 'プリセットは保存しましたが、「既定で使う場所」は保存できませんでした: {reason}',
+  deleteLayered: '既定に設定した場所からも外れます。このプリセットで実行中のタスクはそのまま続行されます。',
+  deleteRefused: '削除していません。既定の設定を解除できませんでした。',
+  deleteRefusedReason: '削除していません。既定の設定を解除できませんでした（{reason}）。',
+  presetIdExample: 'ID（例: terse）。作成後は変更できません。',
+  'preview.text': 'プロンプトの内容',
+  duplicate: '複製',
+  copyName: '{name} のコピー',
 } satisfies Record<PromptPresetKey, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -1050,6 +1080,15 @@ export const es = {
   'rule.reorder': 'Reordenar la regla {position}',
   'rule.reorderHint': 'Arrastra o pulsa las flechas arriba y abajo. Las reglas se ejecutan de arriba abajo.',
   'autoSelect.patterns': 'Patrones de nombre',
+  targetsUnsaved: 'El preajuste se guardó, pero «Predeterminado para» no.',
+  targetsUnsavedReason: 'El preajuste se guardó, pero «Predeterminado para» no: {reason}',
+  deleteLayered: 'También dejará de ser predeterminado en todas partes. Las tareas que ya lo usan siguen ejecutándose.',
+  deleteRefused: 'No se eliminó: no se pudo quitar como predeterminado.',
+  deleteRefusedReason: 'No se eliminó: no se pudo quitar como predeterminado ({reason}).',
+  presetIdExample: 'ID, por ejemplo terse. No se puede cambiar después.',
+  'preview.text': 'Texto del prompt',
+  duplicate: 'Duplicar',
+  copyName: '{name} (copia)',
 } satisfies Record<PromptPresetKey, string>
 
 /** French copy, checked against the English keys. */
@@ -1282,6 +1321,15 @@ export const fr = {
   'rule.reorder': 'Réordonner la règle {position}',
   'rule.reorderHint': 'Faites glisser, ou utilisez les flèches haut et bas. Les règles s’exécutent de haut en bas.',
   'autoSelect.patterns': 'Motifs de nom',
+  targetsUnsaved: 'Le préréglage est enregistré, mais pas « Par défaut pour ».',
+  targetsUnsavedReason: 'Le préréglage est enregistré, mais pas « Par défaut pour » : {reason}',
+  deleteLayered: 'Il cessera aussi d’être utilisé par défaut. Les tâches qui l’utilisent déjà continuent.',
+  deleteRefused: 'Non supprimé : impossible de le retirer des valeurs par défaut.',
+  deleteRefusedReason: 'Non supprimé : impossible de le retirer des valeurs par défaut ({reason}).',
+  presetIdExample: 'ID, par exemple terse. Il ne pourra plus être modifié.',
+  'preview.text': 'Texte du prompt',
+  duplicate: 'Dupliquer',
+  copyName: '{name} (copie)',
 } satisfies Record<PromptPresetKey, string>
 
 /** German copy, checked against the English keys. */
@@ -1514,6 +1562,15 @@ export const de = {
   'rule.reorder': 'Regel {position} umsortieren',
   'rule.reorderHint': 'Ziehen oder die Pfeiltasten nach oben und unten drücken. Regeln laufen von oben nach unten.',
   'autoSelect.patterns': 'Namensmuster',
+  targetsUnsaved: 'Die Voreinstellung ist gespeichert, „Standard für“ aber nicht.',
+  targetsUnsavedReason: 'Die Voreinstellung ist gespeichert, „Standard für“ aber nicht: {reason}',
+  deleteLayered: 'Sie ist dann auch nirgends mehr Standard. Aufgaben, die sie bereits verwenden, laufen weiter.',
+  deleteRefused: 'Nicht gelöscht: Sie konnte nicht als Standard entfernt werden.',
+  deleteRefusedReason: 'Nicht gelöscht: Sie konnte nicht als Standard entfernt werden ({reason}).',
+  presetIdExample: 'ID, z. B. terse. Später nicht mehr änderbar.',
+  'preview.text': 'Prompt-Text',
+  duplicate: 'Duplizieren',
+  copyName: '{name} (Kopie)',
 } satisfies Record<PromptPresetKey, string>
 
 /** Russian copy, checked against the English keys. */
@@ -1746,6 +1803,15 @@ export const ru = {
   'rule.reorder': 'Изменить порядок правила {position}',
   'rule.reorderHint': 'Перетащите или нажмите стрелки вверх и вниз. Правила выполняются сверху вниз.',
   'autoSelect.patterns': 'Шаблоны имен',
+  targetsUnsaved: 'Предустановка сохранена, но «По умолчанию для» — нет.',
+  targetsUnsavedReason: 'Предустановка сохранена, но «По умолчанию для» — нет: {reason}',
+  deleteLayered: 'Она также перестанет использоваться по умолчанию. Задачи, которые уже ее используют, продолжат работу.',
+  deleteRefused: 'Не удалено: не удалось убрать её из значений по умолчанию.',
+  deleteRefusedReason: 'Не удалено: не удалось убрать её из значений по умолчанию ({reason}).',
+  presetIdExample: 'ID, например terse. Потом изменить нельзя.',
+  'preview.text': 'Текст промпта',
+  duplicate: 'Дублировать',
+  copyName: '{name} (копия)',
 } satisfies Record<PromptPresetKey, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -1978,4 +2044,13 @@ export const pt = {
   'rule.reorder': 'Reordenar a regra {position}',
   'rule.reorderHint': 'Arraste, ou use as setas para cima e para baixo. As regras são executadas de cima para baixo.',
   'autoSelect.patterns': 'Padrões de nome',
+  targetsUnsaved: 'A predefinição foi salva, mas “Padrão para” não.',
+  targetsUnsavedReason: 'A predefinição foi salva, mas “Padrão para” não: {reason}',
+  deleteLayered: 'Ela também deixa de ser padrão em todos os lugares. As tarefas que já a usam continuam em execução.',
+  deleteRefused: 'Não foi excluída: não foi possível removê-la dos padrões.',
+  deleteRefusedReason: 'Não foi excluída: não foi possível removê-la dos padrões ({reason}).',
+  presetIdExample: 'ID, por exemplo terse. Não pode ser alterado depois.',
+  'preview.text': 'Texto do prompt',
+  duplicate: 'Duplicar',
+  copyName: '{name} (cópia)',
 } satisfies Record<PromptPresetKey, string>

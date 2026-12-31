@@ -9,7 +9,8 @@ import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { DefaultTargetsEditor } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
+import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   PromptPresetScope, PromptRule, PromptRuleKind, PromptTemplateSelector,
 } from '@deepseek-ai/dsh-prompt-presets/types'
@@ -41,6 +42,12 @@ export interface PromptPresetPageInjected {
   select: (id: string) => void
   /** Open the page of a new preset. */
   beginCreate: () => void
+  /** 以一个预设的内容打开新预设的页面。 */
+  duplicate: (id: string, name: string) => void
+  /** 修改打开的预设在哪些层作为默认值；与预设一起保存。 */
+  changeTargets: DefaultTargetsEditor['change']
+  /** 放弃这些改动，并重新读取各层。 */
+  reloadTargets: () => void
   /** Return to the list, asking first when the draft has unsaved edits. */
   closeEditor: () => void
   /** Give up the staged edits after asking; a new preset closes. */
@@ -96,6 +103,7 @@ export interface PromptPresetPageInjected {
 export type PromptPresetPageProps =
   PropsRuntime<'library.page'>
   & PropsLocale<'settings.promptPreset'>
+  & PropsRenderFactories
   & InjectFace<PromptPresetPageInjected>
 
 /** Props every part of the page shares: the page props plus the read state. */
@@ -185,14 +193,15 @@ function LeaveDialog({ state, confirmSwitch, cancelSwitch, t }: PagePartProps): 
 function DeleteDialog({ state, confirmDelete, remove, t }: PagePartProps): ReactNode {
   const dismiss = useCallback((): void => { confirmDelete(null) }, [confirmDelete])
   const confirm = useCallback((): void => { void remove() }, [remove])
-  const id = state.pendingDelete
+  const { pendingDelete: id, deleteRefused } = state
   if (id === null) return null
+  const refusal = deleteRefused?.reason === undefined ? t('deleteRefused') : t('deleteRefusedReason', { reason: deleteRefused.reason })
   return (
     <Modal
       open
       onClose={dismiss}
       title={t('deleteTitle', { name: state.rows.find(row => row.promptPreset === id)?.name ?? id })}
-      description={t('deleteDescription')}
+      description={t(state.layeredDefaults ? 'deleteLayered' : 'deleteDescription')}
       closeLabel={t('cancel')}
       footer={(
         <>
@@ -202,6 +211,8 @@ function DeleteDialog({ state, confirmDelete, remove, t }: PagePartProps): React
           </Button>
         </>
       )}
-    />
+    >
+      {deleteRefused === null ? null : <p className={css.error} role="alert">{refusal}</p>}
+    </Modal>
   )
 }

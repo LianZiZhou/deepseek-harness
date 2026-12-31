@@ -3,7 +3,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { PromptPresetInput, PromptPresetRoster, PromptPresetStackItem } from '@deepseek-ai/dsh-prompt-presets/types'
-import { PromptPresetPageController, previewStack } from '../src/client/page-store.ts'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { DefaultTargetsEditor, DefaultTargetsState } from '@deepseek-ai/dsh-client-ui-session-defaults/client'
+import { PromptPresetPageController, previewedPreset, previewStack } from '../src/client/page-store.ts'
 import type { PresetDraft } from '../src/client/preset-model.ts'
 
 const SESSION = SessionId('task')
@@ -663,5 +665,178 @@ describe('the stack a preview applies', () => {
 
   it('applies a draft the roster does not list yet after the others', () => {
     expect(previewStack(draft('new'), [row('a', 0)], ['a']).map(item => item.promptPreset)).toEqual(['a', 'new'])
+  })
+})
+
+/** `ctx.defaultTargets` 的替身，保存的结果按 `saves` 依次给出。 */
+function withTargets(ctx: Context, saves: boolean[] = [], refusal?: { reason?: string }) {
+  const editors: { id: string | undefined; set: (patch: Partial<DefaultTargetsState>) => void }[] = []
+  const saved: string[] = []
+  const forgotten: string[] = []
+  const reverted = vi.fn()
+  const closed = vi.fn()
+  const edit = (kind: 'kit' | 'prompt-preset', id: string | undefined): DefaultTargetsEditor => {
+    const store = createSnapshotStore<DefaultTargetsState>({
+      item: { kind, id: id ?? ':unsaved' }, status: 'ready', view: null, draft: null, dirty: false, saving: false, problem: null,
+    })
+    const set = (patch: Partial<DefaultTargetsState>): void => { store.set({ ...store.getSnapshot(), ...patch }) }
+    editors.push({ id, set })
+    return {
+      store,
+      change: () => { set({ dirty: true }) },
+      revert: () => { reverted(); set({ dirty: false }); return Promise.resolve() },
+      save: (target) => {
+        saved.push(target)
+        const done = saves.shift() ?? true
+        set(done ? { dirty: false } : { problem: { kind: 'failed', reason: 'offline' } })
+        return Promise.resolve(done)
+      },
+      close: closed,
+    }
+  }
+  ctx.provide('defaultTargets', { edit, forget: ({ id }) => { forgotten.push(id); return Promise.resolve(refusal) } })
+  return { editors, saved, forgotten, reverted, closed }
+}
+
+const same = <Value>(value: Value): Value => value
+
+describe('where the open preset is a default', () => {
+  it('creates the preset first and saves its layers second, on the same page', async () => {
+    const { ctx, calls, controller } = bench()
+    const { editors, saved } = withTargets(ctx)
+    await controller.load()
+    expect(controller.store.getSnapshot().layeredDefaults).toBe(true)
+    controller.beginCreate()
+    controller.setId('loud')
+    controller.changeTargets(same)
+    await controller.save()
+    expect(calls).toContain('create:loud')
+    expect(saved).toEqual(['loud'])
+    expect(controller.store.getSnapshot()).toMatchObject({ targetsUnsaved: false, targets: { dirty: false }, notice: { kind: 'created' } })
+    // 保存之后，页面继续编辑同一组层。
+    controller.select('loud')
+    expect(editors.map(({ id }) => id)).toEqual([undefined])
+    controller.dispose()
+  })
+
+  it('keeps the layers that were not saved, and writes only them the next time', async () => {
+    const { ctx, calls, controller } = bench()
+    const { saved } = withTargets(ctx, [false, true])
+    await controller.load()
+    controller.select('shout')
+    controller.setName('Louder')
+    controller.changeTargets(same)
+    await controller.save()
+    expect(controller.store.getSnapshot()).toMatchObject({
+      draft: { dirty: false }, targets: { dirty: true }, targetsUnsaved: true, saving: false, notice: null,
+    })
+    await controller.save()
+    expect(saved).toEqual(['shout', 'shout'])
+    expect(calls.filter(call => call.startsWith('update:'))).toHaveLength(1)
+    expect(controller.store.getSnapshot()).toMatchObject({ targetsUnsaved: false, notice: { kind: 'saved' } })
+  })
+
+  it('does not write the layers after the Host refused the preset', async () => {
+    const { ctx, controller } = bench({ conflict: true })
+    const { saved } = withTargets(ctx)
+    await controller.load()
+    controller.select('shout')
+    controller.setName('Louder')
+    controller.changeTargets(same)
+    await controller.save()
+    expect(saved).toEqual([])
+    expect(controller.store.getSnapshot()).toMatchObject({ saveConflict: true, targets: { dirty: true } })
+  })
+
+  it('asks before leaving changed layers, and reads them again when they are given up', async () => {
+    const { ctx, controller } = bench()
+    const { editors, reverted, closed } = withTargets(ctx)
+    await controller.load()
+    controller.select('shout')
+    controller.changeTargets(same)
+    controller.close()
+    expect(controller.store.getSnapshot().pendingSwitch).toEqual({ to: null })
+    controller.cancelSwitch()
+    controller.discard()
+    controller.confirmSwitch()
+    expect(reverted).toHaveBeenCalledOnce()
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: { id: 'shout' }, targets: { dirty: false } })
+    controller.close()
+    expect(closed).toHaveBeenCalledOnce()
+    // 关闭之后，这些层的变化不再进入页面。
+    editors[0]?.set({ dirty: true })
+    expect(controller.store.getSnapshot()).toMatchObject({ draft: null, targets: null })
+  })
+
+  it('accepts no change to the layers during a save, and has none without the plugin', async () => {
+    const { ctx, controller } = bench()
+    withTargets(ctx)
+    await controller.load()
+    controller.select('shout')
+    controller.store.set({ ...controller.store.getSnapshot(), saving: true })
+    controller.changeTargets(same)
+    expect(controller.store.getSnapshot().targets?.dirty).toBe(false)
+
+    const plain = bench().controller
+    await plain.load()
+    plain.select('shout')
+    plain.changeTargets(same)
+    plain.reloadTargets()
+    expect(plain.store.getSnapshot()).toMatchObject({ layeredDefaults: false, targets: null, targetsUnsaved: false })
+  })
+
+  it('removes a preset from the layers before deleting it, and keeps it when that fails', async () => {
+    const { ctx, calls, controller } = bench()
+    const { forgotten } = withTargets(ctx, [], { reason: 'offline' })
+    await controller.load()
+    controller.confirmDelete('shout')
+    await controller.remove()
+    expect(forgotten).toEqual(['shout'])
+    expect(calls).not.toContain('delete:shout')
+    expect(controller.store.getSnapshot()).toMatchObject({ pendingDelete: 'shout', deleting: false, deleteRefused: { reason: 'offline' } })
+    controller.confirmDelete(null)
+    expect(controller.store.getSnapshot().deleteRefused).toBeNull()
+  })
+})
+
+describe('a copy of a preset', () => {
+  it('opens as a new preset under an unused id', async () => {
+    const { change, controller } = bench()
+    change([SHOUT, { ...SHOUT, promptPreset: 'shout-copy' }], 3)
+    await controller.load()
+    controller.duplicate('shout', 'Shout copy')
+    expect(controller.store.getSnapshot().draft).toMatchObject({
+      id: 'shout-copy-2', name: 'Shout copy', creating: true, dirty: true, rules: [{ rule: { kind: 'append', text: 'BE LOUD.' } }],
+    })
+    // 未保存的副本不会被另一个副本换掉。
+    controller.duplicate('shout-copy', 'Other')
+    expect(controller.store.getSnapshot().draft?.name).toBe('Shout copy')
+  })
+})
+
+describe('the preset a result is asked for', () => {
+  const DRAFT: PresetDraft = {
+    id: 'shout', name: 'Shout', description: '', rules: [], autoModels: 'deepseek-*', autoScopes: ['main'], exclusive: false,
+    match: [{ vendor: 'anthropic' }], revision: 3, creating: false, dirty: true,
+  }
+
+  it('holds the draft with the stored order and switch', () => {
+    expect(previewedPreset([{ ...SHOUT, enabled: false, order: 4 }], DRAFT, 'New')).toEqual({
+      id: 'shout',
+      document: {
+        name: 'Shout', rules: [], enabled: false, order: 4, exclusive: false,
+        autoSelect: { models: ['deepseek-*'], scopes: ['main'] }, match: [{ vendor: 'anthropic' }],
+      },
+    })
+  })
+
+  it('leaves out what the Host would refuse', () => {
+    const unfinished: PresetDraft = {
+      ...DRAFT, creating: true, name: ' ', autoScopes: [], match: [{ vendor: 'anthropic', version: 'five' }],
+      rules: [{ key: 'a', rule: { kind: 'append', text: '' } }],
+    }
+    expect(previewedPreset([SHOUT], unfinished, 'New')).toEqual({
+      id: 'new-preset', document: { name: 'New', rules: [{ kind: 'append', text: '', enabled: false }], exclusive: false },
+    })
   })
 })
