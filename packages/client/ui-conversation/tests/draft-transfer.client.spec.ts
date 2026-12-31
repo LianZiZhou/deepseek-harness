@@ -20,6 +20,26 @@ describe('moveDraft', () => {
     expect(holdsDraft(from)).toBe(false)
   })
 
+  it('replaces placed text in the target and never moves placed text out of the source', () => {
+    const from = new FakeDraftShell('mine')
+    const to = new FakeDraftShell('placed')
+    to.placed = 'placed'
+    expect(holdsDraft(to)).toBe(false)
+    expect(moveDraft(to, from, vi.fn())).toBe('nothing')
+    expect(moveDraft(from, to, vi.fn())).toBe('moved')
+    expect([from.draftSnapshot.text, to.draftSnapshot.text]).toEqual(['', 'mine'])
+  })
+
+  it('moves the attachments beside placed text and leaves the text', () => {
+    const from = new FakeDraftShell('placed', ['f1'])
+    from.placed = 'placed'
+    const to = new FakeDraftShell('also placed')
+    to.placed = 'also placed'
+    expect(moveDraft(from, to, vi.fn())).toBe('moved')
+    expect([from.draftSnapshot.text, to.draftSnapshot.text]).toEqual(['placed', 'also placed'])
+    expect(to.attachmentIds).toEqual(['f1'])
+  })
+
   it('moves attachments alone without touching the target text', () => {
     const from = new FakeDraftShell('', ['f1'])
     const to = new FakeDraftShell()

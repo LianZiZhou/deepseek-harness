@@ -1,6 +1,7 @@
 /** 本设备保存的全部草稿：一个随本页和其他标签页变化的列表，以及删除操作。 */
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { DraftSnapshot } from '../contract/draft-editor.ts'
 import type { DraftAttachmentId } from '../contract/input.ts'
 import { isDraftFrozen } from '../draft.ts'
 import { clearStoredDraft, isConversationKey, listStoredDrafts, type StoredDraft } from '../stores.ts'
@@ -17,6 +18,8 @@ export interface SavedDraft extends StoredDraft {
 export interface DraftLibraryPorts {
   /** 查询已有的输入 shell，不新建。 */
   readonly live: (id: SessionId) => DraftShell | undefined
+  /** 判断保存的文字是否是放进输入框、用户还没有碰过的。 */
+  readonly isPlacedText: (id: SessionId, draft: DraftSnapshot) => boolean
   readonly releaseAttachment: (id: DraftAttachmentId) => void
 }
 
@@ -29,9 +32,9 @@ export class DraftLibrary implements ObservableSnapshot<readonly SavedDraft[]> {
   /** @param ports - 输入 shell 的查询和附件释放。 */
   constructor(private readonly ports: DraftLibraryPorts) {}
 
-  /** @returns 当前全部非空草稿；没有变化时返回同一个数组。 */
+  /** @returns 用户当前的全部非空草稿；没有变化时返回同一个数组。 */
   getSnapshot(): readonly SavedDraft[] {
-    this.cached ??= listStoredDrafts().map((draft) => {
+    this.cached ??= listStoredDrafts().filter(({ sessionId, draft }) => !this.ports.isPlacedText(sessionId, draft)).map((draft) => {
       const live = this.ports.live(draft.sessionId)?.snapshot
       return { ...draft, attachments: live?.attachmentIds.length ?? 0, sending: live !== undefined && isDraftFrozen(live.phase) }
     })

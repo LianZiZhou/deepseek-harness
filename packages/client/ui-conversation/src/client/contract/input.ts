@@ -6,6 +6,7 @@
  * Draft text and reference chips live in the shell's Lexical editor; the machine
  * here owns submission state (phase, claim, attempt).
  */
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandClaim, ConsumeTokenRequest, PickOutcome, SubmitAttachment, SubmitOutcome } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -203,6 +204,13 @@ export interface SessionInputResolver {
    * @throws when binding is not the currently retained Session generation.
    */
   requestDraftInitialization(binding: SessionBinding, options: DraftInitializationOptions): DraftInitializationResult
+  /**
+   * 登记一个来源，说明它往各 Session 的输入框里放过什么文字。草稿与这段文字完全相同时不算用户的草稿：
+   * 它不会被移动或接管，不出现在 Drafts 页，也不妨碍输入框接收另一份草稿。
+   * @param read - 返回来源放进该 Session、用户还没有碰过的文字；没有时返回 undefined。每次判断都会调用。
+   * @returns 取消登记的函数；之后这段文字按用户的草稿处理。
+   */
+  registerPlacedText(read: (sessionId: SessionId) => string | undefined): () => void
 }
 
 /** Initial text for a target Session; attachments remain under their existing owner. */

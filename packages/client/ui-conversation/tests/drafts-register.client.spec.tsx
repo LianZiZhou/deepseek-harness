@@ -39,7 +39,7 @@ async function bench() {
   const preferences = new DraftPreferences(
     { separateWorkspaceDrafts: setting(false), confirmDraftRemoval: setting(true) }, stubConfigForm<ConversationSettings>().scope,
   )
-  const library = new DraftLibrary({ live: () => undefined, releaseAttachment: vi.fn() })
+  const library = new DraftLibrary({ live: () => undefined, isPlacedText: () => false, releaseAttachment: vi.fn() })
   const openSession = vi.fn()
   const feature = await runtime.mount({
     inject: ['slots', 'locale'], apply: (ctx) => { registerDraftsSection(ctx, { library, preferences, openSession }) },
