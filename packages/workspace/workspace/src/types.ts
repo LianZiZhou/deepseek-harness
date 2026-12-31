@@ -37,8 +37,20 @@ export interface WorkspaceGroupMembership {
   readonly workspaces: readonly WorkspaceGroupWorkspace[]
 }
 
+/** 一个工作区分组和它登记的工作区，不检查目录是否可用。 */
+export interface WorkspaceGroupSummary {
+  readonly id: WorkspaceGroupId
+  readonly title: string
+  readonly workspaceIds: readonly WorkspaceId[]
+}
+
 /** 可选的分组查询。每次操作都应重新读取，不能复用之前的授权。 */
 export interface WorkspaceGroups {
+  /**
+   * 列出全部分组。
+   * @returns 按侧栏次序排列的分组；一个工作区最多出现在一个分组里。
+   */
+  list(): readonly WorkspaceGroupSummary[]
   /**
    * 仅用于发现委派工具，不替代执行时的成员和目录核实。
    * @param sessionId - 当前会话。

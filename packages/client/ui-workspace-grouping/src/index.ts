@@ -127,6 +127,9 @@ export function apply(ctx: Context, config: Config): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   ctx.inject(['workspaceRegistry'], (child) => {
     const groups: WorkspaceGroups = {
+      list: () => normalizeGroups(config.groups.get()).map(({ id, title, workspaceIds }) => ({
+        id: brandString<WorkspaceGroupId>(id), title, workspaceIds: workspaceIds.map(member => brandString<WorkspaceId>(member)),
+      })),
       offersDelegation(id) {
         const selection = select(child, config, { kind: 'session', id }, true)
         return selection !== undefined && selection.group.workspaceIds.some(peer =>

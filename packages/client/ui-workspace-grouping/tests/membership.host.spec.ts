@@ -108,6 +108,15 @@ describe('workspace group membership', () => {
     expect(await service.forSession(SessionId('unknown'))).toBeUndefined()
   })
 
+  it('lists every group with its workspaces, counting a repeated workspace once', async () => {
+    const { service, update } = await setup()
+    update([group, { id: 'other', title: 'Other', workspaceIds: [back, 'outside'] }])
+    expect(service.list()).toEqual([
+      { id: 'team', title: group.title, workspaceIds: [front, back] },
+      { id: 'other', title: 'Other', workspaceIds: ['outside'] },
+    ])
+  })
+
   it('uses only the first listing, follows moves and deletion, and rejects missing or redirected directories', async () => {
     const { service, update, rows, root } = await setup()
     const other = { id: 'other', title: 'Other', workspaceIds: [back, 'outside', 'missing'] }

@@ -50,6 +50,7 @@ async function setup() {
   const archivedSessionIds: SessionId[] = []
   const owner = (id: SessionId) => group.workspaces.find(item => item.sessionIds.includes(id))
   ctx.provide('workspaceGroups', {
+    list: () => [],
     offersDelegation: id => group.collaboration && !!owner(id),
     async forSession(id) {
       const source = owner(id)
