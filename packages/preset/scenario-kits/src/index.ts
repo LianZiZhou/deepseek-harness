@@ -3,13 +3,16 @@
  * server lists that a Session starts with, chosen per Session and defaulted per project.
  *
  * A kit owns no capability of its own. Applying one records the kit and its expansion in the Session log, then hands
- * each part to the service that owns it: the Agent preset to `ctx.agentPresets` (blank Sessions only), the prompt
- * templates to `ctx.promptPresets` as Session toggles, and the Skill and MCP server lists to `ctx.capabilityLibrary`
- * as a Session layer above the project overrides.
+ * each part to the service that owns it: the Agent preset to `ctx.agentPresets` and the permission and model to theirs
+ * (blank Sessions only), the prompt templates to `ctx.promptPresets` as additions to the matched ones, and the Skill and
+ * MCP server lists to `ctx.capabilityLibrary` as a Session layer above the project overrides.
+ *
+ * 新会话的默认套件可以交给另一个插件决定，见 {@link ScenarioKitStore.driveDefaults}。
  * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-scenario-kits
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -23,13 +26,14 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-permission-presets'
-import type {} from '@deepseek-ai/dsh-prompt-presets'
+import type { PromptTemplateDefaults } from '@deepseek-ai/dsh-prompt-presets'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-cmdline'
 // Type-only: the Loader's Fiber.entry and `loader/volatile-update` merges.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type { DefaultKitDriver, DrivenKits } from './driver.ts'
 import { errorText } from './errors.ts'
 import { expandKit } from './expand.ts'
 import { planImport } from './importing.ts'
@@ -51,12 +55,13 @@ import type {
   ScenarioKitPreview,
   ScenarioKitProjectDefault,
   ScenarioKitProjectDefaultRequest,
-  ScenarioKitRecord,
   ScenarioKitRoster,
   ScenarioKitRow,
   ScenarioKitSessionState,
+  ScenarioKitState,
 } from './types.ts'
 
+export type * from './driver.ts'
 export type * from './types.ts'
 export { expandKit } from './expand.ts'
 export { SHARED_DEFAULT_PATH, SHARED_DEFAULT_VERSION } from './project-default.ts'
@@ -135,7 +140,9 @@ export default class ScenarioKitStore extends TypertRemoteService {
   /** One queue of kit changes per Session. */
   private readonly switches = new Map<string, Promise<unknown>>()
   /** Reads each Session's recorded kit; assigned before the service starts. */
-  private projection!: ProjectionHandle<ScenarioKitRecord>
+  private projection!: ProjectionHandle<ScenarioKitState>
+  /** 决定默认套件的插件；没有时本包为新会话应用项目的默认套件。 */
+  private driver: DefaultKitDriver | undefined
 
   /**
    * @param ctx - the owning plugin context.
@@ -178,6 +185,38 @@ export default class ScenarioKitStore extends TypertRemoteService {
     this.selfCtx.inject(['capabilityLibrary'], (child) => {
       child.effect(() => child.capabilityLibrary.registerSessionLayer(session => this.capabilityLayer(session)))
     })
+    this.selfCtx.inject(['promptPresets'], (child) => {
+      child.effect(() => child.promptPresets.registerDefaultsSource(session => this.templatesOf(session)))
+    })
+  }
+
+  /**
+   * 由另一个插件决定新会话的默认套件。登记期间本包不再为新会话应用项目的默认套件，也不向会话提供模板；
+   * 会话的模式、权限、模型和模板都由驱动方写入。各工作区在本机的默认套件改由驱动方保存。
+   * @param driver - 驱动方提供的操作。
+   * @returns 驱动方使用的操作；调用其中的 `dispose` 收回控制。
+   * @throws Error 已经有驱动方时。
+   */
+  driveDefaults(driver: DefaultKitDriver): DrivenKits {
+    if (this.driver !== undefined) {
+      throw /* plain-error: composition invariant; callers do not branch on a code */ new Error('scenario-kits: another plugin already drives the default kits')
+    }
+    this.driver = driver
+    return {
+      dispose: () => { if (this.driver === driver) this.driver = undefined },
+      expansions: draft => this.kits.expandAll(draft),
+      inspect: (expansion, workspaceId) => this.referents.inspect(expansion, workspaceId),
+      blocking: (expansion, workspaceId) => this.referents.blocking(expansion, workspaceId),
+      recordOf: session => this.projection.stateOf(session),
+      recordDefault: (agent, kit, options) => this.enqueue(agent.session, () => this.recordDefault(agent, kit, options.withoutPermission)),
+      sharedDefault: async (workspaceId) => {
+        const directory = workspaceDirectory(this.selfCtx, workspaceId)
+        return directory === undefined ? undefined : readSharedDefault(directory)
+      },
+      privateDefaults: () => this.kits.projectDefaults,
+      clearPrivateDefaults: () => this.kits.clearProjectDefaults(),
+      capabilityLayer: expansion => this.layerOf(expansion),
+    }
   }
 
   /**
@@ -249,13 +288,14 @@ export default class ScenarioKitStore extends TypertRemoteService {
   }
 
   /**
-   * Delete one user kit and clear every private project default that names it.
+   * Delete one user kit and clear every private default that names it, including those a defaults driver stores.
    * @param kit - the kit id.
    * @throws RemoteError `scenario-kit/not-found`, `scenario-kit/read-only`, `scenario-kit/in-use`, or `scenario-kit/conflict`.
    */
   @Remote('deleteKit')
   async deleteKit(kit: string): Promise<void> {
     await this.kits.delete(kit)
+    await this.driver?.forgetKit(kit)
   }
 
   /**
@@ -273,7 +313,8 @@ export default class ScenarioKitStore extends TypertRemoteService {
       this.selfCtx.emit('scenario-kit/changed')
       return
     }
-    await this.kits.setProjectDefault(String(workspaceId), kit)
+    if (this.driver === undefined) await this.kits.setProjectDefault(String(workspaceId), kit)
+    else await this.driver.setWorkspaceKit(workspaceId, kit)
   }
 
   /**
@@ -337,6 +378,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     return {
       kit: record.kit,
       expansion: record.expansion,
+      chosen: record.chosen,
       ...workspaceId === undefined ? {} : { workspaceId },
       ...projectDefault === undefined ? {} : { projectDefault },
     }
@@ -345,8 +387,8 @@ export default class ScenarioKitStore extends TypertRemoteService {
   /**
    * Apply a kit to one Session, or clear it with `null`. The Session records the kit and its expansion; a blank
    * Session is composed under the kit's Agent preset and takes its permission, model, and reasoning effort; the kit's
-   * prompt templates are turned on in the Session and the previous kit's templates are handed back to model matching;
-   * the Skill and MCP server lists replace the previous kit's Session layer. A Session that has started keeps its Agent
+   * prompt templates replace the previous kit's beside the matched ones; the Skill and MCP server lists replace the
+   * previous kit's Session layer. A Session that has started keeps its Agent
    * preset, permission, model, and effort, and its model is told which listed items changed. A model or effort the
    * provider does not offer is skipped and reported in the result.
    * @param agent - the Session's live Agent, resolved from the wire identity.
@@ -356,11 +398,13 @@ export default class ScenarioKitStore extends TypertRemoteService {
    */
   @Remote('apply')
   apply(agent: Agent, kit: string | null): Promise<ScenarioKitApplyResult> {
-    return this.enqueue(agent.session, () => this.applyNow(agent, kit))
+    const work = (): Promise<ScenarioKitApplyResult> =>
+      this.enqueue(agent.session, () => this.applyNow(agent, kit, kit === null ? null : this.kits.expand(kit), 'user'))
+    return this.driver === undefined ? work() : this.driver.change(agent, work)
   }
 
   private async applyNow(
-    agent: Agent, kit: string | null, expansion = kit === null ? null : this.kits.expand(kit),
+    agent: Agent, kit: string | null, expansion: ScenarioKitExpansion | null, origin: 'user' | 'default',
   ): Promise<ScenarioKitApplyResult> {
     const session = agent.session
     if (kit !== null && expansion !== null) {
@@ -373,31 +417,38 @@ export default class ScenarioKitStore extends TypertRemoteService {
     }
     const previous = this.projection.stateOf(session)
     const blank = this.isBlank(session)
-    session.append('scenario-kit/applied', { kit, expansion })
+    session.append('scenario-kit/applied', { kit, expansion, origin })
     const writer = { ctx: this.selfCtx, referents: this.referents, isBlank: (target: Agent) => this.isBlank(target.session) }
     const fields = await writeFields(writer, agent, expansion)
-    await this.applyTemplates(agent, previous.expansion, expansion)
+    await this.dropTemplateToggles(agent, previous)
+    // 有驱动方时，它在这次操作之后按各层重新解析模板。
+    if (this.driver === undefined) await this.selfCtx.get('promptPresets')?.refreshSession(session)
     const notify = blank ? [] : listedRefs(previous.expansion, expansion)
     await this.selfCtx.get('capabilityLibrary')?.refreshSession(session, notify)
     return { kit, expansion, ...fields }
   }
 
-  private async applyTemplates(agent: Agent, previous: ScenarioKitExpansion | null, next: ScenarioKitExpansion | null): Promise<void> {
+  /** 较早的版本把套件的模板记录为手动打开的模板；换套件时移除上一个套件留下的这些开关。 */
+  private async dropTemplateToggles(agent: Agent, { templateToggles, expansion }: ScenarioKitState): Promise<void> {
     const store = this.selfCtx.get('promptPresets')
-    if (store === undefined) return
+    if (!templateToggles || expansion === null || store === undefined) return
     const stored = new Set(store.list().presets.map(row => row.promptPreset))
-    const wanted = next?.promptTemplates ?? []
-    for (const id of previous?.promptTemplates ?? []) {
-      if (!wanted.includes(id) && stored.has(id)) await store.toggle(agent, id, 'auto')
-    }
-    for (const id of wanted) await store.toggle(agent, id, 'on')
+    for (const id of expansion.promptTemplates) if (stored.has(id)) await store.toggle(agent, id, 'auto')
   }
 
-  /** Apply the project default kit to a new blank top-level Session that recorded no kit choice. */
+  /** 会话记录的套件添加的模板；默认套件由驱动方决定时，模板也由驱动方提供。 */
+  private templatesOf(session: Session): PromptTemplateDefaults | undefined {
+    const { expansion } = this.projection.stateOf(session)
+    if (this.driver !== undefined || expansion === null) return undefined
+    return { mode: 'append', templates: expansion.promptTemplates }
+  }
+
+  /** Apply the project default kit to a new blank top-level Session that recorded no kit. */
   private async stampDefault(agent: Agent): Promise<void> {
     const session = agent.session
-    if (session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) return
-    if (this.projection.stateOf(session).chosen || !this.isBlank(session)) return
+    if (this.driver !== undefined || session.header.origin === 'subagent' || (session.header.delegationDepth ?? 0) > 0) return
+    const { kit: recorded, chosen } = this.projection.stateOf(session)
+    if (recorded !== null || chosen || !this.isBlank(session)) return
     const workspaceId = await this.workspaceOf(session)
     if (workspaceId === undefined) return
     const projectDefault = await this.projectDefaultOf(workspaceId)
@@ -407,7 +458,20 @@ export default class ScenarioKitStore extends TypertRemoteService {
       this.selfCtx.logger.warn(`scenario-kits: the ${layer} default kit "${kit}" of Workspace "${workspaceId}" is not stored`)
       return
     }
-    await this.applyNow(agent, kit, layer === 'shared' ? withoutPermission(this.kits.expand(kit)) : undefined)
+    const expansion = this.kits.expand(kit)
+    await this.applyNow(agent, kit, layer === 'shared' ? withoutPermission(expansion) : expansion, 'default')
+  }
+
+  /** 为空白会话记录驱动方选出的默认套件；用户已经选过、会话已经开始或记录没有变化时不写入。 */
+  private async recordDefault(agent: Agent, kit: string | null, dropPermission: boolean): Promise<void> {
+    const { session } = agent
+    const previous = this.projection.stateOf(session)
+    if (previous.chosen || !this.isBlank(session)) return
+    const stored = kit === null ? null : this.kits.expand(kit)
+    const expansion = stored !== null && dropPermission ? withoutPermission(stored) : stored
+    if (previous.kit === kit && isDeepStrictEqual(previous.expansion, expansion)) return
+    session.append('scenario-kit/applied', { kit, expansion, origin: 'default' })
+    await this.selfCtx.get('capabilityLibrary')?.refreshSession(session, [])
   }
 
   /** The capability-library layer of one Session: its own recorded kit, else its delegating parent's. */
@@ -417,8 +481,10 @@ export default class ScenarioKitStore extends TypertRemoteService {
       ? this.selfCtx.sessions.get(session.header.parentSession)
       : undefined
     if (expansion === null && parent !== undefined) expansion = this.projection.stateOf(parent).expansion
-    if (expansion === null) return undefined
-    const { skills, mcp } = expansion
+    return expansion === null ? undefined : this.layerOf(expansion)
+  }
+
+  private layerOf({ skills, mcp }: ScenarioKitExpansion): CapabilitySessionLayer {
     const { alwaysOn } = this.config
     return {
       ...skills === undefined ? {} : { skills: sessionList(skills, alwaysOn.skills) },
@@ -461,7 +527,8 @@ export default class ScenarioKitStore extends TypertRemoteService {
 
   /** A project's default kit: the private layer, else the shared file. */
   private async projectDefaultOf(workspaceId: WorkspaceId): Promise<ScenarioKitProjectDefault | undefined> {
-    const own = this.kits.projectDefaults[String(workspaceId)]
+    const own = this.driver === undefined ? this.kits.projectDefaults[String(workspaceId)] : this.driver.workspaceKit(workspaceId)
+    if (own === '') return undefined
     if (own !== undefined) return { kit: own, layer: 'private' }
     const directory = workspaceDirectory(this.selfCtx, workspaceId)
     const shared = directory === undefined ? undefined : await readSharedDefault(directory)

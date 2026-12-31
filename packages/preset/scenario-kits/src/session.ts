@@ -8,15 +8,18 @@
 
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
-import type { ScenarioKitExpansion, ScenarioKitRecord } from './types.ts'
+import type { ScenarioKitExpansion, ScenarioKitRecord, ScenarioKitState } from './types.ts'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /**
      * The Session's scenario kit changed: the kit id and its expansion, or `null` for both when the Session runs no
      * kit from now on. Log-only and accepted at any point.
+     *
+     * `origin` 说明套件由用户在会话里选择，还是来自默认值。没有 `origin` 的旧记录视为用户选择；
+     * 写下它们的版本还把套件的模板记录为会话里手动打开的模板。
      */
-    'scenario-kit/applied': { kit: string | null; expansion: ScenarioKitExpansion | null }
+    'scenario-kit/applied': { kit: string | null; expansion: ScenarioKitExpansion | null; origin?: 'user' | 'default' }
   }
 }
 
@@ -34,20 +37,28 @@ const expansionSchema: z.ZodType<ScenarioKitExpansion> = z.object({
   mcp: list.exactOptional(),
 }).readonly()
 
-const recordSchema: z.ZodType<ScenarioKitRecord> = z.object({
+const recordFields = {
   kit: z.union([z.string(), z.null()]),
   expansion: z.union([expansionSchema, z.null()]),
   chosen: z.boolean(),
-}).readonly()
+}
 
-const NONE: ScenarioKitRecord = { kit: null, expansion: null, chosen: false }
+const recordSchema: z.ZodType<ScenarioKitRecord> = z.object(recordFields).readonly()
+
+const stateSchema: z.ZodType<ScenarioKitState> = z.object({ ...recordFields, templateToggles: z.boolean() }).readonly()
+
+const NONE: ScenarioKitState = { kit: null, expansion: null, chosen: false, templateToggles: false }
 
 /** The kit a Session runs, advanced by each `scenario-kit/applied` record. */
 export const scenarioKitProjectionDefinition = {
   key: 'scenarioKit',
-  stateSchema: recordSchema,
+  stateSchema,
   init: () => NONE,
-  apply: (state, event) => event.type === 'scenario-kit/applied' ? { kit: event.data.kit, expansion: event.data.expansion, chosen: true } : state,
-  wire: { viewSchema: recordSchema, view: state => state },
-  stateVersion: 1,
-} satisfies ProjectionDefinition<'scenarioKit', ScenarioKitRecord>
+  apply: (state, event) => {
+    if (event.type !== 'scenario-kit/applied') return state
+    const { kit, expansion, origin } = event.data
+    return { kit, expansion, chosen: origin !== 'default', templateToggles: origin === undefined }
+  },
+  wire: { viewSchema: recordSchema, view: ({ kit, expansion, chosen }) => ({ kit, expansion, chosen }) },
+  stateVersion: 2,
+} satisfies ProjectionDefinition<'scenarioKit', ScenarioKitState>

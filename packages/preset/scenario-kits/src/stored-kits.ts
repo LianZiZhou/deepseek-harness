@@ -89,6 +89,20 @@ export class StoredKits {
   }
 
   /**
+   * 展开全部已保存的套件。
+   * @param draft - 代替或补充已保存套件的草稿，按保存时的规则校验。
+   * @returns 展开结果，以套件 id 为键；不能展开的套件不列出。
+   * @throws RemoteError `scenario-kit/invalid`，草稿不可用时。
+   */
+  expandAll(draft?: { readonly kit: string; readonly document: ScenarioKit }): Readonly<Record<string, ScenarioKitExpansion>> {
+    const kits = draft === undefined ? this.all : { ...this.all, [draft.kit]: this.parse(draft.kit, draft.document) }
+    return Object.fromEntries(Object.keys(kits).flatMap((kit) => {
+      const expansion = expandKit(kits, kit)
+      return expansion === undefined ? [] : [[kit, expansion]]
+    }))
+  }
+
+  /**
    * 校验并保存一个套件。
    * @param kit - 套件 id。
    * @param document - 完整的套件文档。
@@ -139,6 +153,17 @@ export class StoredKits {
   }
 
   /**
+   * 清除用户为各工作区设置的、在本机的默认套件；部署提供的保持不变，没有可清除的时不写入。
+   * @throws RemoteError `scenario-kit/read-only` 或 `scenario-kit/conflict`。
+   */
+  async clearProjectDefaults(): Promise<void> {
+    const inherited = this.base().projectDefaults ?? {}
+    const workspaces = Object.entries(this.projectDefaults).flatMap(([id, kit]) => inherited[id] === kit ? [] : [id])
+    const [first] = workspaces
+    if (first !== undefined) await this.write(first, workspaces.map(unsetDefault))
+  }
+
+  /**
    * 说明已保存的套件或本机的默认套件为什么不可用。
    * @returns 原因；全部可用时为 undefined。
    */
@@ -159,8 +184,12 @@ export class StoredKits {
    * @returns the ids.
    */
   deploymentIds(): ReadonlySet<string> {
-    const base = this.descriptor()?.base as { kits?: Record<string, unknown> } | undefined
-    return new Set(Object.keys(base?.kits ?? {}))
+    return new Set(Object.keys(this.base().kits ?? {}))
+  }
+
+  /** 部署提供的一层设置。 */
+  private base(): { kits?: Record<string, unknown>; projectDefaults?: Record<string, string> } {
+    return this.descriptor()?.base ?? {}
   }
 
   private parse(kit: string, document: ScenarioKit): ScenarioKit {

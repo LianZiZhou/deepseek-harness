@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-31-scenario-kit-defaults.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-31-scenario-kit-defaults.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-31-scenario-kit-defaults:
+  en: 2d18a5a7518a3b47
+  zh: ecf3bb3c2d2090c4
+/2026-12-31-scenario-kit-defaults/summary:
+  en: c61cf71c99aa2636
+  zh: ec72863c510a90ce
+/2026-12-31-scenario-kit-defaults/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-31-scenario-kit-defaults/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-31-scenario-kit-defaults/compatibility:
+  en: 51ea1650aa4025a0
+  zh: d5ad2dd84b3a319c
+/2026-12-31-scenario-kit-defaults/verification:
+  en: 2a15c1eae71fb56b
+  zh: 73880c0ec539bf23
+/2026-12-31-scenario-kit-defaults/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269
