@@ -18,6 +18,7 @@ kind: "package-reference"
 - [Conversation 组装](#conversation-assembly)
 - [已发送用户文本](#sent-user-text)
 - [Shell 与标准 props](#shell-and-standard-props)
+- [未发送的草稿](#unsent-drafts)
 - [临时 composer entry](#temporary-composer-entries)
 - [模型体验](#model-experience)
 - [已知限制与暂缓事项](#known-limitations-and-deferred-work)
@@ -116,7 +117,7 @@ root 作用域的 `conversation.session.header.views.actions` list 有注册项�
 
 已认领的命令是草稿开头的一个原子 chip，认领与该 chip 同生共灭。删除参数和分隔空格不影响认领。光标到达 chip 边缘时，第一次 Backspace 或 Delete 选中整个 chip，再按一次才删除它并释放认领，参数保留为普通文字；按其他键、点击或移动光标会取消选中。在 chip 前插入文字或换行会把它还原为字面 token 并释放认领，撤销会连同认领一起恢复被删除的 chip。持久化的草稿记录 chip 的 token，刷新后命令目录解析出认领即重建 chip；在此之前先编辑了草稿则保留字面 token，Enter 仍会把它作为命令提交。所有命令和语言使用相同规则，包括 `/goal`、`/目标`、`/plan` 和 `/计划`。输入法组合输入期间，命令提示和普通占位文字持续隐藏，直到编辑器提交最终文字且对应输入为空时才重新显示。
 
-工作区选择使用 `uiWorkspace.openWorkspace` 准备目标并提交导航。草稿内容（包括结构化引用）和附件仅在该请求仍为当前请求、且没有在途提交时，通过它的同步准备回调搬移；后续导航、所有者释放或在途提交都会把原草稿留在它的 Session 中。
+工作区选择使用 `uiWorkspace.openWorkspace` 准备目标并提交导航。仅当该请求仍为当前请求时，它的同步准备回调才按[草稿规则](#unsent-drafts)处理草稿；后续导航、所有者释放或在途提交都会把原草稿留在它的 Session 中。
 
 本包占据 root 作用域 `main` 中的 `conversation` key。其 `main.conversation` 外壳将常驻的 `conversation.header` 放在可选 Session 的 `conversation.content` Component Factory 外。未选中 Session 时，头部仍承载根作用域导航；标题、操作和 View 标签保留在严格 Session 子组件中。Factory 拥有共享正文与 Composer，通过其标准 Hook 读取当前 Session，并公开 strict-Session `views` 与 root-scoped `widthControls` 两个局部位置。默认 adapter 渲染现有 `conversation.session` entry，主 occurrence 选择宽度拖拽条；嵌入式 occurrence 可以替换 `views`、省略拖拽条，且不渲染主 Header。每个 occurrence 都传入 `onWorkspaceSelected`，由它决定在 Hero 中选择工作区后做什么。它接收工作区和一个 `adopt` 函数：解析该工作区的空白 Session，用它替换此前显示的 Session，并在同一步、仍保留两个 Session 时以它调用 `adopt`；`adopt` 负责移动草稿。主 occurrence 把这个空白 Session 打开为主 Session，嵌入方可以自己显示它。属主不再需要的选择在不调用 `adopt` 的情况下完成；失败的选择会 reject，由属主报告失败，Hero 回到此前显示的工作区。嵌入式 occurrence 也可以传入 `headline`，用来替换 Hero 的标题与预览徽标。共享正文与 Composer 注册 queue dock 和 Todo dock。Todo dock 在 composer 上方使用共享面板 elevation；其中的行分别以共享 idle、ongoing 与 done 标记表示待处理、进行中与已完成。`ctx.uiSession.provide()` 从同一个 Session binding 物化 Conversation 与 input source，并将 `inputActions` 作为稳定标准 prop 提供。
 
@@ -148,7 +149,7 @@ View 用 `data-conversation-overscroll="none"` 关闭滚动区域的纵向过度
 
 常驻 composer 在无 Session 与有 Session 之间保持挂载。输入空白字符会隐藏占位提示；没有附件的纯空白草稿无法发送。无 Session 时，同一个编辑器表面保持 inert，Workspace picker 连接 blank Session。该表面是 shell 所有的 Lexical 编辑器：引用 chip 是携带 owner 序列化身份的原子 decorator 节点（提交时经 owner codec 展开），已认领的 slash command 是携带认领的行首原子 chip，文件夹文本引用以图标前缀携带文件夹图形，草稿文字和引用语义字段由逐 Session Conversation store 持久化。QueueDock 展示 Session `inbox` 投影中的全部 `next-turn` 行（包含冷状态恢复的消息），并补充 `requestId` 尚未出现在 `next-turn`、`next-step`、`admitting` 或 `settled` 中的本地 `'queued'` 提交回显。其他排队行保留正常展示和操作。Queue 操作通过 scoped `ctx.conversation` service 寻址准确的 queue occurrence；queue 预览使用 [UserText Factory](#sent-user-text)（wire 会话形式折叠为其标签），并按原始附件顺序展示本地或持久化的图片和文件。图片使用缩略图，文件使用紧凑的名称与大小卡片。编辑态在 ui-primitives 的 `InlineEditor` 中展示字面发送文本，因此重新编辑不会丢失换行。正在编辑的排队行在编辑保存前因被 agent（智能体）取走、转为 steering 或被另一个 Client 删除而离开队列时，改动过的文字会移到 composer 草稿末尾，而不会被丢弃；若 composer 拒绝接收这段文字，QueueDock 会报告编辑失败。持久化缩略图通过会话图片 URL 缓存解析。繁忙时 Enter 行为保存在 Host-backed `ui-conversation` settings namespace。 composer 键盘映射经斜杠流水线裁决触发菜单的按键——Tab 确认高亮补全项（可下钻项则下钻），Escape 与 Shift+Tab 离开菜单且不选定——其余按键交给编辑器自身。 在 Apple 平台上，Home 与 End 把光标移到当前视觉行的行首或行末，而不是滚动对话，按住 Shift 时扩展选区；光标紧贴在 quote 左侧时，End 与 Cmd+Right 走同一路径移到该行末尾。 接管键盘的浮层通过 `SessionInput.focus()` 把键盘还回来，该路径走 Lexical 自己的 focus，因此光标回到草稿原来的位置而不是开头。
 
-`SessionInput.recallDraft(text, revising?)` 把文本放回输入框；输入框里已有的非空草稿不会被覆盖，而是移入 `SessionInput.recall` 的暂存列表。QueueDock 在排队消息之后列出暂存草稿，提供恢复与删除操作；暂存草稿在恢复之前不会发送，生命周期与该 Session 的输入框相同。带 `revising` 时，输入框正在修改一条已发送的消息：QueueDock 显示带取消按钮的编辑行，发送时调用 Session 的 `editMessage` 而不是发送新消息，附件和未变化的文本会以输入框提示拒绝。
+`SessionInput.recallDraft(text, revising?)` 把文本放回输入框；输入框里已有的非空草稿不会被覆盖，而是移入 `SessionInput.recall` 的暂存列表。QueueDock 在排队消息之后列出暂存草稿，提供恢复与删除操作，`confirmDraftRemoval` 开启时删除前先确认；暂存草稿在恢复之前不会发送，生命周期与该 Session 的输入框相同。带 `revising` 时，输入框正在修改一条已发送的消息：QueueDock 显示带取消按钮的编辑行，取消同样遵循该设置，发送时调用 Session 的 `editMessage` 而不是发送新消息，附件和未变化的文本会以输入框提示拒绝。
 
 窄屏浏览器设置中，繁忙时 Enter 偏好的标签与控件间距缩小；Windows 和 macOS 桌面窗口保留标准间距。
 
@@ -177,6 +178,20 @@ Send 和 Stop 按钮禁用时不显示提示气泡，轮次在队列为空时结
 初始输入区与底部输入区的附件、发送控件共用 32px 直径及工具栏中心线。
 
 任务面板的标题和任务文字共用一列，通过相同的前导槽对齐，不改变图标绘制。
+
+<a id="unsent-drafts"></a>
+## 未发送的草稿
+
+每个 Session 各有一份草稿，与最后编辑时间一起保存在当前浏览器或桌面应用的本地存储中。`ui-conversation` 设置命名空间中的两个 Host 字段决定如何处理草稿：
+
+| 字段 | 默认值 | 开启 | 关闭 |
+| --- | --- | --- | --- |
+| `separateWorkspaceDrafts` | 关闭 | 选择另一个工作区时，草稿留在原处。 | 草稿连同结构化引用和附件一起移到所选工作区的空白 Session。 |
+| `confirmDraftRemoval` | 开启 | 清空或删除整份草稿前先确认。 | 立即移除草稿。 |
+
+移动绝不替换目标已有的文本或附件：两份草稿都留在原处，输入框上方有一行提示写明先前的草稿留在哪个工作区，点击名称即可打开它。修改或发送草稿、换到别的 Session 或工作区，或关闭提示后，这一行消失。开启 `separateWorkspaceDrafts` 后，打开没有草稿的空白 Session 时，会接管同一工作区另一个未发送 Session 中最近编辑的草稿。主视图每打开一个 Session 只判断一次，因此清空输入框不会带来另一份草稿。已归档、运行中的 Session、子 Session，以及正在发送的草稿都不会成为来源。
+
+设置中的**草稿**页包含这两个开关，并按工作区列出当前浏览器或应用保存的全部草稿，随后是工作区之外的 Session 和已不存在的 Session。每行显示文本开头、Session 标题、最后编辑时间、附件数量，以及 Session 是否已归档、草稿是否正在发送；由不记录编辑时间的版本保存的草稿排在最后。草稿可以搜索和打开，也可以逐份、按组或按勾选复制与删除；按住 Shift 连续勾选，Ctrl/Cmd+A 勾选全部显示的草稿，Escape 先清除搜索，再取消勾选。搜索期间，组的操作只涉及显示出来的草稿。删除只从已保存的 Conversation 状态中移除草稿，并同时清空打开着的输入框；正在发送的草稿会保留，页面会说明保留了几份。列表随本页和其他标签页中的编辑更新。
 
 <a id="temporary-composer-entries"></a>
 ## 临时 composer entry
@@ -258,6 +273,8 @@ selector 必须是 owner currency 的纯函数。非 null 返回值作为 `match
 - **手动继续使用固定产品白名单**——支持的失败码独立于提供方可配置的 `retryableCodes`；修改自动重试策略不会扩展或缩小此操作的范围。即使默认策略不重试 `STREAM_CLOSED`，用户仍可明确发起新轮次。该错误码也可能表示协议违规，因此再次请求不保证能够恢复。
 - **composer 内的毛玻璃只在 Chromium 中验证过**——docked composer 设置 `will-change: transform` 后，Chromium 中后代的 `backdrop-filter` 仍会采样背后的 transcript；WebKit 中的表现尚未验证。
 - **刷新会丢弃草稿附件**——只有在 Session 之间切换时附件才会保留；刷新后重新打开的输入框会提示丢失并请用户重新添加，崩溃时不会有提示。Session 未显示期间，粘贴的图片会把字节保留在内存中。
+- **其他标签页中打开的输入框可能写回草稿**——每个标签页都在内存中保留所打开 Session 的草稿。在本页删除或移走草稿后，仍显示该 Session 的标签页会在下次编辑时把较早的文本重新保存。
+- **移动草稿算作一次编辑**——被移动或接管的草稿以移动的时间为准，而不是最后输入的时间。
 - **文档级文件拖放未经路由**——每个已挂载的附件视图都会处理文档级文件拖放，因此在右侧栏打开可继续的子代理对话时，一次拖放会把文件同时加入两个 composer；只有窗口级粘贴经过单一的粘贴路由。
 - **出错的 Definition 让每次发布都完整回放**——增量 flush 失败后，assembler 回放已加载的完整窗口，以保持视图正确。若某个 Definition 在每次更新中都失败，在其 owner 修复前，每次发布都会回放整个窗口（[Window 更新路径](../../../docs/subsystems/conversation.zh.md#window-update-paths)）。
 - **消息召回按纯文本读取已加载的历史**——只召回已在 Client 事件窗口中的消息，更早的分页加载后才能召回。召回只还原消息的文本块：引用 chip 以 mention 文本出现，quote 以 Markdown 出现，附件不会还原。没有文字的消息（例如只带附件的提交）会被跳过，命令不会产生用户消息，因此两者都不召回。失败的提交从未写入日志，所以不召回，草稿会保留它。
