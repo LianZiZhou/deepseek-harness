@@ -36,6 +36,7 @@ import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, presetDisplayText, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController, chatSettings } from './settings-store.ts'
 import { analyticsMode } from './analytics.ts'
+import { createSessionModes, type SessionModes } from './session-modes.ts'
 import { KitSeat } from './KitSeat.tsx'
 import type { KitSeatInjected } from './KitSeat.tsx'
 import { KitPageController, KitSeatController } from './kit-store.ts'
@@ -43,6 +44,13 @@ import { KitsPage } from './KitsPage.tsx'
 import type { KitPageInjected } from './KitsPage.tsx'
 import * as kitLocales from './kit-locales.ts'
 import type { ScenarioKitKey } from './kit-locales.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** 其他设置页为新会话选择模式时使用的名单和名称。 */
+    sessionModes: SessionModes
+  }
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -63,6 +71,7 @@ export type { KitPageInjected, KitPageProps } from './KitsPage.tsx'
 export type { KitDraft, KitDraftBlocker, KitImportDraft, KitListDraft, KitNotice, KitOption, KitPageState, KitPreviewState, KitSeatState } from './kit-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
+export type { SessionModes } from './session-modes.ts'
 export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
 
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */
@@ -120,6 +129,8 @@ export function apply(ctx: ClientContext): void {
   }
 
   ctx.effect(() => ctx.locale.register('settings.agentPreset', { zh, en, ja, es, fr, de, ru, pt }), 'ui-agent-preset: settings row dictionaries')
+  const disposeModes = ctx.reflect.provide('sessionModes', createSessionModes(controller, ctx.locale.bind('settings.agentPreset')))
+  ctx.effect(() => () => { void disposeModes() }, 'ui-agent-preset: new-session modes service')
 
   ctx.effect(() => {
     // The roster reflects live declarations and the default is a settings field, so

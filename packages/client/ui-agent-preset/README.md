@@ -71,7 +71,7 @@ The result follows every edit without saving it, for the project selected in Lib
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The Host side of this UI plugin saves `ui-agent-preset.chatEnabled` through the [settings service](../../settings/settings/README.md). When the preference is unset, the plugin enables Chat if the session records built-in Chat or the user resumes an imported conversation. The client filters only built-in Chat from the picker and settings cards. A saved or deployed Chat default remains visible. Replacing a saved Chat default preserves the previous choice in the UI preference. Named overrides retain their own visibility.
+The Host side of this UI plugin saves `ui-agent-preset.chatEnabled` through the [settings service](../../settings/settings/README.md). When the preference is unset, the plugin enables Chat if the session records built-in Chat or the user resumes an imported conversation. The client filters only built-in Chat from the picker and settings cards. A saved or deployed Chat default remains visible. Replacing a saved Chat default preserves the previous choice in the UI preference. Named overrides retain their own visibility. `ctx.sessionModes` gives other settings pages the modes a new session can choose, after the same Chat filter, and the localized name of any mode id.
 
 On resume, the plugin treats a session as an import if it has a prior turn and neither a recorded preset nor a `request/header` event. A session blocked before its first model request can also match.
 

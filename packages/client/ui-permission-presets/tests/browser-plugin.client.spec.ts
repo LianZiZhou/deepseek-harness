@@ -198,6 +198,34 @@ async function bench(unary: RemoteTable['unary'] = {}) {
 }
 
 describe('ui-permission browser plugin', () => {
+  it('offers other settings pages the default choices with the shared confirmation', async () => {
+    const b = await bench()
+    const { permissionDefaults } = b.ctx
+    const offered = () => permissionDefaults.catalog.getSnapshot().value!.defaultOptions
+      .map(option => permissionDefaults.choice(option))
+    expect(offered().map(({ id, label, selectable }) => ({ id, label, selectable }))).toEqual([
+      { id: 'read-only', label: 'Read Only', selectable: true },
+      { id: 'workspace-write', label: 'Workspace Write', selectable: true },
+      { id: 'danger-full-access', label: 'Full access', selectable: true },
+      { id: 'auto', label: 'Auto review', selectable: false },
+    ])
+    await expect(permissionDefaults.confirm('danger-full-access')).resolves.toBe(true)
+    await expect(permissionDefaults.confirm('auto')).resolves.toBe(false)
+
+    b.registerAuto()
+    expect(offered().at(-1)).toMatchObject({ id: 'auto', selectable: true, badge: 'EXP' })
+    const host = b.confirmationHost()!.inject!() as PermissionConfirmationHostInjected
+    const declined = permissionDefaults.confirm('auto')
+    expect(host.hooks.pendingConfirmation.getSnapshot()?.request).toEqual({ preset: 'auto', target: 'default' })
+    host.cancel()
+    await expect(declined).resolves.toBe(false)
+    const accepted = permissionDefaults.confirm('auto')
+    host.confirm(true)
+    await expect(accepted).resolves.toBe(true)
+    await b.fiber.dispose()
+    expect(b.ctx.get('permissionDefaults')).toBeUndefined()
+  })
+
   it('dismisses stale slash choices on a catalog invalidation and removes that subscription on disposal', async () => {
     const b = await bench()
     const initial = b.dismissed.length
