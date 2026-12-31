@@ -38,6 +38,7 @@ import { checkSkillFiles } from './skill-check.ts'
 import { listSkillFiles, readSkillText, SkillFolderLimitError } from './skill-files.ts'
 import { SkillInstaller, type SkillCopy } from './skill-installer.ts'
 import { readSkillLock } from './skill-lock.ts'
+import { Effective, mapKey, resolveStored, storedRefs, type Layers, type SessionLayers } from './layers.ts'
 import { capabilityLibraryDomainSpec, type StoredGlobalState, type StoredOverrides, type StoredProjectMcpTrust, type StoredUsageDay } from './spec.ts'
 import { findProjectRoot, readSharedLayer, sharedLayerPath, writeSharedLayer } from './shared-layer.ts'
 import {
@@ -80,7 +81,6 @@ import type {
   CapabilitySkillUpdatesRequest,
   CapabilitySkillUpdatesValue,
   CapabilitySessionLayer,
-  CapabilitySessionList,
   CapabilityUpdateFailure,
   CapabilityUpdateSkillsRequest,
   CapabilityUpdateSkillsValue,
@@ -290,102 +290,10 @@ declare module '@deepseek-ai/cordis' {
 /** A Skill an update may address, or why it follows no repository. */
 type FollowedSkill = SkillCopy | { readonly directory: string } | { readonly reason: 'not-checkout' | 'not-user-installed' }
 
-/** The stored layers that decide one Session's set. */
-interface Layers {
-  readonly global: StoredGlobalState
-  readonly private?: StoredOverrides
-  readonly shared?: StoredOverrides
-  /** Full names of the MCP tools the user switched off one by one. */
-  readonly deniedTools: readonly string[]
-}
-
 /** One Session's fixed set and any changes its model has not been told about. */
 interface Pinned {
   readonly effective: Effective
   pending: CapabilityChange[]
-}
-
-/** The Session layers of one Session with the item names their `only` lists need. */
-interface SessionLayers {
-  readonly layers: readonly CapabilitySessionLayer[]
-  /** Items the project's own files provide, which `only` keeps. */
-  readonly projectProvided: { readonly skills: ReadonlySet<string>; readonly mcp: ReadonlySet<string> }
-  /** Every MCP server name the manager or the project knows, which an `only` list can exclude. */
-  readonly knownServers: readonly string[]
-}
-
-/** A fixed capability set computed from copied layers. */
-class Effective implements EffectiveCapabilities {
-  readonly workspaceId?: WorkspaceId
-
-  /**
-   * @param layers - copied layers; later writes do not reach this set.
-   * @param workspaceId - the Workspace whose overrides apply.
-   * @param session - the Session layers above the project overrides, when any provider supplies one.
-   */
-  constructor(private readonly layers: Layers, workspaceId: WorkspaceId | undefined, private readonly session?: SessionLayers) {
-    if (workspaceId !== undefined) this.workspaceId = workspaceId
-  }
-
-  enabled(ref: CapabilityRef): boolean {
-    return this.decide(ref).enabled
-  }
-
-  /** 一项是否可用，以及由最高的哪一层决定。 */
-  decide(ref: CapabilityRef): Decided {
-    const { layers = [], projectProvided } = this.session ?? {}
-    const key = mapKey(ref.kind)
-    return layers.reduce((below: Decided, layer, index): Decided => {
-      const enabled = sessionDecision(layer[key], ref.name, projectProvided?.[key].has(ref.name) === true)
-      return enabled === undefined ? below : { enabled, decidedBy: { by: 'session-layer', index } }
-    }, resolveStored(this.layers, ref))
-  }
-
-  /** Full names of the single MCP tools this set excludes. */
-  deniedTools(): readonly string[] {
-    return this.layers.deniedTools
-  }
-
-  /** MCP server names this set excludes, from every name a layer stores and, under a Session layer, every known server. */
-  disabledServers(): string[] {
-    const names = new Set([
-      ...Object.keys(this.layers.global.mcp),
-      ...Object.keys(this.layers.private?.mcp ?? {}),
-      ...Object.keys(this.layers.shared?.mcp ?? {}),
-      ...this.session?.knownServers ?? [],
-    ])
-    return [...names].filter(name => !this.enabled({ kind: 'mcp', name })).sort()
-  }
-}
-
-/** 一项是否可用，以及它的依据。 */
-type Decided = Pick<CapabilityPreviewItem, 'enabled' | 'decidedBy'>
-
-/** What one Session list decides for one item; undefined keeps the lower layers' result. */
-function sessionDecision(list: CapabilitySessionList | undefined, name: string, projectProvided: boolean): boolean | undefined {
-  if (list === undefined) return undefined
-  if (list.items.includes(name)) return true
-  switch (list.mode) {
-    case 'add':
-      return undefined
-    case 'only':
-      return projectProvided || list.keep?.includes(name) === true ? undefined : false
-  }
-}
-
-/** Resolve one item: a private override, else a shared override, else the library-wide switch, else enabled. */
-function resolveStored(layers: Layers, ref: CapabilityRef): Decided {
-  const key = mapKey(ref.kind)
-  for (const layer of ['private', 'shared'] as const) {
-    const override = layers[layer]?.[key][ref.name]
-    if (override !== undefined) return { enabled: override === 'on', decidedBy: { by: layer } }
-  }
-  const stored = layers.global[key][ref.name]
-  return stored === undefined ? { enabled: true, decidedBy: { by: 'default' } } : { enabled: stored.enabled, decidedBy: { by: 'library' } }
-}
-
-function mapKey(kind: CapabilityKind): 'skills' | 'mcp' {
-  return kind === 'skill' ? 'skills' : 'mcp'
 }
 
 /**
@@ -2192,17 +2100,6 @@ function itemKey(ref: CapabilityRef): string {
 function parseItemKey(key: string): CapabilityRef {
   const colon = key.indexOf(':')
   return { kind: key.slice(0, colon) === 'skill' ? 'skill' : 'mcp', name: key.slice(colon + 1) }
-}
-
-function storedRefs(layers: Layers): CapabilityRef[] {
-  const refs: CapabilityRef[] = []
-  for (const kind of ['skill', 'mcp'] as const) {
-    const key = mapKey(kind)
-    for (const record of [layers.global[key], layers.private?.[key] ?? {}, layers.shared?.[key] ?? {}]) {
-      for (const name of Object.keys(record)) refs.push({ kind, name })
-    }
-  }
-  return refs
 }
 
 function describeRef(ref: CapabilityRef): string {
