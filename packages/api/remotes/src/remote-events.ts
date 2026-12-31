@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-model-catalog-models-dev/types'
 import type {} from '@deepseek-ai/dsh-permission-presets/types'
 import type {} from '@deepseek-ai/dsh-prompt-presets/types'
 import type {} from '@deepseek-ai/dsh-scenario-kits/types'
+import type {} from '@deepseek-ai/dsh-session-defaults/types'
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import type {} from '@deepseek-ai/dsh-plugin-market/types'
 import type {} from '@deepseek-ai/dsh-schedule/client'
@@ -66,6 +67,7 @@ export const API_REMOTE_FORWARDED_EVENTS = [
   { event: 'prompt-preset/selected', mode: 'emit' },
   { event: 'prompt-preset/active', mode: 'emit' },
   { event: 'scenario-kit/changed', mode: 'emit' },
+  { event: 'session-defaults/changed', mode: 'emit' },
   { event: 'plugin-manager/update-state', mode: 'emit' },
   { event: 'plugin-market/changed', mode: 'emit' },
   { event: 'settings/document-updated', mode: 'emit' },

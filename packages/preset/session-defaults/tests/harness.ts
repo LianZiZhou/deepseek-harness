@@ -1,0 +1,177 @@
+/** 真实的 Agent 循环、权限预设和默认模型，加上可以由测试改动的会话模式、工作区和分组。 */
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import type { Agent, AgentHandle, ModelSelection } from '@deepseek-ai/dsh-agent'
+import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { agentPresetProjectionDefinition, type AgentPresetRegistry } from '@deepseek-ai/dsh-agent-preset-registry'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import type { LlmModelInfo, LlmResolvedModelInfo, ReasoningEffortId, StreamChunk } from '@deepseek-ai/dsh-llm'
+import PermissionPresetService from '@deepseek-ai/dsh-permission-presets'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import type { EnvironmentId, Workspace, WorkspaceGroupId, WorkspaceGroups, WorkspaceId, WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
+import SessionDefaultsService from '@deepseek-ai/dsh-session-defaults'
+import type { AppliedDefaults, SessionDefaultsSettings } from '@deepseek-ai/dsh-session-defaults'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
+
+/** 供应商 `acme` 的模型目录；`resolveModel` 给出 low、high 两档推理强度，默认 low。 */
+export class Catalog extends LlmAdapter {
+  models = ['small', 'large', 'plain']
+  failure: Error | undefined
+  /** 每次读取目录时等待它。 */
+  gate: Promise<void> | undefined
+
+  override async listModels(provider: string): Promise<LlmModelInfo[]> {
+    await this.gate
+    if (this.failure !== undefined) throw this.failure
+    return this.models.map(id => ({ provider, id, name: id }))
+  }
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    if (this.failure !== undefined) return Promise.reject(this.failure)
+    return Promise.resolve({
+      provider, id: model, name: model, context: { contextWindow: 100_000 },
+      ...model === 'plain' ? {} : {
+        reasoning: {
+          efforts: ['low', 'high'].map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })),
+          defaultEffort: brandString<ReasoningEffortId>('low'),
+        },
+      },
+    } as LlmResolvedModelInfo)
+  }
+
+  async *stream(): AsyncIterable<StreamChunk> {
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
+/**
+ * 写出一个模型选择。
+ * @param model - 供应商 `acme` 的模型。
+ * @param effort - 推理强度。
+ * @returns 该选择。
+ */
+export function pick(model: string, effort?: string): ModelSelection {
+  return { provider: 'acme', model, ...effort === undefined ? {} : { reasoningEffort: brandString<ReasoningEffortId>(effort) } }
+}
+
+/** 让排队的更新运行完。 */
+export async function settled(): Promise<void> {
+  for (let round = 0; round < 20; round += 1) await new Promise<void>((resolve) => { setImmediate(resolve) })
+}
+
+/**
+ * 装配服务和它依赖的服务。
+ * @param settings - 用户保存的各层。
+ * @param options - `home` 复用另一次装配的目录，用来模拟重启；`before` 在服务启动之前运行，用来提前创建会话。
+ * @returns 装配结果。
+ */
+export async function harness(
+  settings: Partial<SessionDefaultsSettings> = {}, options: { home?: string; before?: (ctx: Context) => Promise<void> } = {},
+) {
+  const home = options.home ?? realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-defaults-')))
+  const ctx = new Context()
+  onTestFinished(async () => {
+    await ctx.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+  const project = join(home, 'project')
+  mkdirSync(join(project, 'nested'), { recursive: true })
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.use(LocalFileSystem, { cwd: home })
+  await ctx.use(JsonlSessionPersistence, { root: join(home, 'sessions'), compression: 'none' })
+  const catalog = new Catalog()
+  ctx.llm.registerAdapter(['acme'], catalog)
+  await mountAgentLoopTestHarness(ctx)
+  const refuse = (): never => { throw new Error('these tests run no shell command') }
+  ctx.provide('shell', { sandboxMode: 'workspace-write', resolve: refuse, run: refuse, start: refuse })
+  ctx.provide('approval', { config: { policy: 'ask' } })
+  const permission = await liveConfig(ctx, PermissionPresetService)
+  const defaultModel = await liveConfig(ctx, AgentDefaultModelConfig, { provider: 'acme', model: 'small' })
+
+  const modes = { default: 'agent', known: ['agent', 'chat', 'plan', 'faulty'] }
+  const modeOf = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
+  const select = (agent: Agent, id: string): Promise<string> => {
+    agent.session.append('agent-preset/selected', { agentPreset: id })
+    return Promise.resolve(id)
+  }
+  ctx.provide('agentPresets', {
+    get defaultId() { return modes.default },
+    resolve: (id: string) => modes.known.includes(id)
+      ? Promise.resolve({ id, ...id === 'faulty' ? { broken: 'a plugin is missing' } : {} })
+      : Promise.reject(new Error(`Unknown agent preset: ${id}`)),
+    presetForSession: (session: Session) => modeOf.stateOf(session),
+    select,
+  } as Pick<AgentPresetRegistry, 'defaultId' | 'presetForSession' | 'resolve' | 'select'> as AgentPresetRegistry)
+
+  const workspaces = [
+    { id: 'home', directory: home },
+    { id: 'project', directory: project },
+  ].map(({ id, directory }) => ({
+    directory,
+    workspace: { id: brandString<WorkspaceId>(id), defaultEnvironmentId: brandString<EnvironmentId>(directory) } as Workspace,
+  }))
+  const owners = new Map<string, Workspace>()
+  ctx.provide('workspaceRegistry', {
+    environments: { mainDirectory: (id: EnvironmentId) => String(id) } as WorkspaceRegistry['environments'],
+    list: () => workspaces.map(({ workspace }) => workspace),
+    resolveBySession: (id: SessionId) => owners.get(id),
+  } as Pick<WorkspaceRegistry, 'environments' | 'list' | 'resolveBySession'> as WorkspaceRegistry)
+  const groups: { id: string; workspaceIds: string[] }[] = []
+  ctx.provide('workspaceGroups', {
+    list: () => groups.map(({ id, workspaceIds }) => ({
+      id: brandString<WorkspaceGroupId>(id), title: id, workspaceIds: workspaceIds.map(member => brandString<WorkspaceId>(member)),
+    })),
+  } as Pick<WorkspaceGroups, 'list'> as WorkspaceGroups)
+
+  await options.before?.(ctx)
+  const warn = vi.spyOn(ctx.logger, 'warn')
+  const changed = vi.fn<() => void>()
+  ctx.on('session-defaults/changed', changed)
+  const live = await liveConfig(ctx, SessionDefaultsService, settings)
+  await settled()
+  const agentOptions = {
+    get provider() { return ctx.agentDefaultModel.currentSelection().provider },
+    get model() { return ctx.agentDefaultModel.currentSelection().model },
+    get reasoningEffort() { return ctx.agentDefaultModel.currentSelection().reasoningEffort },
+  }
+  return {
+    ctx, home, project, catalog, modes, owners, groups, warn, changed, live, permission, defaultModel,
+    /** 像会话接口那样创建会话：没有指定模式时询问扩展点，没有指定模型时跟随默认模型。 */
+    async create(id: string, request: { cwd?: string; agentPreset?: string; agentOptions?: ModelSelection; origin?: 'subagent' } = {}): Promise<AgentHandle> {
+      const cwd = request.cwd ?? project
+      const agentPreset = request.agentPreset ?? await ctx.waterfall('agent-preset/new-session', { cwd }, () => Promise.resolve(undefined)) ?? modes.default
+      return ctx.agents.create({
+        sessionId: brandString<SessionId>(id),
+        agentOptions: request.agentOptions ?? agentOptions,
+        meta: { cwd, agentPreset, ...request.origin === undefined ? {} : { origin: request.origin } },
+      })
+    },
+    /** 重新打开保存过的会话。 */
+    resume: (id: string): Promise<AgentHandle> => ctx.agents.resume({ resumeSessionId: brandString<SessionId>(id), agentOptions }),
+    /** 保存新的设置，并等待空白会话更新。 */
+    async save(patch: Partial<SessionDefaultsSettings>): Promise<void> {
+      await live.replace({ ...live.entry.options.config as object, ...patch })
+      await settled()
+    },
+    /** 会话当前的模式、权限和模型。 */
+    stateOf: ({ agent }: AgentHandle) => ({
+      mode: modeOf.stateOf(agent.session), permission: ctx.permissionPresets.current(agent.session), model: agent.model.current(),
+    }),
+  }
+}
+
+/**
+ * 读出会话记录过的全部默认值。
+ * @param handle - 会话。
+ * @returns 按先后排列的记录。
+ */
+export function recordsOf({ agent }: AgentHandle): AppliedDefaults[] {
+  return agent.session.snapshotEvents().flatMap(event => event.type === 'session-defaults/applied' ? [event.data] : [])
+}

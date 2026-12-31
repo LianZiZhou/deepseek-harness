@@ -5721,6 +5721,93 @@ export type SessionAutoResumePolicy = 'resume' | 'ask' | 'off'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-auto-resume -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-defaults -->
+<a id="deepseek-aidsh-session-defaults"></a>
+
+## `@deepseek-ai/dsh-session-defaults`
+
+- `inject`: `agentDefaultModel` · `agentPresets` · `agents` · `llm` · `permissionPresets` · `sessionProjections` · `workspaceRegistry`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/preset/session-defaults/src/index.ts`](../packages/preset/session-defaults/src/index.ts)
+
+```ts config-catalog
+/** 保存在配置里的全部层，每一项都可以在运行中更新。 */
+export interface Config {
+  /** 层的次序，从最低到最高；六个层各出现一次。 */
+  readonly order: Volatile<SessionDefaultsSettings['order']>
+  /** 全部会话的值。 */
+  readonly user: Volatile<SessionDefaults>
+  /** 各工作区分组的值，以分组 id 为键。 */
+  readonly groups: Volatile<Readonly<Record<string, SessionDefaults>>>
+  /** 各工作区的值，以工作区 id 为键。 */
+  readonly workspaces: Volatile<Readonly<Record<string, SessionDefaults>>>
+  /** 各供应商和模型的值，以供应商 id 为键。 */
+  readonly providers: Volatile<Readonly<Record<string, ProviderDefaults>>>
+}
+
+/** 用户保存的全部层。 */
+export interface SessionDefaultsSettings {
+  /** 层的次序，从最低到最高；后面的覆盖前面的。 */
+  readonly order: readonly DefaultsScopeKind[]
+  /** 全部会话的值。 */
+  readonly user: SessionDefaults
+  /** 以工作区分组 id 为键。 */
+  readonly groups: Readonly<Record<string, SessionDefaults>>
+  /** 以工作区 id 为键。 */
+  readonly workspaces: Readonly<Record<string, SessionDefaults>>
+  /** 以供应商 id 为键。 */
+  readonly providers: Readonly<Record<string, ProviderDefaults>>
+}
+
+/** 一层填写的默认值；没有的字段沿用更低的层。 */
+export interface SessionDefaults {
+  /** 会话模式，即 Agent 预设 id。 */
+  readonly agentPreset?: string
+  /** 权限预设名。 */
+  readonly permission?: string
+  /** 供应商和模型。 */
+  readonly model?: ModelRoute
+  /** 推理强度 id，由模型定义。 */
+  readonly reasoningEffort?: string
+  /** 聊天框里预先填好的文字。 */
+  readonly startText?: StartText
+}
+
+/** 一个供应商的默认值和它各个模型的默认值。 */
+export interface ProviderDefaults {
+  /** 该供应商全部模型的值。 */
+  readonly defaults?: RouteDefaults
+  /** 以模型 id 为键。 */
+  readonly models?: Readonly<Record<string, RouteDefaults>>
+}
+
+/** 层的种类。`default` 是部署和现有设置给出的值，在这里只读；其余由用户填写。 */
+export type DefaultsScopeKind = 'default' | 'user' | 'group' | 'workspace' | 'provider' | 'model'
+
+/** 一个供应商和它的一个模型。 */
+export interface ModelRoute {
+  /** 供应商 id。 */
+  readonly provider: string
+  /** 该供应商的模型 id。 */
+  readonly model: string
+}
+
+/** 新会话聊天框里预先填好的文字。 */
+export interface StartText {
+  /** 替换更低层的文字，或者接在它后面。 */
+  readonly mode: StackMode
+  /** 文字内容；空字符串与 `replace` 一起使用时清除更低层的文字。 */
+  readonly text: string
+}
+
+/** 供应商层和模型层由模型决定是否生效，所以不能再指定模型。 */
+export type RouteDefaults = Omit<SessionDefaults, 'model'>
+
+/** `replace` 丢弃更低层的内容，`append` 接在更低层的内容之后。 */
+export type StackMode = 'replace' | 'append'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-defaults -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-log-deepseek -->
 <a id="deepseek-aidsh-session-log-deepseek"></a>
 

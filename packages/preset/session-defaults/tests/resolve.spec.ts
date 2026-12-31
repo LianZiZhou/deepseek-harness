@@ -26,6 +26,12 @@ describe('default order', () => {
     expect(conflictsOf(resolved)).toEqual([])
   })
 
+  it('leaves a field empty that no layer and no deployment value sets', () => {
+    expect(resolveDefaults(planLayers(settings({ user: { agentPreset: 'chat' } }), {}, {}).layers)).toEqual({
+      agentPreset: { value: 'chat', contributions: [{ scope: { kind: 'user' }, value: 'chat', effect: 'applied' }] },
+    })
+  })
+
   it('lets each narrower layer win: user, group, workspace, provider, model', () => {
     const layers: Partial<SessionDefaultsSettings>[] = [
       { user: { permission: 'user' } },

@@ -1221,6 +1221,12 @@ Source: [`packages/api/workspace-files/src/index.ts`](../../packages/api/workspa
 
 ```ts cordis-catalog
 /**
+ * 列出全部分组。
+ * @returns 按侧栏次序排列的分组；一个工作区最多出现在一个分组里。
+ */
+list(): readonly WorkspaceGroupSummary[]
+
+/**
  * 仅用于发现委派工具，不替代执行时的成员和目录核实。
  * @param sessionId - 当前会话。
  * @returns 所属工作区是否开启组内协作，且组内还登记有其他工作区。

@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-session-defaults/resolve
  */
 import type {
+  DefaultsBaseline,
   DefaultsConflict,
   DefaultsContext,
   DefaultsContribution,
@@ -18,8 +19,7 @@ import type {
   StartText,
 } from './types.ts'
 
-/** 用户没有拖动过时的次序，从最低到最高。 */
-export const DEFAULT_ORDER: readonly DefaultsScopeKind[] = ['default', 'user', 'group', 'workspace', 'provider', 'model']
+export { DEFAULT_ORDER, hasDefaults, isEmptyLayer, orderProblem, tidySettings } from './settings.ts'
 
 /** 每个字段，按界面显示的次序。 */
 export const DEFAULTS_FIELDS: readonly DefaultsField[] = ['agentPreset', 'permission', 'model', 'reasoningEffort', 'startText']
@@ -55,6 +55,8 @@ export function sameRoute(left: ModelRoute, right: ModelRoute): boolean {
  * @param context - 会话的位置；`route` 是会话已经确定的模型。
  * @returns 层和所依据的模型。
  */
+export function planLayers(settings: SessionDefaultsSettings, baseline: DefaultsBaseline, context: DefaultsContext): Required<PlannedLayers>
+export function planLayers(settings: SessionDefaultsSettings, baseline: SessionDefaults, context: DefaultsContext): PlannedLayers
 export function planLayers(settings: SessionDefaultsSettings, baseline: SessionDefaults, context: DefaultsContext): PlannedLayers {
   const { groupId, workspaceId } = context
   const group = groupId === undefined ? undefined : settings.groups[groupId]

@@ -428,6 +428,16 @@ paths = [
 ]
 
 [[topic]]
+id = "session-defaults"
+title = "Composer presets: layered mode, permission, model, effort and starting text of new sessions"
+paths = [
+  "packages/preset/session-defaults/**",
+  "packages/client/ui-session-defaults/**",
+  "apps/web/tests/composer-presets*",
+  "docs/persistence-changes/*-session-defaults-*",
+]
+
+[[topic]]
 id = "capability-library"
 title = "Skills and MCP library: catalogs, installs, project servers, tool search and the skill catalog budget"
 paths = [

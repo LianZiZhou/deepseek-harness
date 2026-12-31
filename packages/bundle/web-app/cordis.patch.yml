@@ -214,6 +214,11 @@
           customSkillDirs: []
           bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
 
+    # What the composer of a new session starts with, layered by user, Workspace
+    # group, Workspace, provider, and model.
+    - id: session-defaults
+      name: '@deepseek-ai/dsh-session-defaults'
+
     # Scenario kits: an Agent preset, prompt templates, and Skill and MCP server
     # lists that a new task starts with, chosen on the new-task screen and
     # defaulted per project. The shipped Office kit names only what this bundle

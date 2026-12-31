@@ -296,6 +296,8 @@ flowchart LR
   svc_promptPresets["ctx.promptPresets<br/>User-owned system-prompt overrides"]
   pkg_scenario_kits["scenario-kits"]
   svc_scenarioKits["ctx.scenarioKits<br/>Scenario kits"]
+  pkg_session_defaults["session-defaults"]
+  svc_sessionDefaults["ctx.sessionDefaults<br/>New session defaults"]
   pkg_capability_library["capability-library"]
   svc_capabilityLibrary["ctx.capabilityLibrary<br/>Skill and MCP server library"]
   pkg_model_catalog_models_dev["model-catalog-models-dev"]
@@ -600,6 +602,7 @@ flowchart LR
   pkg_session_auto_resume --> svc_sessionAutoResume
   pkg_session_data --> svc_sessionData
   pkg_session_data_persisted --> svc_sessionData
+  pkg_session_defaults --> svc_sessionDefaults
   pkg_session_log_deepseek --> svc_deepseekLlmApiExtensions
   pkg_session_log_deepseek --> svc_sessionLogDeepSeek
   pkg_session_persistence --> svc_sessionPersistence
@@ -1015,6 +1018,7 @@ flowchart LR
 | `ctx.agentPresets` | `core` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) | - | - | - | Eagerly mounts YAML-declared preset revisions, binds Agents and cold readers to scoped contributions, and retains retired revisions until their last user releases them. |
 | `ctx.promptPresets` | `core` | [`prompt-presets`](../packages/preset/prompt-presets) | - | - | - | Keeps named rule stacks as volatile entry Config and installs the single final override of the prompt registry, so the preset a session selected decides the prompt after every other contribution and after a complete section is restored. |
 | `ctx.scenarioKits` | `core` | [`scenario-kits`](../packages/preset/scenario-kits) | - | - | - | Stores named kits of an Agent preset, prompt templates, and Skill and MCP server lists, and applies the selected kit when a Session starts. |
+| `ctx.sessionDefaults` | `core` | [`session-defaults`](../packages/preset/session-defaults) | - | - | - | Stores starting values by user, Workspace group, Workspace, provider, and model, and applies them to top-level Sessions until their first turn starts. |
 | `ctx.capabilityLibrary` | `core` | [`capability-library`](../packages/workspace/capability-library) | - | - | - | Stores Skill and MCP server switches with per-project overrides, freezes the capability set of each Session, and counts calls. |
 | `ctx.modelCatalog` | `core` | [`model-catalog-models-dev`](../packages/llm/model-catalog-models-dev) | - | - | - | Serves the vendor, family, and version hierarchy of models.dev models, resolves routes to catalog entries, and refreshes the stored copy with conditional requests. |
 | `ctx.workspaceGroups` | `service` | [`client-ui-workspace-grouping`](../packages/client/ui-workspace-grouping) | - | - | - | Stores the user-defined sidebar groups of Workspaces and ungrouped Sessions. |

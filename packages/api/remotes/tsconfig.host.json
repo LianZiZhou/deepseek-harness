@@ -55,6 +55,9 @@
       "path": "../../preset/scenario-kits"
     },
     {
+      "path": "../../preset/session-defaults"
+    },
+    {
       "path": "../../extensions/cordis-host-runner"
     },
     {

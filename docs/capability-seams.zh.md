@@ -298,6 +298,8 @@ flowchart LR
   svc_promptPresets["ctx.promptPresets<br/>User-owned system-prompt overrides"]
   pkg_scenario_kits["scenario-kits"]
   svc_scenarioKits["ctx.scenarioKits<br/>Scenario kits"]
+  pkg_session_defaults["session-defaults"]
+  svc_sessionDefaults["ctx.sessionDefaults<br/>New session defaults"]
   pkg_capability_library["capability-library"]
   svc_capabilityLibrary["ctx.capabilityLibrary<br/>Skill and MCP server library"]
   pkg_model_catalog_models_dev["model-catalog-models-dev"]
@@ -602,6 +604,7 @@ flowchart LR
   pkg_session_auto_resume --> svc_sessionAutoResume
   pkg_session_data --> svc_sessionData
   pkg_session_data_persisted --> svc_sessionData
+  pkg_session_defaults --> svc_sessionDefaults
   pkg_session_log_deepseek --> svc_deepseekLlmApiExtensions
   pkg_session_log_deepseek --> svc_sessionLogDeepSeek
   pkg_session_persistence --> svc_sessionPersistence
@@ -1017,6 +1020,7 @@ flowchart LR
 | `ctx.agentPresets` | `core` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) | - | - | - | 立即挂载 YAML 声明的 preset 版本，把 Agent 和冷读取绑定到作用域内的贡献，并保留已替换的版本，直到最后一个使用者释放它。 |
 | `ctx.promptPresets` | `core` | [`prompt-presets`](../packages/preset/prompt-presets) | - | - | - | 以条目自身的 volatile Config 保存具名规则栈，并安装提示词注册表唯一的最终覆盖，因此会话所选的预设在所有其他贡献之后、在 complete 小节恢复之后决定提示词。 |
 | `ctx.scenarioKits` | `core` | [`scenario-kits`](../packages/preset/scenario-kits) | - | - | - | 保存具名套件（Agent 预设、提示词模板、Skill 与 MCP 服务器列表），并在 Session 启动时应用所选套件。 |
+| `ctx.sessionDefaults` | `core` | [`session-defaults`](../packages/preset/session-defaults) | - | - | - | 按用户、工作区分组、工作区、供应商和模型保存起始值，并在第一轮开始之前应用到顶层 Session。 |
 | `ctx.capabilityLibrary` | `core` | [`capability-library`](../packages/workspace/capability-library) | - | - | - | 保存 Skill 与 MCP 服务器开关及按项目的覆盖，固定每个 Session 的能力集合，并统计调用次数。 |
 | `ctx.modelCatalog` | `core` | [`model-catalog-models-dev`](../packages/llm/model-catalog-models-dev) | - | - | - | 提供 models.dev 模型的厂商、系列与版本层级，把路由解析为目录条目，并以条件请求刷新已保存的副本。 |
 | `ctx.workspaceGroups` | `service` | [`client-ui-workspace-grouping`](../packages/client/ui-workspace-grouping) | - | - | - | 保存用户定义的侧边栏分组，包含 Workspace 与未分组的 Session。 |

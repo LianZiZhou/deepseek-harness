@@ -452,6 +452,7 @@
     { "path": "./packages/preset/agent-preset" },
     { "path": "./packages/preset/prompt-presets" },
     { "path": "./packages/preset/scenario-kits" },
+    { "path": "./packages/preset/session-defaults" },
     { "path": "./packages/preset/persona" },
     { "path": "./packages/guard/repeat-tool-reminder" },
     { "path": "./packages/extensions/cordis-host-runner" },
