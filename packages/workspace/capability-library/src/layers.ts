@@ -5,14 +5,23 @@
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { StoredGlobalState, StoredOverrides } from './spec.ts'
 import type {
-  CapabilityKind, CapabilityPreviewItem, CapabilityRef, CapabilitySessionLayer, CapabilitySessionList, EffectiveCapabilities,
+  CapabilityDecision, CapabilityItemView, CapabilityKind, CapabilityLayer, CapabilityListValue, CapabilityPreviewItem, CapabilityRef,
+  CapabilitySessionLayer, CapabilitySessionList, EffectiveCapabilities,
 } from './types.ts'
+
+/** 全局开关之上的一层。 */
+export interface OverrideLayer {
+  readonly decidedBy: { readonly by: CapabilityLayer } | Extract<CapabilityDecision, { by: 'group' }>
+  readonly items: StoredOverrides
+}
 
 /** The stored layers that decide one Session's set. */
 export interface Layers {
   readonly global: StoredGlobalState
-  readonly private?: StoredOverrides
-  readonly shared?: StoredOverrides
+  /** 项目自己的两层和分组层，从低到高；会话不属于任何工作区时为空。 */
+  readonly overrides: readonly OverrideLayer[]
+  /** 项目所在的分组。 */
+  readonly group?: CapabilityListValue['group']
   /** Full names of the MCP tools the user switched off one by one. */
   readonly deniedTools: readonly string[]
 }
@@ -44,17 +53,18 @@ export class Effective implements EffectiveCapabilities {
   }
 
   /**
-   * 一项是否可用，以及由最高的哪一层决定。
+   * 一项是否可用，由哪一层决定，以及哪些更低的层给出了相反的结果。
    * @param ref - 技能或 MCP 服务器。
    * @returns 结果和它的依据。
    */
   decide(ref: CapabilityRef): Decided {
     const { layers = [], projectProvided } = this.session ?? {}
     const key = mapKey(ref.kind)
-    return layers.reduce((below: Decided, layer, index): Decided => {
+    const session = layers.flatMap((layer, index): Decision[] => {
       const enabled = sessionDecision(layer[key], ref.name, projectProvided?.[key].has(ref.name) === true)
-      return enabled === undefined ? below : { enabled, decidedBy: { by: 'session-layer', index } }
-    }, resolveStored(this.layers, ref))
+      return enabled === undefined ? [] : [{ enabled, by: { by: 'session-layer', index } }]
+    })
+    return settle([...storedDecisions(this.layers, ref), ...session])
   }
 
   /**
@@ -72,8 +82,7 @@ export class Effective implements EffectiveCapabilities {
   disabledServers(): string[] {
     const names = new Set([
       ...Object.keys(this.layers.global.mcp),
-      ...Object.keys(this.layers.private?.mcp ?? {}),
-      ...Object.keys(this.layers.shared?.mcp ?? {}),
+      ...this.layers.overrides.flatMap(({ items }) => Object.keys(items.mcp)),
       ...this.session?.knownServers ?? [],
     ])
     return [...names].filter(name => !this.enabled({ kind: 'mcp', name })).sort()
@@ -81,7 +90,22 @@ export class Effective implements EffectiveCapabilities {
 }
 
 /** 一项是否可用，以及它的依据。 */
-type Decided = Pick<CapabilityPreviewItem, 'enabled' | 'decidedBy'>
+type Decided = Pick<CapabilityPreviewItem, 'enabled' | 'decidedBy' | 'overridden'>
+
+/** 一层对一项给出的结果。 */
+interface Decision {
+  readonly enabled: boolean
+  readonly by: CapabilityDecision
+}
+
+/** 从低到高的结果中最后一个生效；没有任何结果时可用。 */
+function settle(decisions: readonly Decision[]): Decided {
+  const top = decisions.at(-1) ?? { enabled: true, by: { by: 'default' } }
+  return {
+    enabled: top.enabled, decidedBy: top.by,
+    overridden: decisions.filter(({ enabled }) => enabled !== top.enabled).map(({ by }) => by),
+  }
+}
 
 /** What one Session list decides for one item; undefined keeps the lower layers' result. */
 function sessionDecision(list: CapabilitySessionList | undefined, name: string, projectProvided: boolean): boolean | undefined {
@@ -95,20 +119,40 @@ function sessionDecision(list: CapabilitySessionList | undefined, name: string, 
   }
 }
 
+/** 全局开关和它之上各层对一项给出的结果，从低到高；没有设置这一项的层不列出。 */
+function storedDecisions(layers: Layers, { kind, name }: CapabilityRef): Decision[] {
+  const key = mapKey(kind)
+  const library = layers.global[key][name]
+  return [
+    ...library === undefined ? [] : [{ enabled: library.enabled, by: { by: 'library' as const } }],
+    ...layers.overrides.flatMap(({ decidedBy, items }) => {
+      const value = items[key][name]
+      return value === undefined ? [] : [{ enabled: value === 'on', by: decidedBy }]
+    }),
+  ]
+}
+
 /**
- * Resolve one item: a private override, else a shared override, else the library-wide switch, else enabled.
- * @param layers - the stored layers.
- * @param ref - the item.
- * @returns the result and the layer that decides it.
+ * 不计会话层时一项是否可用：最高的设置了它的层决定，都没有设置时可用。
+ * @param layers - 已保存的各层。
+ * @param ref - 技能或 MCP 服务器。
+ * @returns 是否可用。
  */
-export function resolveStored(layers: Layers, ref: CapabilityRef): Decided {
-  const key = mapKey(ref.kind)
-  for (const layer of ['private', 'shared'] as const) {
-    const override = layers[layer]?.[key][ref.name]
-    if (override !== undefined) return { enabled: override === 'on', decidedBy: { by: layer } }
-  }
-  const stored = layers.global[key][ref.name]
-  return stored === undefined ? { enabled: true, decidedBy: { by: 'default' } } : { enabled: stored.enabled, decidedBy: { by: 'library' } }
+export function storedEnabled(layers: Layers, ref: CapabilityRef): boolean {
+  return settle(storedDecisions(layers, ref)).enabled
+}
+
+/**
+ * 全局开关之上各层为一项保存的值。
+ * @param layers - 已保存的各层。
+ * @param ref - 技能或 MCP 服务器。
+ * @returns 按层排列的值；没有设置它的层不列出。
+ */
+export function overridesOf(layers: Layers, ref: CapabilityRef): CapabilityItemView['overrides'] {
+  return Object.fromEntries(layers.overrides.flatMap(({ decidedBy, items }) => {
+    const value = items[mapKey(ref.kind)][ref.name]
+    return value === undefined ? [] : [[decidedBy.by, value]]
+  }))
 }
 
 /**
@@ -129,7 +173,7 @@ export function storedRefs(layers: Layers): CapabilityRef[] {
   const refs: CapabilityRef[] = []
   for (const kind of ['skill', 'mcp'] as const) {
     const key = mapKey(kind)
-    for (const record of [layers.global[key], layers.private?.[key] ?? {}, layers.shared?.[key] ?? {}]) {
+    for (const record of [layers.global[key], ...layers.overrides.map(({ items }) => items[key])]) {
       for (const name of Object.keys(record)) refs.push({ kind, name })
     }
   }

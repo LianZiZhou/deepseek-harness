@@ -9,14 +9,14 @@
   en: c05ae89b343226f2
   zh: 3dbf697303b2d15b
 /deepseek-ai-dsh-capability-library/summary:
-  en: bfb092651badb2b4
-  zh: 57a8f426dc0da6c2
+  en: ff8b2de1af22f112
+  zh: 0aac65eaaa29f3f5
 /deepseek-ai-dsh-capability-library/table-of-contents:
   en: d152484eb41ac6b4
   zh: 9f0336825ccdaacd
 /deepseek-ai-dsh-capability-library/use-this-package:
-  en: 544fe2a34321c11a
-  zh: 591e74c682e56eb2
+  en: c669349d76abe1b2
+  zh: c7d1d606144c22c1
 /deepseek-ai-dsh-capability-library/use-this-package/when-to-choose-it:
   en: f5ccabdeaa3e25db
   zh: a8d6fdc9f4a47b7e
@@ -27,8 +27,11 @@
   en: 594c66ed76736b48
   zh: 68b39a69ddaa5919
 /deepseek-ai-dsh-capability-library/use-this-package/layers-and-precedence:
-  en: a9fcfad86fefe514
-  zh: 1c90475bfcf8cf34
+  en: 980c1f4bda7d8164
+  zh: cd0502a1cace3fcc
+/deepseek-ai-dsh-capability-library/use-this-package/group-layers:
+  en: 2773a4a328885577
+  zh: 4538f8bb1d7b4436
 /deepseek-ai-dsh-capability-library/use-this-package/mcp-library-wide-switches:
   en: 2560802a3a424c44
   zh: ca1efdad8008ffe9
@@ -48,14 +51,14 @@
   en: 3b7ffd1d8f1bca69
   zh: 449e6635960fa65d
 /deepseek-ai-dsh-capability-library/use-this-package/what-changes-for-a-session:
-  en: 9466f2171ba3be9a
-  zh: 122ab65e625c8add
+  en: 151ff164aad4d29f
+  zh: a0cd2b20a939fc59
 /deepseek-ai-dsh-capability-library/use-this-package/project-mcp-servers:
   en: 19f6b21e0f90eb41
   zh: e64938f1c4263bf9
 /deepseek-ai-dsh-capability-library/use-this-package/service-api:
-  en: 12f2d071d01d22f7
-  zh: 9c5fedaa7a2a1482
+  en: 20859087203a36e1
+  zh: 8242cd4772f0b334
 /deepseek-ai-dsh-capability-library/use-this-package/call-counts:
   en: 9884060292880d91
   zh: c20ec4c940c918f3
@@ -63,8 +66,8 @@
   en: 42b15ac6321706aa
   zh: 6eb78656420aa552
 /deepseek-ai-dsh-capability-library/understand-the-implementation/source-map:
-  en: 82e66d1fc3875072
-  zh: 5070f4eb273129a9
+  en: c1f8187202d15812
+  zh: 017eec959d341342
 /deepseek-ai-dsh-capability-library/understand-the-implementation/library-skill-discovery:
   en: 7a150efbca5b0bc2
   zh: 44c26e55df02aaae
@@ -72,8 +75,8 @@
   en: dd6bbe4e6aa75bd3
   zh: 9281b6073583f0dd
 /deepseek-ai-dsh-capability-library/understand-the-implementation/project-server-lifecycle:
-  en: 25ac314e64a402db
-  zh: 1f6a713a006bd939
+  en: c2bbeb7723bd1c80
+  zh: 4c6b83e8c07013d3
 /deepseek-ai-dsh-capability-library/further-exploration:
   en: b43a9ad44ad73537
   zh: f46b13a4b661622c
@@ -120,8 +123,8 @@
   en: 9399201455a33acf
   zh: 74390432279aaa37
 /deepseek-ai-dsh-capability-library/known-limitations-and-deferred-work:
-  en: eab017f3f8f05f6e
-  zh: 716ac9827151f2a7
+  en: a44770432d5cc90a
+  zh: 3237b3c1caf08778
 /deepseek-ai-dsh-capability-library/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

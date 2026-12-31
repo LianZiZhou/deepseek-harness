@@ -6,17 +6,17 @@
 
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 const override = z.enum(['on', 'off'])
 
-/** One project's overrides by item name, as both layers store them. */
+/** One layer's overrides by item name, as the private, shared, and group layers store them. */
 export const capabilityOverrides = z.object({
   skills: z.record(z.string(), override),
   mcp: z.record(z.string(), override),
 }).strict()
 
-/** Stored project overrides inferred from {@link capabilityOverrides}. */
+/** Stored overrides of one layer inferred from {@link capabilityOverrides}. */
 export type StoredOverrides = z.infer<typeof capabilityOverrides>
 
 /** Library-wide switches; an item absent from its map is enabled. */
@@ -97,9 +97,10 @@ export type StoredProjectMcpTrust = z.infer<typeof projectMcpTrust>
 
 /**
  * The private layer: library-wide switches in the global slot, project overrides and project MCP trust grants keyed
- * by Workspace id, daily call counts keyed by UTC day in `YYYY-MM-DD` form and hourly ones by `YYYY-MM-DDTHH`, Skill
- * installations and repository listings keyed by a digest of the folder or remote, user icons keyed by
- * `<kind>:<name>`, MCP tool switches and first listings keyed by server name, and the upkeep choices under `skills`.
+ * by Workspace id, overrides of workspace groups keyed by group id, daily call counts keyed by UTC day in
+ * `YYYY-MM-DD` form and hourly ones by `YYYY-MM-DDTHH`, Skill installations and repository listings keyed by a digest of
+ * the folder or remote, user icons keyed by `<kind>:<name>`, MCP tool switches and first listings keyed by server name,
+ * and the upkeep choices under `skills`.
  */
 export const capabilityLibraryDomainSpec = defineDomain({
   name: 'capability_library',
@@ -110,6 +111,7 @@ export const capabilityLibraryDomainSpec = defineDomain({
   },
   tables: {
     projects: domainTable<WorkspaceId, StoredOverrides>(capabilityOverrides),
+    groups: domainTable<WorkspaceGroupId, StoredOverrides>(capabilityOverrides),
     usage: domainTable<string, StoredUsageDay>(capabilityUsageDay),
     usage_hours: domainTable<string, StoredUsageDay>(capabilityUsageDay),
     project_mcp_trust: domainTable<WorkspaceId, StoredProjectMcpTrust>(projectMcpTrust),

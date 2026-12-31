@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-能力库（capability library）管理会话可以使用的 Skill 和 MCP 服务器。你可以对所有项目开关每一项，也可以按项目设置，保存在私有层或项目中可提交的 `.dsh/capabilities.json`。你可以从 git 仓库、文件夹和 skills.sh 目录安装 Skill，复制本机其他 Agent 的 Skill 和 MCP 服务器，并让已安装的 Skill 保持最新。会话保持启动时的能力集合，直到你立即应用某次更改。项目可以在 `.dsh/mcp.json` 中定义自己的 MCP 服务器；每个服务器只有在你信任其确切定义之后才会启动。`ctx.capabilityLibrary` 列出每一项及其来源和调用次数。
+能力库（capability library）管理会话可以使用的 Skill 和 MCP 服务器。你可以对所有项目或一个工作区分组开关每一项，也可以按项目设置，保存在私有层或可提交的 `.dsh/capabilities.json`。你可以从 git 仓库、文件夹和 skills.sh 目录安装 Skill，复制本机其他 Agent 的 Skill 和 MCP 服务器，并让已安装的 Skill 保持最新。会话保持启动时的能力集合，直到你立即应用某次更改。项目可以在 `.dsh/mcp.json` 中定义自己的 MCP 服务器；每个服务器只有在你信任其确切定义之后才会启动。`ctx.capabilityLibrary` 列出每一项及其来源和调用次数。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-每个 Host 在存储域设施旁挂载一次该能力库。Web 与 Desktop profile 将其作为 [`dsh-web-app`](../../bundle/web-app/README.zh.md) 的 `capability-library` 行挂载。挂载时它会读取可选的 [Workspace 注册表](../workspace/README.zh.md)、[Skill 注册表](../../skill/skill/README.zh.md)、[MCP 管理器](../../mcp/mcp-manager/README.zh.md)、[审批服务](../../interaction/user-approval/README.zh.md)、工具服务和 Agent 注册表；没有 Workspace 注册表时，每个会话只使用库级开关。挂载了 Skill 注册表时，能力库还会挂载自己的[文件系统 Skill 发现](#skill-discovery-for-listings)，因此在由 Agent 预设负责 Agent 发现的场景下，列表也包含用户、自定义和项目 Skill。
+每个 Host 在存储域设施旁挂载一次该能力库。Web 与 Desktop profile 将其作为 [`dsh-web-app`](../../bundle/web-app/README.zh.md) 的 `capability-library` 行挂载。挂载时它会读取可选的 [Workspace 注册表](../workspace/README.zh.md)及其[分组](../../client/ui-workspace-grouping/README.zh.md)、[Skill 注册表](../../skill/skill/README.zh.md)、[MCP 管理器](../../mcp/mcp-manager/README.zh.md)、[审批服务](../../interaction/user-approval/README.zh.md)、工具服务和 Agent 注册表；没有 Workspace 注册表时，每个会话只使用库级开关。挂载了 Skill 注册表时，能力库还会挂载自己的[文件系统 Skill 发现](#skill-discovery-for-listings)，因此在由 Agent 预设负责 Agent 发现的场景下，列表也包含用户、自定义和项目 Skill。
 
 ### 何时选用
 
@@ -97,13 +97,14 @@ kind: "package-reference"
 
 ### 层与优先级
 
-一项是按 skill 名称寻址的 Skill，或按 `serverName` 寻址的 MCP 服务器。能力库为会话解析某一项时，采用第一个提及该项的层：项目私有覆盖、项目共享覆盖、库级开关；没有任何层提及的项为启用。
+一项是按 skill 名称寻址的 Skill，或按 `serverName` 寻址的 MCP 服务器。能力库为会话解析某一项时，采用第一个提及该项的层：项目私有覆盖、项目共享覆盖、项目所属[工作区分组](#group-layers)的覆盖、库级开关；没有任何层提及的项为启用。
 
 | 层 | 存放位置 | 键 |
 |---|---|---|
 | 库级开关 | DSH 主目录，`capability_library` 存储域；已配置的 MCP 管理器服务器为其条目的 `enabled` | 项 |
 | 项目私有覆盖 | DSH 主目录，`capability_library` 存储域 | Workspace id，再按项 |
 | 项目共享覆盖 | `<projectRoot>/.dsh/capabilities.json` | 项 |
+| 分组覆盖 | DSH 主目录，`capability_library` 存储域 | 分组 id，再按项 |
 
 项目根目录是 Workspace 目录本身或其上方最近一个含有 `.git` 的目录（与项目 Skill 发现的规则相同），找不到时即为 Workspace 目录本身。会话属于目录包含其工作目录且路径最长的 Workspace。共享文件格式如下；写走最后一个覆盖时会删除该文件：
 
@@ -116,6 +117,17 @@ kind: "package-reference"
 ```
 
 共享文件不是 JSON、不符合该格式或包含无效项时，会以 `capability-library/invalid-shared-layer` 明确失败并指出该文件：在文件被修复或删除之前，列出该项目、写入其共享层以及在其中启动会话都会被拒绝。
+
+<a id="group-layers"></a>
+### 分组层
+
+分组和成员来自可选的 `workspaceGroups` 服务，由 [`ui-workspace-grouping`](../../client/ui-workspace-grouping/README.zh.md) 提供。没有这个服务，或项目不属于任何分组时，没有分组层。已删除分组的层仍保留在存储中，但不起作用。
+
+分组层低于项目自己的两层。允许用户排列各层的插件调用 `registerLayerOrder(read)`；`read` 返回 `group-first` 时，分组层高于项目自己的两层。[会话默认值](../../preset/session-defaults/README.zh.md)登记用户在那里设置的次序。只能有一个插件登记，它在结果改变之后调用 `refreshLayers()`。分组层不会信任项目 MCP 服务器，也不改变被关闭的单个工具和场景套装的清单。
+
+`layers()` 读取现有的每个分组和 Workspace 的分组层与项目私有层，并附带 `revision`。`saveLayers({ expectedRevision, groups, workspaces })` 用一次存储操作替换所列 id 的整层；空的层会被删除。依据其他版本的保存以 `capability-library/layers-conflict` 拒绝，未知分组以 `capability-library/unknown-group` 拒绝；任何一部分被拒绝或存储失败时，一项也不写入。
+
+分组层、成员或次序改变后，新会话使用新的结果，已打开的会话保持自己的集合。有存活 Agent 的项目随即启动或停止它的项目 MCP 服务器。
 
 <a id="mcp-library-wide-switches"></a>
 ### MCP 库级开关
@@ -160,7 +172,9 @@ kind: "package-reference"
 
 [skill 工具](../../skill/tool-skill/README.zh.md)会从目录、按名称加载和 `/name` 调用中省略会话集合所排除的 Skill。会话的每个 Agent 都会获得一个工具限制，移除被排除服务器 `mcp__<serverName>__` 命名空间中的所有工具，包括该服务器之后注册的工具；服务器仍保持其唯一的共享连接。会话集合在首次计算时固定，即在 Agent 创建时或首次目录步骤时。写入只影响新会话，除非传入 `applyNow: true`；此时每个集合发生变化的活动会话立即切换，其 Agent 的限制被替换，其模型会在下一次请求前收到一条通知。
 
-会话层位于项目覆盖之上。`registerSessionLayer(provider)` 添加一个提供者，例如[场景套装](../../preset/scenario-kits/README.zh.md)，它在计算会话集合时返回该会话的 Skill 和 MCP 服务器清单；返回的释放函数会移除它。`add` 清单包含每个列出的条目；`only` 清单包含列出的条目，在下层包含时保留其 `keep` 条目和项目自身文件提供的条目，并排除其他所有条目，包括没有任何层指定的 MCP 服务器。`refreshSession(session, notify)` 在会话层改变后重新计算已固定的集合，替换其 Agent 的限制，并告知其模型 `notify` 中哪些条目发生了变化。`previewSession({ workspaceId, layers })` 针对一个并不存在的会话作答：给出每个条目在指定会话层之下的状态，以及决定它的最高一层（`default`、`project-file`、`library`、`private`、`shared`，或某个会话层的序号）。
+会话层位于项目覆盖之上。`registerSessionLayer(provider)` 添加一个提供者，例如[场景套装](../../preset/scenario-kits/README.zh.md)，它在计算会话集合时返回该会话的 Skill 和 MCP 服务器清单；返回的释放函数会移除它。`add` 清单包含每个列出的条目；`only` 清单包含列出的条目，在下层包含时保留其 `keep` 条目和项目自身文件提供的条目，并排除其他所有条目，包括没有任何层指定的 MCP 服务器。`refreshSession(session, notify)` 在会话层改变后重新计算已固定的集合，替换其 Agent 的限制，并告知其模型 `notify` 中哪些条目发生了变化。`previewSession({ workspaceId, layers, changes, order })` 针对一个并不存在的会话作答：给出每个列出的条目在指定会话层之下的状态，决定它的最高一层（`default`、`project-file`、`library`、`private`、`shared`、带有 id 的 `group`，或某个会话层的序号），以及 `overridden` 中给出相反结果的更低各层。`changes` 接受尚未保存的层，按 `saveLayers` 的规则校验；`order` 代替已登记的次序。
+
+事件 `capability-library/changed` 表示某一层的开关、分组、分组的成员或次序变了；Host 把它转发给客户端。在能力库之外编辑 `.dsh/capabilities.json` 不会发出通知。
 
 <a id="project-mcp-servers"></a>
 ### 项目 MCP 服务器
@@ -187,9 +201,11 @@ kind: "package-reference"
 
 | 方法 | Remote | 作用 |
 |---|---|---|
-| `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态、调用次数和图标；同时返回安装文件夹，以及是否开启自动更新 |
+| `list({ workspaceId?, days? })` | 是 | 注册表与能力库自身发现为项目目录报告的每个 Skill、MCP 管理器中的每个服务器，以及仅存储设置中提及的每一项，附带来源、范围、`bundled`、`removable`、`present`、库级开关、各层覆盖、生效状态、调用次数和图标；同时返回项目所在的分组、安装文件夹，以及是否开启自动更新 |
 | `setGlobalEnabled({ items, enabled, applyNow? })` | 是 | 设置多个项的库级开关；已配置的 MCP 服务器通过其管理器条目设置 |
 | `setProjectOverride({ workspaceId, items, value, layer, applyNow? })` | 是 | 在一个项目的 `private` 或 `shared` 层中为多个项写入 `on`、`off` 或 `inherit` |
+| `layers()` | 是 | 已保存的[分组层和项目私有层](#group-layers)及其版本 |
+| `saveLayers({ expectedRevision, groups?, workspaces? })` | 是 | 一次替换多个分组和 Workspace 的层，或者一项也不写入 |
 | `setSkillSwitch({ names, change, workspaceId?, directories?, applyNow? })` | 是 | 设置库级、私有或共享开关，返回已修改的名称、跳过的名称和原因 |
 | `removeSkills({ names, workspaceId?, directories? })` | 是 | 回收可移除的 Skill 目录并按名称报告失败原因 |
 | `listSkillTrash({ workspaceId? })` | 是 | 列出用户和所选项目中回收的 Skill、原目录和回收时间 |
@@ -220,7 +236,8 @@ kind: "package-reference"
 | `effective(session)` | 否 | 会话的固定集合；`enabled({ kind, name })` 逐项作答 |
 | `registerSessionLayer(provider)` | 否 | 添加会话层提供者；返回其释放函数 |
 | `refreshSession(session, notify)` | 否 | 重新计算一个会话已固定的集合，并通知其模型指定条目中发生变化的项 |
-| `previewSession(request)` | 否 | 列出每个条目在一个假设的会话中的状态和决定它的层 |
+| `previewSession(request)` | 否 | 列出每个条目在一个假设的会话中的状态、决定它的层和被覆盖的层 |
+| `registerLayerOrder(read)`、`refreshLayers()` | 否 | 提供分组层的位置并返回释放函数；重新读取它和分组 |
 
 来源按出处对项分组：复制的 Skill 报告安装它的仓库；其他 Skill 目录报告其所在的 `node_modules` 包，否则报告其所在仓库及 `origin` 远程 URL，否则报告该目录；MCP 服务器报告 `npx`、`pnpx`、`bunx`、`pnpm dlx` 或 `npm exec` 启动器运行的 npm 包，否则报告其可执行文件，或其端点 URL 的 origin。无效名称以 `capability-library/invalid-name` 拒绝，未知 Workspace 以 `capability-library/unknown-workspace` 拒绝，超出 1 到 `usageRetentionDays` 的天数以 `capability-library/invalid-days` 拒绝，均发生在任何写入之前。
 
@@ -241,6 +258,7 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 服务：层的读写、会话集合、Agent 限制、变更通知和调用计数 |
+| [`src/layers.ts`](src/layers.ts) | 从已保存的各层和会话层得出每一项的结果 |
 | [`src/types.ts`](src/types.ts) | 与 Client 程序共享的请求、视图和错误词汇 |
 | [`src/spec.ts`](src/spec.ts) | 存储域与共享文件的 schema |
 | [`src/shared-layer.ts`](src/shared-layer.ts) | 项目根目录查找与共享文件的原子写入 |
@@ -272,7 +290,7 @@ Skill 注册表存在时，能力库注册私有的 `FileSystemSkillProvider`。
 
 ### 项目服务器生命周期
 
-项目服务器的协调在独立的串行队列上运行。每一轮重新读取项目的文件、各层、授权和存活会话的集合；它注销不再需要的服务器，并在注册某个服务器之前记录其名称并刷新每个 Agent 的限制，使其他项目的 Agent 在该服务器出现第一个工具之前就拒绝该名称。Agent 创建、空闲期结束、信任写入和 MCP 覆盖写入都会启动一轮协调。信任询问在步骤被接纳后从 `agent/pre-step` 发出，其审批审计事件写入该会话的日志。
+项目服务器的协调在独立的串行队列上运行。每一轮重新读取项目的文件、各层、授权和存活会话的集合；它注销不再需要的服务器，并在注册某个服务器之前记录其名称并刷新每个 Agent 的限制，使其他项目的 Agent 在该服务器出现第一个工具之前就拒绝该名称。Agent 创建、空闲期结束、信任写入、MCP 覆盖写入，以及分组或层的次序改变，都会启动一轮协调。信任询问在步骤被接纳后从 `agent/pre-step` 发出，其审批审计事件写入该会话的日志。
 
 </details>
 
@@ -354,6 +372,7 @@ Tools of an MCP server that is no longer available cannot be called. Use only sk
 - **不统计用户 `/name` 调用** — 只有工具执行计入调用次数。
 - **项目 MCP 文件被重新读取而非监视** — 对 `.dsh/mcp.json` 的编辑在项目的下一次 Agent 创建、信任写入或覆盖写入时生效。
 - **每个名称只运行一个服务器** — 两个项目都定义同名服务器时不能同时运行它；第二个项目列出 `conflict: 'project'`，直到第一个停止。
+- **`saveLayers` 需要批量写入** — 存储后端不能用一次操作写入多条记录时，它以 `batch-unsupported` 拒绝；JSON 和 SQLite 后端都支持。
 - **信任按 Workspace 授予** — 同一仓库上的另一个 Workspace 会再次询问。
 - **不更新更大检出中的 Skill** — 位于用户所克隆检出的子目录中的 Skill 报告 `not-checkout`；请用 git 更新，或从其仓库安装。
 - **Skill 目录没有公开的列表接口** — 热门列表读取自 skills.sh 的页面，页面改版后在读取逻辑更新之前只能使用缓存的列表，或没有列表；搜索使用该站点的接口。

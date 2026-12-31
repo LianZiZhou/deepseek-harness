@@ -24,10 +24,12 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { WorkspaceId, type EnvironmentId, type EnvironmentStore, type Workspace } from '@deepseek-ai/dsh-workspace'
+import { WorkspaceId, type EnvironmentId, type EnvironmentStore, type Workspace, type WorkspaceGroupId, type WorkspaceGroups, type WorkspaceGroupSummary } from '@deepseek-ai/dsh-workspace'
 import type WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
-import CapabilityLibrary, { type CapabilityPreviewItem, type CapabilitySessionLayer } from '../src/index.ts'
+import CapabilityLibrary, {
+  type CapabilityLayerChanges, type CapabilityLayerOrder, type CapabilityOverrides, type CapabilityPreviewItem, type CapabilitySessionLayer,
+} from '../src/index.ts'
 import { mcpSource, skillDirectorySource } from '../src/sources.ts'
 import { cloneSkill, commitSkill, git as gitIn } from './helpers/git-fixture.ts'
 
@@ -64,6 +66,12 @@ interface World {
   settingsWrites: { ns: string; ops: readonly SettingsPathOp[] }[]
   /** Secret values the credentials double holds, by reference. */
   secrets: Map<string, string>
+  /** 分组服务替身的内容；没有组合分组服务时不起作用。 */
+  groups: WorkspaceGroupSummary[]
+  /** 已登记的工作区，可以增删。 */
+  workspaces: Map<WorkspaceId, Workspace>
+  /** 收到 `capability-library/changed` 的次数。 */
+  changes: () => number
 }
 
 /** A tool that answers with its own name. */
@@ -89,6 +97,10 @@ interface SetupOptions {
   noSettings?: boolean
   /** Configured servers a layer below the user's Settings defines. */
   inheritedServers?: readonly string[]
+  /** 分组服务替身的初始内容；省略时不组合分组服务。 */
+  groups?: readonly WorkspaceGroupSummary[]
+  /** `w1` 之外的工作区的目录，按 id 排列。 */
+  otherWorkspaces?: Readonly<Record<string, string>>
 }
 
 async function setup(options: SetupOptions = {}): Promise<World> {
@@ -109,12 +121,24 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   ctx.provide('storageDomain', facility)
 
   const workspace = { id: WorkspaceId('w1'), defaultEnvironmentId: brandString<EnvironmentId>('env-w1') } as Workspace
+  const directories = new Map<EnvironmentId, string>([[workspace.defaultEnvironmentId, root]])
+  const workspaces = new Map<WorkspaceId, Workspace>([[workspace.id, workspace]])
+  for (const [id, directory] of Object.entries(options.otherWorkspaces ?? {})) {
+    const environment = brandString<EnvironmentId>(`env-${id}`)
+    await mkdir(join(directory, '.git'), { recursive: true })
+    directories.set(environment, directory)
+    workspaces.set(WorkspaceId(id), { id: WorkspaceId(id), defaultEnvironmentId: environment } as Workspace)
+  }
   const registry: Pick<WorkspaceRegistry, 'environments' | 'list' | 'get'> = {
-    environments: { mainDirectory: () => root } as Pick<EnvironmentStore, 'mainDirectory'> as EnvironmentStore,
-    list: () => [workspace],
-    get: id => id === workspace.id ? workspace : undefined,
+    environments: { mainDirectory: id => directories.get(id) } as Pick<EnvironmentStore, 'mainDirectory'> as EnvironmentStore,
+    list: () => [...workspaces.values()],
+    get: id => workspaces.get(id),
   }
   ctx.provide('workspaceRegistry', registry as WorkspaceRegistry)
+  const groups = [...options.groups ?? []]
+  if (options.groups !== undefined) ctx.provide('workspaceGroups', { list: () => groups } as Pick<WorkspaceGroups, 'list'> as WorkspaceGroups)
+  let changeCount = 0
+  ctx.on('capability-library/changed', () => { changeCount += 1 })
   const servers = options.servers ?? { github: {}, linear: {} }
   const registered = new Map<string, McpServerRegistration>()
   const manager: Pick<McpServerManager, 'list' | 'entry' | 'register' | 'settingsNamespace'> = {
@@ -154,6 +178,7 @@ async function setup(options: SetupOptions = {}): Promise<World> {
         else if (op.op === 'set' && field === undefined) servers[name] = op.value as Partial<McpManagedServerEntry>
         else if (op.op === 'set' && field !== undefined) servers[name] = { ...servers[name], [field]: op.value }
       }
+      ctx.emit('settings/document-updated', ns, revision)
       return Promise.resolve()
     },
   }
@@ -171,7 +196,10 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   await ctx.use(CapabilityLibrary, {
     usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, skillDiscovery, ...options.config,
   })
-  return { ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites, secrets }
+  return {
+    ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites, secrets, groups, workspaces,
+    changes: () => changeCount,
+  }
 }
 
 let sessionCounter = 0
@@ -770,9 +798,14 @@ describe('previewSession', () => {
       ['in-project', true, { by: 'project-file' }],
       ['other', false, { by: 'session-layer', index: 0 }],
     ])
-    expect(preview.find(({ name }) => name === 'github')).toEqual({
-      kind: 'mcp', name: 'github', scope: 'global', present: true, mcpStatus: 'disabled', enabled: false, decidedBy: { by: 'session-layer', index: 0 },
+    expect(preview.find(({ name }) => name === 'github')).toMatchObject({
+      kind: 'mcp', scope: 'global', present: true, mcpStatus: 'disabled', globalEnabled: false, effective: false,
+      enabled: false, decidedBy: { by: 'session-layer', index: 0 }, overridden: [],
     })
+    expect(preview.flatMap(({ name, overridden }) => overridden.length === 0 ? [] : [[name, overridden]])).toEqual([
+      ['alpha', [{ by: 'library' }]],
+      ['beta', [{ by: 'shared' }, { by: 'session-layer', index: 0 }]],
+    ])
 
     for (const layer of layers) library.registerSessionLayer(() => layer)
     const effective = await library.effective((await agentIn(ctx, root)).session)
@@ -784,6 +817,314 @@ describe('previewSession', () => {
     await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('github')], value: 'off', layer: 'private' })
     expect(await library.previewSession({ layers: [] })).toMatchObject([{ name: 'github', enabled: true, decidedBy: { by: 'default' } }])
     await expect(library.previewSession({ workspaceId: WorkspaceId('gone'), layers: [] })).rejects.toMatchObject({ code: 'capability-library/unknown-workspace' })
+  })
+})
+
+describe('workspace group layers', () => {
+  const G1 = brandString<WorkspaceGroupId>('g1')
+  const inGroup = (id: string, ...members: string[]): WorkspaceGroupSummary => ({
+    id: brandString<WorkspaceGroupId>(id), title: `Group ${id}`, workspaceIds: members.map(member => WorkspaceId(member)),
+  })
+  const only = (skills: CapabilityOverrides['skills'], servers: CapabilityOverrides['mcp'] = {}): CapabilityOverrides => ({ skills, mcp: servers })
+  /** 在读取到的版本上保存。 */
+  const save = async (library: CapabilityLibrary, changes: CapabilityLayerChanges) =>
+    library.saveLayers({ ...changes, expectedRevision: (await library.layers()).revision })
+  /** 用新的分组替换全部分组，像分组的配置刚被保存那样通知。 */
+  const regroup = ({ ctx, groups }: World, ...next: WorkspaceGroupSummary[]): void => {
+    groups.splice(0, groups.length, ...next)
+    ctx.emit('settings/document-updated', brandString<SettingsNamespace>('ui-workspace-grouping'), 1)
+  }
+  /** 项目的 MCP 服务器 `repo` 已获得信任，并有一个会话在运行。 */
+  const trustedRepo = async (world: World): Promise<void> => {
+    const { ctx, library, workspace, root } = world
+    await writeProjectMcpFile(root, { repo: githubServer })
+    const { hash } = (await library.projectMcp({ workspaceId: workspace.id })).servers[0]!
+    await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] })
+    await agentIn(ctx, root)
+  }
+
+  it.each([
+    {
+      order: undefined,
+      expected: {
+        alpha: [true, { by: 'group', groupId: G1 }, [{ by: 'library' }]],
+        beta: [false, { by: 'shared' }, [{ by: 'group', groupId: G1 }]],
+        gamma: [false, { by: 'private' }, [{ by: 'group', groupId: G1 }]],
+        delta: [true, { by: 'private' }, [{ by: 'library' }, { by: 'group', groupId: G1 }, { by: 'shared' }]],
+        same: [false, { by: 'private' }, []],
+        github: [false, { by: 'group', groupId: G1 }, []],
+        linear: [true, { by: 'shared' }, [{ by: 'group', groupId: G1 }]],
+      },
+    },
+    {
+      order: 'group-first' as const,
+      expected: {
+        alpha: [true, { by: 'group', groupId: G1 }, [{ by: 'library' }]],
+        beta: [true, { by: 'group', groupId: G1 }, [{ by: 'shared' }]],
+        gamma: [true, { by: 'group', groupId: G1 }, [{ by: 'private' }]],
+        delta: [false, { by: 'group', groupId: G1 }, [{ by: 'private' }]],
+        same: [false, { by: 'group', groupId: G1 }, []],
+        github: [false, { by: 'group', groupId: G1 }, []],
+        linear: [false, { by: 'group', groupId: G1 }, [{ by: 'shared' }]],
+      },
+    },
+  ])('resolves every item with the group layer under order $order as a new Session does', async ({ order, expected }) => {
+    const { ctx, library, workspace, root } = await setup({ groups: [inGroup('g1', 'w1')] })
+    if (order !== undefined) library.registerLayerOrder(() => order)
+    await library.setGlobalEnabled({ items: [skill('alpha'), skill('delta')], enabled: false })
+    await save(library, {
+      groups: { g1: only({ alpha: 'on', beta: 'on', gamma: 'on', delta: 'off', same: 'off' }, { github: 'off', linear: 'off' }) },
+      workspaces: { w1: only({ gamma: 'off', delta: 'on', same: 'off' }) },
+    })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('beta'), skill('delta')], value: 'off', layer: 'shared' })
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('linear')], value: 'on', layer: 'shared' })
+
+    const preview = await library.previewSession({ workspaceId: workspace.id, layers: [] })
+    expect(Object.fromEntries(preview.map(({ name, enabled, decidedBy, overridden }) => [name, [enabled, decidedBy, overridden]])))
+      .toEqual(expected)
+    const { session } = await agentIn(ctx, root)
+    const effective = await library.effective(session)
+    expect(preview.map(item => effective.enabled(item))).toEqual(preview.map(({ enabled }) => enabled))
+    const outside = await library.effective((await agentIn(ctx, await tempDir('outside'))).session)
+    expect(['alpha', 'beta'].map(name => outside.enabled(skill(name)))).toEqual([false, true])
+  })
+
+  it('lists the group of a project with its override, including items only the group names', async () => {
+    const { library, workspace } = await setup({ groups: [inGroup('g1', 'w1')] })
+    await save(library, { groups: { g1: only({ absent: 'off' }, { github: 'off' }) }, workspaces: { w1: only({}, { github: 'on' }) } })
+    const listed = await library.list({ workspaceId: workspace.id })
+    expect(listed.group).toEqual({ id: G1, title: 'Group g1', aboveProject: false })
+    expect(listed.items.map(({ name, present, overrides, effective }) => [name, present, overrides, effective])).toEqual([
+      ['github', true, { group: 'off', private: 'on' }, true],
+      ['linear', true, {}, true],
+      ['absent', false, { group: 'off' }, false],
+    ])
+    library.registerLayerOrder(() => 'group-first')
+    const above = await library.list({ workspaceId: workspace.id })
+    expect(above.group?.aboveProject).toBe(true)
+    expect(above.items.find(({ name }) => name === 'github')).toMatchObject({ overrides: { group: 'off', private: 'on' }, effective: false })
+    expect(await library.list({})).not.toHaveProperty('group')
+  })
+
+  it('hides the tools of an MCP server the group switches off', async () => {
+    const { ctx, library, root } = await setup({ groups: [inGroup('g1', 'w1')] })
+    ctx.tools.register(tool('mcp__plugin__search'))
+    await save(library, { groups: { g1: only({}, { plugin: 'off' }) } })
+    expect(ctx.tools.getAll(await agentIn(ctx, root))).toEqual([])
+  })
+
+  it('saves several groups and projects at once, and deletes a layer that becomes empty', async () => {
+    const pool = new MemoryMediaPool()
+    const { library, changes } = await setup({ pool, groups: [inGroup('g1', 'w1'), inGroup('g2', 'w2')], otherWorkspaces: { w2: await tempDir('second') } })
+    const before = await library.layers()
+    expect(before).toMatchObject({ groups: {}, workspaces: {} })
+    const saved = await library.saveLayers({
+      expectedRevision: before.revision,
+      groups: { g1: only({ alpha: 'off' }), g2: only({}, { github: 'on' }) },
+      workspaces: { w1: only({ alpha: 'on' }), w2: only({ beta: 'off' }) },
+    })
+    expect(saved).toMatchObject({
+      groups: { g1: only({ alpha: 'off' }), g2: only({}, { github: 'on' }) },
+      workspaces: { w1: only({ alpha: 'on' }), w2: only({ beta: 'off' }) },
+    })
+    expect(saved.revision).not.toBe(before.revision)
+    expect(changes()).toBe(1)
+
+    const cleared = await library.saveLayers({ expectedRevision: saved.revision, groups: { g1: only({}) }, workspaces: { w2: only({}) } })
+    expect(cleared.groups).toEqual({ g2: only({}, { github: 'on' }) })
+    expect(cleared.workspaces).toEqual({ w1: only({ alpha: 'on' }) })
+    const tables = pool.media.get('capability_library')?.tables
+    expect([[...tables?.get('groups')?.keys() ?? []], [...tables?.get('projects')?.keys() ?? []]]).toEqual([['g2'], ['w1']])
+
+    expect(await library.saveLayers({ expectedRevision: cleared.revision, groups: { g1: only({}), g2: only({}, { github: 'on' }) } })).toEqual(cleared)
+    expect(changes()).toBe(2)
+  })
+
+  it('refuses a stale save, also after another writer changed a project layer', async () => {
+    const { library, workspace } = await setup({ groups: [inGroup('g1', 'w1')] })
+    const { revision } = await library.layers()
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('alpha')], value: 'off', layer: 'private' })
+    const current = await library.layers()
+    await expect(library.saveLayers({ expectedRevision: revision, groups: { g1: only({ beta: 'off' }) } }))
+      .rejects.toMatchObject({ code: 'capability-library/layers-conflict', details: { revision: current.revision } })
+    const [first, second] = await Promise.allSettled([
+      library.saveLayers({ expectedRevision: current.revision, groups: { g1: only({ beta: 'off' }) } }),
+      library.saveLayers({ expectedRevision: current.revision, groups: { g1: only({ gamma: 'off' }) } }),
+    ])
+    expect([first.status, second.status]).toEqual(['fulfilled', 'rejected'])
+    expect(await library.layers()).toMatchObject({ groups: { g1: only({ beta: 'off' }) }, workspaces: { w1: only({ alpha: 'off' }) } })
+  })
+
+  it('writes nothing when any part of a save is refused or the storage fails', async () => {
+    const pool = new MemoryMediaPool()
+    const { library, changes } = await setup({ pool, groups: [inGroup('g1', 'w1')] })
+    const before = await save(library, { groups: { g1: only({ alpha: 'off' }) } })
+    const valid = { groups: { g1: only({ beta: 'off' }) } }
+    await expect(save(library, { groups: { ...valid.groups, gone: only({}) } }))
+      .rejects.toMatchObject({ code: 'capability-library/unknown-group', details: { groupId: 'gone' } })
+    await expect(save(library, { ...valid, workspaces: { gone: only({}) } })).rejects.toMatchObject({ code: 'capability-library/unknown-workspace' })
+    await expect(save(library, { ...valid, workspaces: { w1: only({ 'Bad Name': 'on' }) } }))
+      .rejects.toMatchObject({ code: 'capability-library/invalid-name', details: { kind: 'skill', name: 'Bad Name' } })
+    pool.failNextWrites = 1
+    await expect(save(library, { ...valid, workspaces: { w1: only({ alpha: 'on' }) } })).rejects.toThrow(/injected/)
+    expect(await library.layers()).toEqual(before)
+    expect(changes()).toBe(1)
+  })
+
+  it('keeps group layers and the revision across a restart', async () => {
+    const pool = new MemoryMediaPool()
+    const groups = [inGroup('g1', 'w1')]
+    const first = await setup({ pool, groups })
+    const saved = await save(first.library, { groups: { g1: only({ alpha: 'off' }) }, workspaces: { w1: only({ beta: 'off' }) } })
+    first.ctx.registry.delete(CapabilityLibrary)
+    const second = await setup({ pool, groups, root: first.root })
+    expect(await second.library.layers()).toEqual(saved)
+    expect((await second.library.effective((await agentIn(second.ctx, second.root)).session)).enabled(skill('alpha'))).toBe(false)
+  })
+
+  it('follows membership changes for new Sessions, keeps open Sessions, and ignores the layer of a deleted group', async () => {
+    const pool = new MemoryMediaPool()
+    const world = await setup({ pool, groups: [inGroup('g1'), inGroup('g2', 'w1')] })
+    const { ctx, library, root, changes } = world
+    const alpha = async () => (await library.effective((await agentIn(ctx, root)).session)).enabled(skill('alpha'))
+    const { revision } = await save(library, { groups: { g1: only({ alpha: 'off' }) } })
+    const open = await agentIn(ctx, root)
+    expect((await library.effective(open.session)).enabled(skill('alpha'))).toBe(true)
+
+    regroup(world, inGroup('g1', 'w1'), inGroup('g2'))
+    expect(changes()).toBe(2)
+    expect(await alpha()).toBe(false)
+    expect((await library.effective(open.session)).enabled(skill('alpha'))).toBe(true)
+    regroup(world, inGroup('g1', 'w1'), inGroup('g2'))
+    expect(changes()).toBe(2)
+
+    regroup(world, inGroup('g2'))
+    expect(changes()).toBe(3)
+    expect(await alpha()).toBe(true)
+    expect(await library.layers()).toEqual({ revision, groups: {}, workspaces: {} })
+    await expect(save(library, { groups: { g1: only({}) } })).rejects.toMatchObject({ code: 'capability-library/unknown-group' })
+    expect(pool.media.get('capability_library')?.tables.get('groups')?.get('g1')).toEqual(only({ alpha: 'off' }))
+  })
+
+  it('ignores group layers without a group service and follows the service as it comes and goes', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await setup({ pool, groups: [inGroup('g1', 'w1')] })
+    await save(first.library, { groups: { g1: only({ alpha: 'off' }) } })
+    first.ctx.registry.delete(CapabilityLibrary)
+
+    const { ctx, library, workspace, changes } = await setup({ pool, root: first.root })
+    const alpha = async () => (await library.previewSession({ workspaceId: workspace.id, layers: [] })).find(({ name }) => name === 'alpha')?.enabled
+    expect(await alpha()).toBeUndefined()
+    expect((await library.layers()).groups).toEqual({})
+    const provider = { name: 'groups', provide: ['workspaceGroups'], apply: (child: Context) => {
+      child.provide('workspaceGroups', { list: () => [inGroup('g1', 'w1')] } as Pick<WorkspaceGroups, 'list'> as WorkspaceGroups)
+    } }
+    await ctx.use(provider)
+    await vi.waitFor(() => { expect(changes()).toBe(1) })
+    expect(await alpha()).toBe(false)
+    ctx.registry.delete(provider)
+    await vi.waitFor(() => { expect(changes()).toBe(2) })
+    expect(await alpha()).toBeUndefined()
+  })
+
+  it('takes the order from one registration and follows a refresh, for new Sessions only', async () => {
+    const { ctx, library, root, changes } = await setup({ groups: [inGroup('g1', 'w1')] })
+    await save(library, { groups: { g1: only({ alpha: 'off' }) }, workspaces: { w1: only({ alpha: 'on' }) } })
+    const alpha = async () => (await library.effective((await agentIn(ctx, root)).session)).enabled(skill('alpha'))
+    let order: CapabilityLayerOrder = 'project-first'
+    const dispose = library.registerLayerOrder(() => order)
+    expect(() => library.registerLayerOrder(() => 'group-first')).toThrow(/already supplies the layer order/)
+    const open = await agentIn(ctx, root)
+    expect(changes()).toBe(1)
+
+    order = 'group-first'
+    await library.refreshLayers()
+    expect(changes()).toBe(2)
+    expect(await alpha()).toBe(false)
+    expect((await library.effective(open.session)).enabled(skill('alpha'))).toBe(true)
+
+    dispose()
+    expect(changes()).toBe(3)
+    expect(await alpha()).toBe(true)
+    library.registerLayerOrder(() => 'project-first')
+    expect(changes()).toBe(3)
+  })
+
+  it('starts and stops the project MCP servers of open projects when the group layer, its members, or the order changes', async () => {
+    const world = await setup({ groups: [inGroup('g1', 'w1')] })
+    const { ctx, library, workspace, registered } = world
+    const saveGroup = (value: 'on' | 'off') => save(library, { groups: { g1: only({}, { repo: value }) } })
+    const running = () => [...registered.keys()]
+    await saveGroup('off')
+    await trustedRepo(world)
+    expect(running()).toEqual([])
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'trusted', mounted: false })
+    await saveGroup('on')
+    expect(running()).toEqual(['repo'])
+    // 已打开的会话不使用这个服务器，所以分组关闭它之后就停止。
+    await saveGroup('off')
+    expect(running()).toEqual([])
+
+    regroup(world, inGroup('g1'))
+    await vi.waitFor(() => { expect(running()).toEqual(['repo']) })
+    regroup(world, inGroup('g1', 'w1'))
+    await vi.waitFor(() => { expect(running()).toEqual([]) })
+
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [mcp('repo')], value: 'on', layer: 'private' })
+    expect(running()).toEqual(['repo'])
+    const dispose = library.registerLayerOrder(() => 'group-first')
+    await vi.waitFor(() => { expect(running()).toEqual([]) })
+    dispose()
+    await vi.waitFor(() => { expect(running()).toEqual(['repo']) })
+    expect(ctx.agents.list()).toHaveLength(1)
+  })
+
+  it('never trusts a project MCP server because the group switches it on', async () => {
+    const { ctx, library, workspace, root, registered } = await setup({ groups: [inGroup('g1', 'w1')] })
+    await writeProjectMcpFile(root, { repo: githubServer })
+    await agentIn(ctx, root)
+    await save(library, { groups: { g1: only({}, { repo: 'on' }) } })
+    expect(registered.size).toBe(0)
+    expect((await library.projectMcp({ workspaceId: workspace.id })).servers[0]).toMatchObject({ trust: 'untrusted', mounted: false })
+  })
+
+  it('announces library-wide and shared-file switches once each', async () => {
+    const { library, workspace, changes } = await setup({ groups: [inGroup('g1', 'w1')] })
+    await library.setGlobalEnabled({ items: [skill('alpha')], enabled: false })
+    expect(changes()).toBe(1)
+    await library.setGlobalEnabled({ items: [mcp('github')], enabled: false })
+    expect(changes()).toBe(2)
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('alpha')], value: 'on', layer: 'shared' })
+    expect(changes()).toBe(3)
+    await library.setProjectOverride({ workspaceId: workspace.id, items: [skill('alpha')], value: 'on', layer: 'private' })
+    expect(changes()).toBe(4)
+  })
+
+  it('previews staged layers and a staged order exactly as saving them would, and stores nothing', async () => {
+    const { ctx, library, workspace, root } = await setup({ groups: [inGroup('g1', 'w1')] })
+    const saved = await save(library, { groups: { g1: only({ alpha: 'on' }) }, workspaces: { w1: only({ alpha: 'off', beta: 'off' }) } })
+    const changes = { groups: { g1: only({ alpha: 'off', gamma: 'off' }, { github: 'off' }) }, workspaces: { w1: only({ alpha: 'on', gamma: 'on' }) } }
+    const layers: CapabilitySessionLayer[] = [{ mcp: { mode: 'only', items: ['github'] } }]
+    const staged = await library.previewSession({ workspaceId: workspace.id, layers, changes, order: 'group-first' })
+    expect(await library.layers()).toEqual(saved)
+    expect(staged.map(({ name, overrides, enabled, decidedBy }) => [name, overrides, enabled, decidedBy])).toEqual([
+      ['github', { group: 'off' }, true, { by: 'session-layer', index: 0 }],
+      ['linear', {}, false, { by: 'session-layer', index: 0 }],
+      ['alpha', { group: 'off', private: 'on' }, false, { by: 'group', groupId: G1 }],
+      ['gamma', { group: 'off', private: 'on' }, false, { by: 'group', groupId: G1 }],
+    ])
+    for (const refused of [{ groups: { gone: only({}) } }, { workspaces: { gone: only({}) } }, { groups: { g1: only({ 'Bad Name': 'on' }) } }] satisfies CapabilityLayerChanges[]) {
+      await expect(library.previewSession({ workspaceId: workspace.id, layers, changes: refused })).rejects.toMatchObject({
+        code: expect.stringMatching(/^capability-library\/(unknown-group|unknown-workspace|invalid-name)$/) as string,
+      })
+    }
+
+    await save(library, changes)
+    library.registerLayerOrder(() => 'group-first')
+    library.registerSessionLayer(() => layers[0])
+    expect(await library.previewSession({ workspaceId: workspace.id, layers })).toEqual(staged)
+    const effective = await library.effective((await agentIn(ctx, root)).session)
+    expect(staged.map(item => effective.enabled(item))).toEqual(staged.map(({ enabled }) => enabled))
   })
 })
 
