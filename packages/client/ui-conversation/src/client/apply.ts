@@ -41,6 +41,7 @@ import { createComposerFileIntake } from './input/file-intake.ts'
 import { DraftAdoption } from './drafts/adoption.ts'
 import { DraftLibrary } from './drafts/library.ts'
 import { DraftPreferences } from './drafts/preferences.ts'
+import { registerDraftsSection } from './drafts/register.tsx'
 import { moveDraft } from './drafts/transfer.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
 import { queueDockEntry } from './queue/QueueDock.tsx'
@@ -307,6 +308,9 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   })
   ctx.effect(() => inputHub.subscribeDrafts(() => { draftLibrary.changed() }), 'ui-conversation: draft edits')
   ctx.effect(() => draftLibrary.followOtherTabs(), 'ui-conversation: drafts of other tabs')
+  registerDraftsSection(ctx, {
+    library: draftLibrary, preferences: draftPreferences, openSession: (id) => { workspaceNavigation.openSession(id) },
+  })
   const rebindAttachments = (id: SessionId, attachmentIds: readonly DraftAttachmentId[]): void => {
     const binding = sessions.binding(id)
     if (binding === undefined) throw new Error(`ui-conversation: session "${id}" resolved no binding`)
