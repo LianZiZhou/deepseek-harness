@@ -1,11 +1,10 @@
 /** 正在编辑的层里没有用上的值：写明被哪一层盖住，并可把这一层提到最上面。 */
 import type { ReactNode } from 'react'
-import { GlyphButton, IconArrowBigUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { GlyphButton, IconArrowBigUpOutlineRegular, PageNotice } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DefaultsScope } from '@deepseek-ai/dsh-session-defaults/types'
 import { layerShortName, sourceName, type Copy, type DefaultsCatalog } from './catalog.ts'
 import { isEditable, sourceIcon, sourceKey } from './layers.ts'
 import type { UnusedGroup } from './preview.ts'
-import { Strip } from './Strip.tsx'
 import css from './SessionDefaultsPage.module.css'
 
 /**
@@ -27,7 +26,7 @@ export function Unused({ unused, catalog, onPick, onRaise, t }: {
   if (unused.length === 0) return null
   const count = unused.reduce((sum, { fields }) => sum + fields.length, 0)
   return (
-    <Strip tone="warning">
+    <PageNotice tone="warning">
       <div className={css.stripText}>
         <span>{t('unused', { count })}</span>
         {unused.map(({ source, fields }) => {
@@ -43,6 +42,6 @@ export function Unused({ unused, catalog, onPick, onRaise, t }: {
         })}
       </div>
       {onRaise !== undefined && <GlyphButton label={t('unused.raise')} onClick={onRaise}><IconArrowBigUpOutlineRegular size={16} /></GlyphButton>}
-    </Strip>
+    </PageNotice>
   )
 }

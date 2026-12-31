@@ -1,0 +1,30 @@
+/* 设置页和资源库编辑器里的单行提示。 */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.notice[data-tone='warning'] .icon {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+/* 直接给出文字时，长名称可以折行。 */
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
