@@ -3,7 +3,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { describe, expect, it } from 'vitest'
 import {
-  conflictsOf, DEFAULT_ORDER, layersUsing, planLayers, resolveDefaults, tidySettings, valuesAt, withoutTarget, withTarget,
+  conflictsOf, DEFAULT_ORDER, layersUsing, planLayers, resolveDefaults, sourcesOf, tidySettings, valuesAt, withoutTarget, withTarget,
 } from '../src/resolve.ts'
 import type {
   DefaultsBaseline, DefaultsContext, EditableScope, KitDefaults, ResolvedField, SessionDefaults, SessionDefaultsSettings,
@@ -62,6 +62,7 @@ describe('the values of the winning kit', () => {
     expect(resolved.promptPresets?.value).toEqual({ mode: 'append', items: ['style', 'notes'] })
     // 层自己的值覆盖它所选套件的值，不是冲突。
     expect(conflictsOf(resolved)).toEqual([{ field: 'permission', applied: { ...atGroup, via: 'house' }, overridden: [atUser] }])
+    expect([sourcesOf(resolved.permission), sourcesOf(undefined)]).toEqual([[{ ...atGroup, via: 'house' }], []])
   })
 
   it('leave nothing behind when another layer chooses a different kit', () => {
@@ -134,6 +135,14 @@ describe('the model of a kit', () => {
       kits: { a: kit({ model: large }), b: kit({}) }, order, workspaces: { [workspaceId]: { kit: 'a' } }, providers: { acme: { models: { large: { kit: 'b' } } } },
     })
     expect(chosen?.id).toBe('a')
+  })
+
+  it('adds the layers of the given model when nothing else gives one', () => {
+    const data = {
+      settings: settings({ providers: { acme: { models: { large: { permission: 'full' } } } } }), baseline: { permission: 'ask' }, kits: {}, sharedKits: {},
+    }
+    expect(resolveDefaults(planLayers(data, { route: large }).layers).permission?.value).toBe('full')
+    expect(planLayers(data, {}).layers.map(({ scope }) => scope.kind)).toEqual(['default', 'user'])
   })
 })
 

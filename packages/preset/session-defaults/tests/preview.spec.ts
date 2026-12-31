@@ -33,6 +33,7 @@ const KITS: Record<string, ScenarioKit> = {
   },
   writing: { name: 'Writing', agentPreset: 'chat', promptTemplates: ['notes'] },
   broken: { name: 'Broken', agentPreset: 'gone', permission: FULL },
+  bare: { name: 'Bare', promptTemplates: ['parked', 'style'] },
 }
 
 const composed: Composed = { kits: KITS, promptPresets: PROMPTS, defaultPromptPreset: 'fallback' }
@@ -72,6 +73,7 @@ const CASES: Record<string, Case> = {
     route: plain,
   },
   'a kit the user picked': { settings: { workspaces: { project: { kit: 'writing', permission: ASK } } }, kit: 'coding' },
+  'a kit the user picked while no layer is filled in': { settings: {}, kit: 'bare' },
   'no kit, picked by the user': { settings: { workspaces: { project: { kit: 'coding', permission: FULL } } }, kit: null },
   'a kit that cannot be used': { settings: { user: { kit: 'writing' }, workspaces: { project: { kit: 'broken' } } } },
   'a mode, a permission, and a model that cannot be used': {
@@ -81,6 +83,7 @@ const CASES: Record<string, Case> = {
   'prompt presets that replace the ordinary ones': {
     settings: { user: { kit: 'coding' }, workspaces: { project: { promptPresets: { mode: 'replace', items: ['notes', 'parked', 'gone'] } } } },
   },
+  'an empty list of prompt presets': { settings: { user: { promptPresets: { mode: 'append', items: [] } } } },
   'an exclusive prompt preset': { settings: { user: { kit: 'writing', promptPresets: { mode: 'append', items: ['alone'] } } } },
 }
 
@@ -255,5 +258,17 @@ describe('a preview without some of its sources', () => {
     expect(Object.keys(preview)).toEqual(['session', 'resolved', 'conflicts', 'skipped'])
     expect(preview.session).toEqual({ agentPreset: 'agent', permission: FULL, model: { provider: 'acme', model: 'small' }, startText: '' })
     expect(preview.skipped).toMatchObject([{ field: 'kit', value: 'coding', reason: 'not-stored', sources: [{ scope: { kind: 'session' } }] }])
+  })
+
+  it('announces that a stored prompt preset or the permission choices changed', async () => {
+    const host = await harness({ user: { promptPresets: { mode: 'append', items: ['style'] } } }, { composed })
+    host.changed.mockClear()
+    await host.promptPresetStore?.replace({ presets: { ...PROMPTS, style: { name: 'Style', enabled: false, rules: [] } }, default: 'fallback' })
+    await host.idle()
+    expect(host.changed).toHaveBeenCalledTimes(1)
+    expect((await host.ctx.sessionDefaults.preview({})).skipped).toMatchObject([{ value: 'style', reason: 'unavailable' }])
+    host.ctx.emit('permission-presets/catalog-changed')
+    await host.idle()
+    expect(host.changed).toHaveBeenCalledTimes(2)
   })
 })
