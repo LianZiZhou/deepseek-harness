@@ -2,16 +2,9 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
-}
-
-.head,
-.rules {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 .head h2 {
@@ -21,15 +14,7 @@
   font-weight: 500;
 }
 
-.head p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-secondary);
-}
-
 .title {
-  margin: 0;
   font-size: 13px;
   line-height: 22px;
   font-weight: 500;
@@ -37,6 +22,7 @@
 
 .hint,
 .detail,
+.legend,
 .empty {
   margin: 0;
   font-size: 12px;
@@ -44,15 +30,12 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.rules {
-  gap: 12px;
-}
-
-.bar,
-.bulk,
+.master,
 .filters,
 .notice,
-.master,
+.scope,
+.bulk,
+.legend,
 .row {
   display: flex;
   align-items: center;
@@ -60,77 +43,244 @@
   min-width: 0;
 }
 
-.bar,
-.filters,
-.notice,
-.bulk {
-  flex-wrap: wrap;
-}
-
-.bar,
 .master,
 .row {
   justify-content: space-between;
 }
 
-.bulk {
-  gap: 6px;
-  margin-inline-start: auto;
+.notice,
+.bar,
+.scope,
+.bulk,
+.legend {
+  flex-wrap: wrap;
+}
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-block-start: 8px;
 }
 
 .search {
-  flex: 1 1 160px;
+  flex: 1 1 0;
   min-width: 0;
   box-sizing: border-box;
 }
 
-.tabs [role='radio'] {
-  min-height: 24px;
-  height: auto;
+.page .filter {
+  flex: none;
+  height: 32px;
   padding-inline: 12px;
-  white-space: normal;
+}
+
+.filter[aria-pressed='false'] {
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
+}
+
+/* 图例随列表停留在顶部，图标始终有可见的文字解释。图例与批量按钮占同一行，勾选时下方列表不移动。 */
+.page .bar {
+  position: sticky;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  margin-inline: -16px;
+  padding: 10px 16px;
+  border-block-end: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl) var(--dsw-radius-xl) 0 0;
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.page .bar + * {
+  border-block-start: 0;
+}
+
+.scope {
+  gap: 4px 8px;
+  min-height: 28px;
+}
+
+.bulk {
+  gap: 6px;
+}
+
+.page .bulk > button {
+  height: auto;
+  min-height: 28px;
+  gap: 6px;
+}
+
+.legend {
+  gap: 6px 26px;
+}
+
+.legend > span {
+  min-height: 28px;
+}
+
+.legend > span,
+.own {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend svg,
+.own svg {
+  flex: none;
 }
 
 .page .check {
+  align-items: flex-start;
   min-width: 0;
   max-width: 100%;
   font-size: 13px;
   line-height: 20px;
 }
 
-.mode {
-  display: flex;
-  flex: none;
-  align-items: center;
-  max-width: 100%;
+.check > :first-child {
+  margin-block-start: 2px;
 }
 
-.mode > span {
-  min-width: 0;
-  text-align: end;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
+.page .group {
+  padding-block: 0;
 }
 
-.mode > button {
-  flex: none;
+.row {
+  min-height: 52px;
+  box-sizing: border-box;
+  padding-block: 8px;
 }
 
 .identity {
+  flex: 1 1 0;
   min-width: 0;
 }
 
 .detail {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 2px 8px;
   margin-inline-start: 24px;
 }
 
-.empty {
+.expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-inline-start: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.own {
+  gap: 3px;
+  margin-inline-start: 6px;
+}
+
+/* 模型与供应商名称对齐，控件仍与供应商同列，继承关系由层级表达。 */
+.models {
+  margin-inline-start: 24px;
+  padding-block-end: 8px;
+}
+
+.models .row {
+  min-height: 44px;
+  padding-block: 4px;
+}
+
+.more {
   display: flex;
+  margin: 4px auto 0;
+}
+
+.owner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding-block: 12px 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.picker {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.segment {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+/* 跟随供应商时，实际生效的方式在旁边以描边标出，区别于直接选中的凸起。 */
+.segment[data-effective] {
+  color: var(--dsw-alias-label-primary);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l4);
+}
+
+.segment[aria-checked='true'] {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-soft);
+}
+
+/* 自动继续是唯一会自行发起请求的状态；总开关关闭时不再突出。 */
+.page:not([data-paused]) .segment[data-effective][data-mode='auto'],
+.page:not([data-paused]) .own[data-mode='auto'] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.segment:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.segment:focus-visible,
+.expand:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .segment:hover:not(:disabled, [aria-checked='true'], [data-effective]) {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .expand:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.empty {
+  text-align: center;
 }
 
 .notice,
@@ -146,24 +296,31 @@
 }
 
 @container (max-width: 460px) {
-  .filters .search {
-    order: 1;
-    flex-basis: 100%;
+  .bulk,
+  .legend {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: 1fr 1fr;
   }
 
-  .filters {
-    justify-content: space-between;
+  .models {
+    margin-inline-start: 12px;
   }
 
   .row {
-    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (pointer: coarse) {
+  .segment {
+    height: 36px;
   }
 
-  .identity {
-    flex: 1 1 132px;
-  }
-
-  .mode {
-    margin-inline-start: auto;
+  .expand,
+  .scope,
+  .legend > span,
+  .page .bulk > button {
+    min-height: 36px;
   }
 }

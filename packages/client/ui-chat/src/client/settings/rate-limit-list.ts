@@ -16,6 +16,13 @@ export interface RateLimitRow extends RateLimitRule {
 
 type Catalog = NonNullable<ModelCatalogState['value']>
 
+/** 名称以完整 ID 开头时只留下区分套餐的后缀，其余名称原样保留。 */
+function modelDetail(id: string, name: string): string {
+  if (!name.startsWith(id)) return name
+  const rest = name.slice(id.length)
+  return rest === '' || /^[\s·•|(（[:：–—-]/u.test(rest) ? rest.replace(/^[\s·•|:：–—-]+/u, '') : name
+}
+
 /**
  * 合并已注册的路由和已保存的选择，不把同名模型合并到其他供应商。
  * @param catalog - 模型菜单的最新目录；加载失败时仍保留已保存规则。
@@ -41,15 +48,14 @@ export function rateLimitRows(
   for (const group of catalog?.groups ?? []) {
     providerRow(group.id, group.name, false)
     for (const model of group.models) {
-      const detail = model.name === model.id ? group.id : `${group.id} · ${model.name}`
-      add({ provider: group.id, model: model.id }, model.id, detail, false)
+      add({ provider: group.id, model: model.id }, model.id, modelDetail(model.id, model.name), false)
     }
   }
   for (const failure of catalog?.failures ?? []) providerRow(failure.id, failure.name, true)
   for (const { id, name } of providers) providerRow(id, name, false)
   for (const { provider, model } of index.values()) {
     providerRow(provider, provider, true)
-    if (typeof model === 'string') add({ provider, model }, model, provider, true)
+    if (typeof model === 'string') add({ provider, model }, model, '', true)
   }
   return [...rows.values()]
 }
