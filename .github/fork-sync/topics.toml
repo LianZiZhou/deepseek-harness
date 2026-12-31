@@ -421,7 +421,7 @@ paths = [
   "packages/preset/scenario-kits/**",
   "docs/subsystems/web{.md,.zh.md}",
   "packages/client/ui-agent-preset/**",
-  "docs/upgrade-guide/*/scenario-kits/**",
+  "docs/upgrade-guide/*/{scenario-kits,scenario-kit-defaults}/**",
   "apps/web/tests/library-kits.e2e.ts",
   "apps/web/tests/expected/{desktop-locale,models-settings-recovery,onboarding-native,settings-chrome}/**",
   "docs/persistence-changes/*-scenario-kit-*",
