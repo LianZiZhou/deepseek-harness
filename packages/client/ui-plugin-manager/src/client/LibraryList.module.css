@@ -331,6 +331,13 @@ button.rowMain {
   display: inline-flex;
 }
 
+.groupMark {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .origin {
   flex: none;
   max-width: 160px;

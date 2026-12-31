@@ -145,6 +145,45 @@ describe('switching', () => {
   })
 })
 
+describe('a project in a workspace group', () => {
+  const DECIDED = [
+    item('skill', 'pdf', { overrides: { group: 'off' } }), item('skill', 'notes', { overrides: { private: 'off' } }), item('skill', 'slides'),
+  ]
+  const control = (name: string): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('switch', { name: `Turn ${name} on or off` })
+
+  it('shows the switch of a group below the project, and drops the project\'s own switch when it matches the group again', async () => {
+    const { state } = await open('skill', { group: { title: 'Clients', aboveProject: false }, items: DECIDED })
+    expect(control('pdf').getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('img', { name: 'Group: Clients' })).toBeNull()
+    await choose(/^Project/, 'app')
+    expect(control('pdf').getAttribute('aria-checked')).toBe('false')
+    expect(within(row('pdf')).getByRole('img', { name: 'Group: Clients' })).toBeTruthy()
+    expect(screen.getAllByRole('img', { name: 'Group: Clients' })).toHaveLength(1)
+    await click(control('pdf'))
+    expect(state.items[0]!.overrides).toEqual({ group: 'off', private: 'on' })
+    expect(within(row('pdf')).getByText('Set here')).toBeTruthy()
+    expect(within(row('pdf')).queryByRole('img', { name: 'Group: Clients' })).toBeNull()
+    await click(control('pdf'))
+    expect(state.items[0]!.overrides).toEqual({ group: 'off' })
+    await choose('More actions for notes', 'Remove own setting')
+    expect(control('notes').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('locks the switch of a group above the project and names what a bulk switch left out', async () => {
+    const { state } = await open('skill', { group: { title: 'Clients', aboveProject: true }, items: DECIDED })
+    await choose(/^Project/, 'app')
+    expect(control('pdf').disabled).toBe(true)
+    expect(control('pdf').title).toBe('Decided by workspace group Clients. Change it in Library > New session defaults.')
+    expect(control('slides').disabled).toBe(false)
+    await click(button('Select'))
+    await click(button('Select all'))
+    await click(button('Turn on'))
+    expect(state.items.map(entry => entry.overrides)).toEqual([{ group: 'off' }, {}, {}])
+    expect(screen.getByText('Done: 1. Skipped: 1.')).toBeTruthy()
+    expect(screen.getByText('pdf: Decided by the group')).toBeTruthy()
+  })
+})
+
 describe('selecting several Skills', () => {
   it('extends the selection to the row clicked with Shift, and inverts and clears it with the keyboard', async () => {
     await open('skill', SKILLS)

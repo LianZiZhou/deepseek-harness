@@ -8,14 +8,14 @@ import {
   ActionMenu, Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCopyOutlineRegular,
   IconEditOutlineRegular, IconEyeOutlineRegular,
   IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUploadOutlineRegular,
-  IconWifiOutlineRegular, Input, StateDot, Switch, Tag, Tooltip, type MenuEntry, type StateDotState,
+  IconLayersOutlineRegular, IconWifiOutlineRegular, Input, StateDot, Switch, Tag, Tooltip, type MenuEntry, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   LibraryIcon, serverCondition, UsageBars, type LibraryTranslate, type ServerCondition,
 } from './LibraryControls.tsx'
 import {
-  callsOf, itemKey, itemOrigin, itemSwitch, shipped, sourceAvatar, sourceIdentity, sourcePage, usable,
-  type LibraryGroup, type LibraryItemKey, type UsageIndex, type UsageWindow,
+  callsOf, decidingLayer, itemKey, itemOrigin, itemSwitch, shipped, sourceAvatar, sourceIdentity, sourcePage, usable,
+  type ItemSwitch, type LibraryGroup, type LibraryItemKey, type ProjectScope, type UsageIndex, type UsageWindow,
 } from './library-model.ts'
 import type { LibraryState, ServerTest } from './library-store.ts'
 import css from './LibraryList.module.css'
@@ -27,7 +27,7 @@ export type RowAction =
 /** What every row reads and calls; stable while nothing on the page changes. */
 export interface RowContext {
   readonly t: LibraryTranslate
-  readonly layer: 'private' | 'shared' | undefined
+  readonly scope: ProjectScope | undefined
   readonly selecting: boolean
   readonly selected: ReadonlySet<LibraryItemKey>
   readonly usage: UsageIndex
@@ -59,15 +59,37 @@ function callsTitle(window: UsageWindow, count: number, t: LibraryTranslate): st
   return t(`calls.${window}`, { count: String(count) })
 }
 
-const LOCK_LABELS = { missing: 'badge.missing', conflict: 'status.conflict', disconnected: 'connection.off' } as const
+const LOCK_LABELS = {
+  missing: 'badge.missing', conflict: 'status.conflict', disconnected: 'connection.off', group: 'switch.group',
+} as const
+
+/**
+ * Why an item's switch refuses changes.
+ * @param state - the switch state.
+ * @param context - the row context.
+ * @returns the reason, or `undefined` while the switch works.
+ */
+export function lockReason(state: ItemSwitch, { t, scope }: Pick<RowContext, 't' | 'scope'>): string | undefined {
+  return state.locked === undefined ? undefined : t(LOCK_LABELS[state.locked], { group: scope?.group?.title ?? '' })
+}
+
+/**
+ * The action that removes a project's own setting. A project in a workspace group may then follow that group, so the
+ * action names what it removes instead of what the item follows.
+ * @param scope - the listed project.
+ * @returns the key of the action's label.
+ */
+export function inheritLabel(scope: ProjectScope | undefined): 'row.inherit' | 'row.clear' {
+  return scope?.group === undefined ? 'row.inherit' : 'row.clear'
+}
 
 function ItemSwitchControl({ item, context }: { readonly item: CapabilityItemView; readonly context: RowContext }): ReactNode {
-  const { t, layer, onSwitch } = context
-  const state = itemSwitch(item, layer)
+  const { t, scope, onSwitch } = context
+  const state = itemSwitch(item, scope)
   const change = useCallback((enabled: boolean): void => { onSwitch([item], enabled) }, [onSwitch, item])
   return (
     <Switch checked={state.on} disabled={state.locked !== undefined} label={t('switch', { name: item.name })} onChange={change}
-      title={state.locked === undefined ? undefined : t(LOCK_LABELS[state.locked])} />
+      title={lockReason(state, context)} />
   )
 }
 
@@ -105,11 +127,13 @@ function RowCheckbox({ item, context }: { readonly item: CapabilityItemView; rea
 
 /** Tags of the states a user may have to act on; an ordinary item has none. */
 function StateTags({ item, context }: { readonly item: CapabilityItemView; readonly context: RowContext }): ReactNode {
-  const { t, layer } = context
-  const own = layer === undefined ? undefined : item.overrides[layer]
-  const hidden = layer === 'shared' && item.overrides.private !== undefined
+  const { t, scope } = context
+  const byGroup = scope !== undefined && decidingLayer(item, scope.group) === 'group'
+  const own = scope === undefined ? undefined : item.overrides[scope.layer]
+  const hidden = scope?.layer === 'shared' && item.overrides.private !== undefined
   return (
     <>
+      {byGroup ? <GroupMark title={scope.group?.title ?? ''} t={t} /> : null}
       {item.present ? null : <Tag tone="warning">{t('badge.missing')}</Tag>}
       {(item.skill?.conflicts.length ?? 0) > 0 ? (
         <Tooltip label={`${t('status.conflict')}: ${item.skill?.conflicts.join(', ') ?? ''}`} side="bottom" delayMs={300} portal>
@@ -117,9 +141,19 @@ function StateTags({ item, context }: { readonly item: CapabilityItemView; reado
         </Tooltip>
       ) : null}
       {item.scope === 'project' ? <Tag tone="info">{t('badge.project')}</Tag> : null}
-      {hidden ? <Tag tone="warning">{t('badge.privateWins')}</Tag> : null}
-      {own === undefined || hidden ? null : <Tag tone="neutral">{t('badge.override')}</Tag>}
+      {hidden && !byGroup ? <Tag tone="warning">{t('badge.privateWins')}</Tag> : null}
+      {own === undefined || hidden || byGroup ? null : <Tag tone="neutral">{t('badge.override')}</Tag>}
     </>
+  )
+}
+
+/** The mark of an item the project's workspace group decides; its tooltip names the group. */
+function GroupMark({ title, t }: { readonly title: string; readonly t: LibraryTranslate }): ReactNode {
+  const label = t('badge.group', { group: title })
+  return (
+    <Tooltip label={label} side="bottom" delayMs={300} portal>
+      <span className={css.groupMark} role="img" aria-label={label}><IconLayersOutlineRegular size={14} /></span>
+    </Tooltip>
   )
 }
 
@@ -152,10 +186,10 @@ function UpdateTag({ item, update, context }: {
 }
 
 /** Menu entries every kind of row shares. */
-function sharedActions(item: CapabilityItemView, { layer, t }: RowContext): MenuEntry[] {
+function sharedActions(item: CapabilityItemView, { scope, t }: RowContext): MenuEntry[] {
   return [
-    ...layer !== undefined && item.overrides[layer] !== undefined
-      ? [{ id: 'inherit', label: t('row.inherit'), icon: <IconUnarchiveOutlineRegular size={16} /> }] : [],
+    ...scope !== undefined && item.overrides[scope.layer] !== undefined
+      ? [{ id: 'inherit', label: t(inheritLabel(scope)), icon: <IconUnarchiveOutlineRegular size={16} /> }] : [],
     { id: 'icon', label: t('row.icon'), icon: <IconUploadOutlineRegular size={16} /> },
     ...item.icon === undefined ? [] : [{ id: 'reset-icon', label: t('row.resetIcon'), icon: <IconRefreshOutlineRegular size={16} /> }],
   ]
@@ -187,7 +221,7 @@ export function SkillRow({ item, origin, context }: {
   readonly origin: boolean
   readonly context: RowContext
 }): ReactNode {
-  const { t, usage, window, library, selected, layer } = context
+  const { t, usage, window, library, selected, scope } = context
   const key = itemKey(item)
   const calls = callsOf(usage, key, window)
   const update = library.updates[item.name]
@@ -206,7 +240,7 @@ export function SkillRow({ item, origin, context }: {
   ]
   const act = useRowMenu(item, context.onAction)
   return (
-    <li className={css.row} data-capability-item={item.name} data-state={itemSwitch(item, layer).on ? 'on' : 'off'}
+    <li className={css.row} data-capability-item={item.name} data-state={itemSwitch(item, scope).on ? 'on' : 'off'}
       data-selected={selected.has(key) || undefined}>
       <RowCheckbox item={item} context={context} />
       {origin || item.icon !== undefined ? <LibraryIcon src={item.icon ?? avatar} source={own ? item.source.kind : 'bundled'} /> : null}
@@ -261,7 +295,7 @@ function serverStatus({ item, live, test, project, t }: {
  * @returns the row.
  */
 export function ServerRow({ item, context }: { readonly item: CapabilityItemView; readonly context: RowContext }): ReactNode {
-  const { t, usage, window, library, selected, layer, configured, projectServers, serverIcons, onAction, onLoadTools } = context
+  const { t, usage, window, library, selected, scope, configured, projectServers, serverIcons, onAction, onLoadTools } = context
   const [open, setOpen] = useState(false)
   const key = itemKey(item)
   const calls = callsOf(usage, key, window)
@@ -299,7 +333,7 @@ export function ServerRow({ item, context }: { readonly item: CapabilityItemView
   )
   const icon = item.icon ?? (library.remoteIcons ? serverIcons[item.name] : undefined)
   return (
-    <li className={css.server} data-capability-item={item.name} data-state={itemSwitch(item, layer).on ? 'on' : 'off'}
+    <li className={css.server} data-capability-item={item.name} data-state={itemSwitch(item, scope).on ? 'on' : 'off'}
       data-selected={selected.has(key) || undefined}>
       <div className={css.serverRow}>
         <RowCheckbox item={item} context={context} />
@@ -382,17 +416,21 @@ export function GroupHeader({ group, folded, context, added, onFold, onRename, o
   readonly onAction: (group: LibraryGroup, action: GroupAction) => void
   readonly onShowAdded: (address: string) => void
 }): ReactNode {
-  const { t, layer, selecting, selected, library, usage, window, onSwitch, onSelectGroup } = context
+  const { t, scope, selecting, selected, library, usage, window, onSwitch, onSelectGroup } = context
   const [renaming, setRenaming] = useState(false)
   const { items, source } = group
-  const free = useMemo(() => items.filter(item => itemSwitch(item, layer).locked === undefined), [items, layer])
-  const on = items.filter(item => itemSwitch(item, layer).on).length
+  const free = useMemo(() => items.filter(item => itemSwitch(item, scope).locked === undefined), [items, scope])
+  const on = items.filter(item => itemSwitch(item, scope).on).length
   const chosen = items.filter(item => selected.has(itemKey(item))).length
   const calls = items.reduce((sum, item) => sum + callsOf(usage, itemKey(item), window), 0)
   const updates = items.filter(item => library.updates[item.name]?.state === 'update-available').length
   const page = source === undefined ? undefined : sourcePage(source)
   const toggle = useCallback((): void => { onFold(group.id, !folded) }, [onFold, group.id, folded])
-  const change = useCallback((): void => { onSwitch(free, !free.some(item => itemSwitch(item, layer).on)) }, [onSwitch, free, layer])
+  // Items a group above the project decides go along, so the report names them.
+  const change = useCallback((): void => {
+    const kept = items.filter(item => itemSwitch(item, scope).locked === 'group')
+    onSwitch([...free, ...kept], !free.some(item => itemSwitch(item, scope).on))
+  }, [onSwitch, free, items, scope])
   const select = useCallback((include: boolean): void => { onSelectGroup(items, include) }, [onSelectGroup, items])
   const showAdded = useCallback((): void => { if (added !== undefined) onShowAdded(added.address) }, [onShowAdded, added])
   const update = useCallback((): void => { onAction(group, 'update') }, [onAction, group])

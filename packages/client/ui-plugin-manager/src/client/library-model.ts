@@ -3,7 +3,7 @@
  * filtering, sorting, call counts, selection arithmetic, and project switches over `capabilityLibrary.list` items.
  */
 import type {
-  CapabilityItemView, CapabilityKind, CapabilityLayer, CapabilityOverride, CapabilityOverrideChoice, CapabilitySource,
+  CapabilityItemView, CapabilityKind, CapabilityLayer, CapabilityListValue, CapabilityOverrideChoice, CapabilitySource,
   CapabilityUsage, ProjectMcpServerView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
@@ -96,13 +96,25 @@ export interface LibraryGroup {
   readonly items: readonly CapabilityItemView[]
 }
 
+/** The workspace group of the listed project, with its place among the layers. */
+export type ProjectGroup = CapabilityListValue['group']
+
+/** The project whose switches rows show. */
+export interface ProjectScope {
+  /** The project layer switches write. */
+  readonly layer: CapabilityLayer
+  readonly group: ProjectGroup
+}
+
 /** Project group roles in display order. */
-export type ProjectGroupRole = 'provided' | 'overridden' | 'inherited'
+export type ProjectGroupRole = 'provided' | 'overridden' | 'group' | 'inherited'
 
 /** Text a group of each project role is named by, resolved by the caller's dictionary. */
 export interface ProjectGroupLabels {
   readonly provided: string
   readonly overridden: string
+  /** Items the project's workspace group decides. */
+  readonly group: string
   readonly inherited: string
 }
 
@@ -281,79 +293,88 @@ export function groupBySource(
 }
 
 /**
- * Group items by their role in one project: the project's own items, items the project overrides, and items that
- * follow the library-wide switch. Empty groups are left out.
+ * Group items by their role in one project: the project's own items, items the project overrides, items its workspace
+ * group decides, and items that follow the library-wide switch. Empty groups are left out.
  * @param items - items listed for the project.
  * @param labels - the group names.
+ * @param group - the project's workspace group.
  * @returns project groups in role order.
  */
-export function groupByProject(items: readonly CapabilityItemView[], labels: ProjectGroupLabels): readonly LibraryGroup[] {
-  const roles: Record<ProjectGroupRole, CapabilityItemView[]> = { provided: [], overridden: [], inherited: [] }
+export function groupByProject(
+  items: readonly CapabilityItemView[], labels: ProjectGroupLabels, group: ProjectGroup,
+): readonly LibraryGroup[] {
+  const roles: Record<ProjectGroupRole, CapabilityItemView[]> = { provided: [], overridden: [], group: [], inherited: [] }
   for (const item of items) {
+    const decided = decidingLayer(item, group)
     if (item.scope === 'project') roles.provided.push(item)
-    else if (item.overrides.private !== undefined || item.overrides.shared !== undefined) roles.overridden.push(item)
-    else roles.inherited.push(item)
+    else if (decided === undefined) roles.inherited.push(item)
+    else roles[decided === 'group' ? 'group' : 'overridden'].push(item)
   }
-  return (['provided', 'overridden', 'inherited'] as const)
+  return (['provided', 'overridden', 'group', 'inherited'] as const)
     .filter(role => roles[role].length > 0)
     .map(role => ({ id: `project:${role}`, label: labels[role], renamable: false, items: roles[role] }))
 }
 
 /**
- * The override that decides an item in the listed project, with the layer that stores it; a private override wins.
+ * The layer whose override decides an item in the listed project: the group when it ranks above the project, then the
+ * private and the shared layer, then a group below them.
  * @param item - an item listed for a project.
- * @returns the deciding override, or `undefined` when the item inherits the library-wide switch.
+ * @param group - the project's workspace group.
+ * @returns the deciding layer, or `undefined` when the item follows the library-wide switch.
  */
-export function projectOverride(
-  item: CapabilityItemView,
-): { readonly value: CapabilityOverride; readonly layer: CapabilityLayer } | undefined {
-  if (item.overrides.private !== undefined) return { value: item.overrides.private, layer: 'private' }
-  if (item.overrides.shared !== undefined) return { value: item.overrides.shared, layer: 'shared' }
-  return undefined
+export function decidingLayer(item: CapabilityItemView, group: ProjectGroup): keyof CapabilityItemView['overrides'] | undefined {
+  const order = group?.aboveProject === true ? ['group', 'private', 'shared'] as const : ['private', 'shared', 'group'] as const
+  return order.find(layer => item.overrides[layer] !== undefined)
 }
 
 /** What one item's switch shows and why it refuses changes. */
 export interface ItemSwitch {
   readonly on: boolean
-  /** The item is gone, shares its name with another source, or its connection is off for every project. */
-  readonly locked?: 'missing' | 'conflict' | 'disconnected'
+  /**
+   * The item is gone, shares its name with another source, its connection is off for every project, or a workspace
+   * group ranked above the project decides it.
+   */
+  readonly locked?: 'missing' | 'conflict' | 'disconnected' | 'group'
 }
 
 /**
- * The switch of one item: library-wide without a project, or the result of the chosen project layer and the layers
- * below it, so a change of the switch is a change of that layer.
+ * The switch of one item: library-wide without a project; what a group ranked above the project decides; or the result
+ * of the chosen project layer and the layers below it, so a change of the switch is a change of that layer.
  * @param item - a listed item.
- * @param layer - the project layer switches write, or `undefined` without a project.
+ * @param scope - the project layer switches write and the project's group, or `undefined` without a project.
  * @returns the switch state.
  */
-export function itemSwitch(item: CapabilityItemView, layer: CapabilityLayer | undefined): ItemSwitch {
-  const on = layer === undefined ? item.globalEnabled : ownOverride(item, layer) ?? inheritedSwitch(item, layer)
+export function itemSwitch(item: CapabilityItemView, scope: ProjectScope | undefined): ItemSwitch {
+  const byGroup = scope?.group?.aboveProject === true ? stored(item, 'group') : undefined
+  const on = scope === undefined ? item.globalEnabled : byGroup ?? stored(item, scope.layer) ?? inheritedSwitch(item, scope)
   if (!item.present) return { on, locked: 'missing' }
   if ((item.skill?.conflicts.length ?? 0) > 0) return { on, locked: 'conflict' }
-  if (layer !== undefined && item.globalSwitch === 'mcp-manager' && !item.globalEnabled) return { on: false, locked: 'disconnected' }
-  return { on }
+  if (scope !== undefined && item.globalSwitch === 'mcp-manager' && !item.globalEnabled) return { on: false, locked: 'disconnected' }
+  return byGroup === undefined ? { on } : { on, locked: 'group' }
 }
 
-function ownOverride(item: CapabilityItemView, layer: CapabilityLayer): boolean | undefined {
+function stored(item: CapabilityItemView, layer: keyof CapabilityItemView['overrides']): boolean | undefined {
   const value = item.overrides[layer]
   return value === undefined ? undefined : value === 'on'
 }
 
 /** What the layers below one project layer decide. */
-function inheritedSwitch(item: CapabilityItemView, layer: CapabilityLayer): boolean {
-  return (layer === 'private' ? ownOverride(item, 'shared') : undefined) ?? item.globalEnabled
+function inheritedSwitch(item: CapabilityItemView, { layer, group }: ProjectScope): boolean {
+  return (layer === 'private' ? stored(item, 'shared') : undefined)
+    ?? (group?.aboveProject === true ? undefined : stored(item, 'group'))
+    ?? item.globalEnabled
 }
 
 /**
  * The override that gives an item the wanted state in one project layer; a state the lower layers already give needs
  * no override of its own.
  * @param item - a listed item.
- * @param layer - the layer to write.
+ * @param scope - the layer to write and the project's group.
  * @param enabled - the wanted state.
  * @returns the choice to write.
  */
-export function overrideFor(item: CapabilityItemView, layer: CapabilityLayer, enabled: boolean): CapabilityOverrideChoice {
-  if (inheritedSwitch(item, layer) === enabled) return 'inherit'
+export function overrideFor(item: CapabilityItemView, scope: ProjectScope, enabled: boolean): CapabilityOverrideChoice {
+  if (inheritedSwitch(item, scope) === enabled) return 'inherit'
   return enabled ? 'on' : 'off'
 }
 
@@ -409,13 +430,13 @@ export function callsOf(usage: UsageIndex, key: LibraryItemKey, window: UsageWin
  * Order the items of a single list; origin and project arrangements keep the listing order inside their groups.
  * @param items - items of one kind.
  * @param sort - the arrangement.
- * @param facts - recorded calls, the window they are counted in, and the layer switches show.
+ * @param facts - recorded calls, the window they are counted in, and the project whose switches rows show.
  * @returns the items in display order; equal items stay sorted by name.
  */
 export function sortItems(items: readonly CapabilityItemView[], sort: LibrarySort, facts: {
   readonly usage: UsageIndex
   readonly window: UsageWindow
-  readonly layer: CapabilityLayer | undefined
+  readonly scope: ProjectScope | undefined
 }): readonly CapabilityItemView[] {
   if (sort === 'source' || sort === 'project') return items
   const byName = (left: CapabilityItemView, right: CapabilityItemView): number => (
@@ -428,7 +449,7 @@ export function sortItems(items: readonly CapabilityItemView[], sort: LibrarySor
       case 'calls': return callsOf(facts.usage, itemKey(item), facts.window)
       case 'recent': return facts.usage.get(itemKey(item))?.lastUsedAt ?? 0
       case 'installed': return item.skill?.installedAt ?? 0
-      case 'enabled': return itemSwitch(item, facts.layer).on ? 1 : 0
+      case 'enabled': return itemSwitch(item, facts.scope).on ? 1 : 0
     }
   }
   const ranks = new Map(items.map(item => [item, rank(item)]))

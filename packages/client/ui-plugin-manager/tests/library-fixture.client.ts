@@ -84,6 +84,8 @@ export interface HostSeed {
   /** Live MCP server status; absent means the Host has no MCP manager. */
   readonly servers?: readonly McpManagedServerView[]
   readonly remoteIcons?: boolean
+  /** The workspace group of the project. */
+  readonly group?: { readonly title: string; readonly aboveProject: boolean }
 }
 
 const STDIO = { transport: 'stdio', command: 'npx', args: ['-y', '@acme/github'] }
@@ -117,7 +119,10 @@ export function libraryHost(seed: HostSeed = {}) {
   }
   const library = {
     list: vi.fn((request: CapabilityListRequest): Promise<Answer<CapabilityListValue>> => accept({
-      ...request.workspaceId === undefined ? {} : { workspaceId: request.workspaceId, projectRoot: '/work/app' },
+      ...request.workspaceId === undefined ? {} : {
+        workspaceId: request.workspaceId, projectRoot: '/work/app',
+        ...seed.group === undefined ? {} : { group: { id: 'g' as NonNullable<CapabilityListValue['group']>['id'], ...seed.group } },
+      },
       items: state.items, remoteIcons: seed.remoteIcons ?? false, autoUpdate: state.autoUpdate,
       installTargets: [
         { target: 'user-agents', directory: '/home/u/.agents/skills' }, { target: 'user-dsh', directory: '/home/u/.dsh/skills' },
@@ -282,5 +287,5 @@ export function libraryBench(seed: HostSeed = {}, preferences: Partial<LibraryPr
     useInstall: bindSnapshotSelector(hooks.install),
     useCatalog: bindSnapshotSelector(hooks.catalog),
   }
-  return { host, manager, state, face, props, snapshot: () => hooks.library.getSnapshot() }
+  return { host, manager, state, library, face, props, snapshot: () => hooks.library.getSnapshot() }
 }

@@ -38,7 +38,7 @@ async function bench(allowed: boolean, page?: string) {
   const usage = vi.fn(() => Promise.resolve({ ok: true as const, value: { days: 30, items: [], unusedServers: [] } }))
   const configuredMcp = vi.fn(() => Promise.resolve({ ok: true as const, value: { available: false as const } }))
   const refused = vi.fn(() => Promise.resolve({ ok: false as const, error: { code: 'test/unavailable', message: 'unavailable' } }))
-  new TestRemote(ctx, { capabilityLibrary: { list, usage, configuredMcp, projectMcp: refused, listSkillTrash: refused } })
+  const remote = new TestRemote(ctx, { capabilityLibrary: { list, usage, configuredMcp, projectMcp: refused, listSkillTrash: refused } })
   ctx.provide('workspaces', { list: createSnapshotStore<WorkspaceSnapshot>({
     items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
   }) })
@@ -53,7 +53,7 @@ async function bench(allowed: boolean, page?: string) {
   const fork = ctx.use({ inject: ['slots', 'locale'], apply: installLibrary })
   await fork.await()
   if (page !== undefined) contribute(slots, page)
-  return { ctx, slots, fork, list }
+  return { ctx, slots, fork, list, remote }
 }
 
 /** Register a rail page as another plugin does. */
@@ -71,6 +71,21 @@ describe('library panel registration', () => {
     expect(resolveSlotLabel(entry?.options.label)).toBe('Library')
     expect(entry?.component).toBe(LibraryPanelIcon)
     expect(slots.entries('main').map(main => [main.options.key, main.component])).toEqual([[LIBRARY_PANEL_ID, LibraryPanel]])
+  })
+
+  it('reads the chosen project again when the Host reports a changed layer', async () => {
+    localStorage.setItem('dsh-plugin-manager-capability-library', JSON.stringify({ workspaceId: APP }))
+    const { ctx, slots, list, remote } = await bench(true)
+    const [page] = slots.entries('library.page')
+    const face = (page!.inject as () => { ensure: () => void })()
+    face.ensure()
+    await settled()
+    remote.emit('capability-library/changed', [])
+    await settled()
+    expect(list).toHaveBeenCalledTimes(2)
+    await ctx.fiber.dispose()
+    remote.emit('capability-library/changed', [])
+    expect(list).toHaveBeenCalledTimes(2)
   })
 
   it('removes the entry and the page when the plugin is disposed', async () => {

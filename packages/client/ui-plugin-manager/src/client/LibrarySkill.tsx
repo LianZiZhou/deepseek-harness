@@ -6,7 +6,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { LibraryIcon, UsageBars, type LibraryTranslate } from './LibraryControls.tsx'
 import type { LibraryDetailProps } from './LibraryDetail.tsx'
-import type { RowContext } from './LibraryRows.tsx'
+import { lockReason, type RowContext } from './LibraryRows.tsx'
 import { hasWarning } from './library-install.ts'
 import { callsOf, itemKey, itemOrigin, itemSwitch, shipped, sourceAvatar, sourcePage } from './library-model.ts'
 import css from './LibraryDialog.module.css'
@@ -31,7 +31,7 @@ export function SkillDialog({ item, context, readSkill, onClose, onRemove }: {
   readonly onClose: () => void
   readonly onRemove: (name: string) => void
 }): ReactNode {
-  const { t, layer, usage, window, library, onSwitch, onAction } = context
+  const { t, scope, usage, window, library, onSwitch, onAction } = context
   const { name } = item
   const [read, setRead] = useState<SkillRead>({ status: 'loading' })
   const load = useCallback(async (current: () => boolean): Promise<void> => {
@@ -56,7 +56,7 @@ export function SkillDialog({ item, context, readSkill, onClose, onRemove }: {
   })
   const document: DetailDocumentRead = read.status === 'ready'
     ? { status: 'ready', markdown: read.value.body.trim() === '' ? undefined : read.value.body } : read
-  const state = itemSwitch(item, layer)
+  const state = itemSwitch(item, scope)
   const calls = callsOf(usage, itemKey(item), window)
   const available = library.updates[name]?.state === 'update-available'
   return (
@@ -68,7 +68,8 @@ export function SkillDialog({ item, context, readSkill, onClose, onRemove }: {
           {available ? <Button variant="outline" disabled={library.busy} onClick={update}>{t('update.apply')}</Button> : null}
           <span className={css.switchField}>
             {t(state.on ? 'status.on' : 'status.off')}
-            <Switch checked={state.on} disabled={state.locked !== undefined} label={t('switch', { name })} onChange={change} />
+            <Switch checked={state.on} disabled={state.locked !== undefined} label={t('switch', { name })} onChange={change}
+              title={lockReason(state, context)} />
           </span>
         </>
       )}
