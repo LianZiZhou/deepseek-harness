@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-31-core-host-handoff.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-12-31-core-host-handoff.md
+/agent-note-core-host-handoff-roadmap:
+  en: fd61ee10b11151f7
+  zh: 1329b40773c40061
+/agent-note-core-host-handoff-roadmap/problem:
+  en: c22258beef860142
+  zh: 1b3d7c5fce318376
+/agent-note-core-host-handoff-roadmap/proposal:
+  en: 98b4ccb34ad9b512
+  zh: f1a13c4ea5a842b3
+/agent-note-core-host-handoff-roadmap/proposal/delivery-order:
+  en: dacec6182c2d4bc9
+  zh: f93dc51778866a9e
+/agent-note-core-host-handoff-roadmap/alternatives-considered:
+  en: 724a0f2ee6c38678
+  zh: 48e89bce8fcbeb2a
+/agent-note-core-host-handoff-roadmap/acceptance-criteria:
+  en: 39881197f04b49e0
+  zh: b4e7bcc1509292b2
+/agent-note-core-host-handoff-roadmap/risks:
+  en: 43b219b92a82181b
+  zh: 628c658de6e17d6b
