@@ -102,6 +102,8 @@
 }
 
 .resultTitle {
+  /* 只显示一半时，选中的标签已经写明。 */
+  display: var(--dsh-page-result-title-display, block);
   margin: 0;
   font-size: 14px;
   font-weight: 500;
@@ -255,6 +257,40 @@
   cursor: pointer;
 }
 
+/* 资源库列表里的来源标记。 */
+.usedBy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.usedBy > svg {
+  flex: none;
+}
+
+.usedByName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usedByMore {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.usedBy:focus-visible,
 .warn:focus-visible,
 .remove:focus-visible,
 .chipMark:focus-visible,

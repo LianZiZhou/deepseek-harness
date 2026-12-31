@@ -5,8 +5,10 @@ import { render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionDefaultsView } from '@deepseek-ai/dsh-session-defaults/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { ComposerPresetsIcon } from '../src/client/ComposerPresetsIcon.tsx'
 import { FinalResult } from '../src/client/FinalResult.tsx'
@@ -15,6 +17,7 @@ import { KitComposer } from '../src/client/KitComposer.tsx'
 import type { FinalResultState, PreviewRequest } from '../src/client/result-store.ts'
 import { SessionDefaultsPage, type SessionDefaultsPageInjected } from '../src/client/SessionDefaultsPage.tsx'
 import { Targets } from '../src/client/Targets.tsx'
+import { UsedBy } from '../src/client/UsedBy.tsx'
 import { apply as hostApply } from '../src/index.ts'
 import {
   APP, hostOf, MODELS, modeName, PERMISSIONS, permissionChoice, READY_MODES, SITE, viewOf, WORKSPACES,
@@ -90,6 +93,28 @@ describe('ui-session-defaults apply', () => {
     expect(read).toHaveBeenCalledTimes(2)
     ctx.emit('connection/reset', { id: 2 } as never)
     expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('reads the layers once for all list rows, retries later, and follows changes', async () => {
+    const { ctx, read, host, elsewhere, remote, registerFactory } = await bench()
+    const [options, component] = registerFactory.mock.calls.find(([{ name }]) => name === 'sessionDefaults.usedBy') ?? []
+    expect(component).toBe(UsedBy)
+    const face = (options as unknown as {
+      inject: () => { load: () => void; hooks: { saved: HostObservable<{ view: SessionDefaultsView | null }> } }
+    }).inject()
+    const view = () => face.hooks.saved.getSnapshot().view
+    host.failure = new RemoteError('gateway/internal', 'offline', {})
+    face.load()
+    face.load()
+    expect(read).toHaveBeenCalledOnce()
+    host.failure = undefined
+    ctx.emit('connection/reset', { id: 2 } as never)
+    await vi.waitFor(() => { expect(view()).not.toBeNull() })
+    face.load()
+    expect(read).toHaveBeenCalledTimes(2)
+    elsewhere({ user: { kit: 'review' } })
+    remote.emit('session-defaults/changed', [])
+    await vi.waitFor(() => { expect(view()?.settings.user).toEqual({ kit: 'review' }) })
   })
 
   it('wires the operations of the page', async () => {

@@ -8128,6 +8128,9 @@ importers:
       '@deepseek-ai/dsh-session-defaults':
         specifier: workspace:*
         version: link:../../preset/session-defaults
+      '@deepseek-ai/dsh-util-text-search':
+        specifier: workspace:*
+        version: link:../../util/text-search
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values

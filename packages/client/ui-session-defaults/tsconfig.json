@@ -39,6 +39,9 @@
       "path": "../../test-support/client-runtime"
     },
     {
+      "path": "../../util/text-search"
+    },
+    {
       "path": "../../util/values"
     },
     {

@@ -38,6 +38,8 @@ export interface PageRowProps {
   readonly meta?: readonly string[]
   /** One line in a column of its own; where the list is narrow, its text follows the facts instead. */
   readonly column?: { readonly text: string; readonly content?: ReactNode } | undefined
+  /** Marks after the column's text; where the list is narrow, they keep a smaller place of their own. */
+  readonly marks?: ReactNode
   /** Controls at the end of the row. */
   readonly end?: ReactNode
   /** Draw the entry as switched off. */
@@ -50,7 +52,7 @@ export interface PageRowProps {
  * @param props - the entry's name, facts, and controls.
  * @returns the list item.
  */
-export function PageRow({ id, name, onOpen, icon, tags, meta = [], column, end, off, grip }: PageRowProps): ReactNode {
+export function PageRow({ id, name, onOpen, icon, tags, meta = [], column, marks, end, off, grip }: PageRowProps): ReactNode {
   const aside = column === undefined || column.text === '' ? [] : [column.text]
   const tooltip = [name, ...meta, ...aside].join('\n')
   return (
@@ -70,12 +72,21 @@ export function PageRow({ id, name, onOpen, icon, tags, meta = [], column, end, 
           ? null
           : (
             <span className={css.meta} data-aside-only={meta.length === 0 || undefined}>
-              {meta.map((fact, index) => <span key={index} className={css.fact}>{fact}</span>)}
+              {meta.map((fact, index) => (
+                <span key={index} className={css.fact} data-middle={(index > 0 && aside.length > 0) || undefined}>{fact}</span>
+              ))}
               {aside.map(text => <span key="aside" className={clsx(css.fact, css.aside)}>{text}</span>)}
             </span>
           )}
       </div>
-      {column === undefined ? null : <span className={css.column}>{column.content ?? <span>{column.text}</span>}</span>}
+      {column === undefined && marks == null
+        ? null
+        : (
+          <span className={css.column}>
+            {aside.length === 0 ? null : <span className={css.columnText}>{column?.content ?? <span>{column?.text}</span>}</span>}
+            {marks == null ? null : <span className={css.marks}>{marks}</span>}
+          </span>
+        )}
       {end === undefined ? null : <span className={css.end}>{end}</span>}
     </OrderedRow>
   )

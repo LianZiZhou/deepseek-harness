@@ -86,6 +86,15 @@ describe('web e2e: defaults of kits and prompt presets', () => {
     await addTarget('review')
     // 来源换成工作区，说明结果已经包括最后一次修改。
     await result().getByRole('button', { name: '套装：来自review', exact: true }).waitFor()
+    // 只显示一半时，标签已写明“最终结果”，标题不再出现；区域仍以它命名。
+    const heading = result().getByRole('heading', { name: '最终结果', exact: true })
+    await heading.waitFor()
+    await page.setViewportSize({ width: 1240, height: 1000 })
+    await library().getByRole('radio', { name: '最终结果', exact: true }).click()
+    await result().waitFor()
+    await expect.poll(() => heading.count()).toBe(0)
+    await page.setViewportSize({ width: 1680, height: 1000 })
+    await heading.waitFor()
     await compareOrRefreshGolden(expected('kit-result'), await captureStableAria(page, RESULT, scaffold.workspaceCwd), webSnapshotMode())
     await save('创建', '已创建 代码评审')
 
@@ -97,6 +106,20 @@ describe('web e2e: defaults of kits and prompt presets', () => {
     await result().getByRole('img', { name: '来自全局、没有用上：被上面的一层替换', exact: true }).waitFor()
     await compareOrRefreshGolden(expected('prompt-result'), await captureStableAria(page, RESULT, scaffold.workspaceCwd), webSnapshotMode())
     await save('保存', '已保存 谨慎改动')
+    // 列表随保存的设置更新，写明它在哪里是默认值。
+    await library().getByRole('button', { name: '提示词预设', exact: true }).last().click()
+    const listed = library().getByRole('listitem').filter({ hasText: '谨慎改动' })
+    await listed.getByRole('img', { name: '默认用于：review', exact: true }).waitFor()
+    // 窄屏下，标记不会把菜单和开关挤出这一行。
+    await page.setViewportSize({ width: 430, height: 932 })
+    const inside = async (): Promise<boolean> => {
+      const [row, toggle, mark] = await Promise.all([listed, listed.getByRole('switch'), listed.getByRole('img', { name: '默认用于：review' })]
+        .map(part => part.boundingBox()))
+      return row != null && toggle != null && mark != null
+        && mark.x + mark.width <= toggle.x && toggle.x + toggle.width <= row.x + row.width
+    }
+    await expect.poll(inside).toBe(true)
+    await page.setViewportSize({ width: 1680, height: 1000 })
 
     // 该工作区里的新会话得到最终结果里显示的值。
     await page.getByText('review', { exact: true }).first().hover()

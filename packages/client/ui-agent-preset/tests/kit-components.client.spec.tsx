@@ -594,6 +594,14 @@ describe('the page of a kit with the session defaults plugin', () => {
     return { given, renderFactorySlot: renderFactorySlot as KitPageProps['renderFactorySlot'] }
   }
 
+  it('marks where each kit of the list is a default', () => {
+    const { given, renderFactorySlot } = parts()
+    renderPage({}, { renderFactorySlot })
+    const rows = within(screen.getByRole('list', { name: en.nav })).getAllByRole('listitem')
+    expect(screen.getAllByText('sessionDefaults.usedBy')).toHaveLength(rows.length)
+    expect(given.get('sessionDefaults.usedBy')).toMatchObject({ item: { kind: 'kit' } })
+  })
+
   it('hands its parts the draft, what the included kits give, and the layers', () => {
     const { given, renderFactorySlot } = parts()
     const draft = draftOf({ includes: ['coding'], values: { permission: 'ask' } })

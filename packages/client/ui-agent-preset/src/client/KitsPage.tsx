@@ -204,8 +204,9 @@ function warningCount(row: ScenarioKitRow, t: KitTranslate): string {
 }
 
 function KitRow(props: KitPartProps & { readonly row: ScenarioKitRow }): ReactNode {
-  const { state, row, edit, t } = props
+  const { state, row, edit, renderFactorySlot, t } = props
   const { kit, document } = row
+  const item = useMemo(() => ({ kind: 'kit' as const, id: kit }), [kit])
   const open = useCallback((): void => { edit(kit) }, [edit, kit])
   const parents = includedKits(document)
   const description = kitDescription(row, t)
@@ -227,6 +228,7 @@ function KitRow(props: KitPartProps & { readonly row: ScenarioKitRow }): ReactNo
         ...parents.length === 0 ? [] : [t('extendsTag', { name: parents.map(parent => nameOfKit(state.rows, parent)).join(t('listSeparator')) })],
       ]}
       column={{ text: kitSummary(props, row) }}
+      marks={renderFactorySlot('sessionDefaults.usedBy', { item })}
       end={<KitActions {...props} />}
     />
   )

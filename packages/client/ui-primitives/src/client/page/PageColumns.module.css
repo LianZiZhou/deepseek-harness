@@ -30,6 +30,11 @@
 }
 
 @container (max-width: 799px) {
+  /* The selected half already names the result. */
+  .result {
+    --dsh-page-result-title-display: none;
+  }
+
   .columns {
     display: flex;
     flex-direction: column;

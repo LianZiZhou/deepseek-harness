@@ -37,7 +37,7 @@ A blank Session that is open in the browser receives the combined text in its em
 
 ### Defaults of a kit or prompt preset
 
-The Library editors of [kits](../ui-agent-preset/README.md#scenario-kits) and [prompt presets](../ui-prompt-preset/README.md) show **Default for**, which lists the layers whose new Sessions use the item. Each layer has one kit, so adding a layer that already uses another kit shows which one saving replaces. A layer can have several prompt presets, and the menu of a layer chooses whether they add to those of lower layers or replace them.
+The Library editors of [kits](../ui-agent-preset/README.md#scenario-kits) and [prompt presets](../ui-prompt-preset/README.md) show **Default for**, which lists the layers whose new Sessions use the item. Each layer has one kit, so adding a layer that already uses another kit shows which one saving replaces. A layer can have several prompt presets, and the menu of a layer chooses whether they add to those of lower layers or replace them. A menu of more than ten layers can be searched by layer, provider, or model. In the kit and prompt preset lists, each row shows the layers that use it.
 
 **Final result** shows what a new Session gets after every layer, kit, and prompt preset applies, with unsaved edits included: the composer, prompt presets, Skills, and MCP servers, each with the layer that decided it. Choose another Workspace or model to see the result there. Values that are skipped or not used are listed with the reason.
 
@@ -49,6 +49,7 @@ The Library editors of [kits](../ui-agent-preset/README.md#scenario-kits) and [p
 |---|---|---|
 | `sessionDefaults.targets` | **Default for** | `targets`, `disabled`, `onChange`, `onReload`, and `builtin` for a deployment default that can be removed |
 | `sessionDefaults.result` | **Final result** | `draft` (`kind`, `id`, `document`) and `targets` |
+| `sessionDefaults.usedBy` | The layers that use a list row's item, as saved | `item` (`kind`, `id`) |
 | `sessionDefaults.kitComposer` | The composer that edits a kit's mode, permission, model, effort, and opening text | `values`, `inherited`, `disabled`, `onChange` |
 
 -----
