@@ -5140,11 +5140,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Shared management service; reads and management writes never activate a Session, and only delivery creates or resumes one.\n\n`sessionPersistence` supplies header-only target validation and the `session/flush` listener that acknowledges durable inbox delivery through `ctx.sessions.flush()`.',
     methods: [
       {
+        signature: 'async holdForHandoff(): Promise<() => void>',
+        description: '暂停投递并等待已接受的写入，供 Host 换代时移交任务存储。\n\n服务就绪后，调用会立即停止定时扫描并拒绝新的 `run` 和 `submit`。返回的 Promise 等待此前入队的投递、 管理写入及其变更通知；尚未发送的到期提醒保持到期。create、edit 和 delete 在暂停期间仍可写入， 因此调用方须先停止外部写入，或在写入停止后再次调用。应在暂停 Agent step 之前调用， 因为向运行中 Agent 的投递可能要等该 step 释放 Session。 投递和通知各自的失败沿用原有报告，不会使本调用失败。',
+        parameters: [],
+        returns: '幂等的释放函数。多次调用各自持有暂停，最后一个释放后才重新扫描；服务停止后释放无效果。',
+        throws: ['初始化失败的原因；服务正在停止时抛出 `SOURCE_CLOSED`。失败的调用不留下暂停。'],
+      },
+      {
         signature: 'async submit(id: ScheduleId, candidate: AutomationCandidate): Promise<void>',
         description: 'Deliver an observation to an existing task without consuming its scheduled occurrence.',
         parameters: [{ name: 'id', description: 'Task to deliver to.' }, { name: 'candidate', description: 'Observed text to send alongside the stored instruction; its JSON string must fit in 10 MiB of UTF-8.' }],
         returns: 'Resolves when the Session inbox and task receipt are both persisted, not when the model responds.',
-        throws: ['SOURCE_INPUT_TOO_LARGE before delivery if the encoded text exceeds the limit. Submission also rejects if the caller is disposed, the runtime or task is unavailable, or delivery fails. A receipt write can fail after the inbox is persisted; submission does not retry.'],
+        throws: ['SOURCE_INPUT_TOO_LARGE before delivery if the encoded text exceeds the limit, and SOURCE_DELIVERY_HELD while the Host starts or is replaced. Submission also rejects if the caller is disposed, the runtime or task is unavailable, or delivery fails. A receipt write can fail after the inbox is persisted; submission does not retry.'],
       },
       {
         signature: '@Remote(\'deliveryLimits\') deliveryLimits(): { readonly newSessionIntervalSeconds: number }',
@@ -5202,7 +5209,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'run\') async run(request: ScheduleRunRequest, signal?: AbortSignal): Promise<ScheduleRunResult>',
-        description: 'Deliver one task now without consuming or moving its scheduled occurrence; an archived destination Session rejects with `schedule/target-archived`.',
+        description: 'Deliver one task now without consuming or moving its scheduled occurrence; an archived destination Session rejects with `schedule/target-archived`, and a Host that is starting or being replaced rejects with `schedule/delivery-held`.',
         parameters: [{ name: 'request', description: 'Task identity.' }, { name: 'signal', description: 'Cancellation checked after entering the delivery transaction and before delivery.' }],
         returns: 'Task state after Session persistence acknowledged the delivery, `schedule_execution_pending` while another execution of the task is queued, running, or inside its delivery floor, or a non-mutating miss.',
       },
@@ -8867,6 +8874,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Restore a reminder\'s Session through its embedding\'s owning controller.',
     description: 'Restore a reminder\'s Session through its embedding\'s owning controller. Call next() to use the Web Session controller.',
     parameters: [{ name: 'sessionId', description: 'Original Session receiving the reminder.' }],
+  },
+  {
+    name: 'schedule/start',
+    mode: 'waterfall',
+    signature: '\'schedule/start\'(next: () => Promise<void>): Promise<void>',
+    summary: '决定 Schedule 加载后何时开始投递。监听器须在 Schedule 加载前注册，等到允许投递时调用 next()； 没有监听器时立即开始。等待不阻塞服务加载和任务管理。Schedule 每次重载都会再次触发。 拒绝或不调用 next() 会让投递保持暂停，拒绝原因写入错误日志。',
+    description: '决定 Schedule 加载后何时开始投递。监听器须在 Schedule 加载前注册，等到允许投递时调用 next()； 没有监听器时立即开始。等待不阻塞服务加载和任务管理。Schedule 每次重载都会再次触发。 拒绝或不调用 next() 会让投递保持暂停，拒绝原因写入错误日志。',
+    parameters: [],
   },
   {
     name: 'session-persistence/flush',

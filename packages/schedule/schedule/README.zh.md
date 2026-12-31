@@ -182,6 +182,10 @@ v3 写入后，v1 和 v2 程序会拒绝该存储。无效或有歧义的回执�
 
 仅卸载 Session-controller provider 时，不再允许新的操作使用该 provider。首次使用先等待 Schedule 当前 controller 注入的生命周期完成，再读取其绑定；若 provider 缺席，仍然失败，不等待未来安装。已借用它的操作保留该引用，Schedule 的依赖清理等待该操作成功或失败，包括操作实际执行到的 Session flush 和任务写入。此等待不会使 provider context 保持 active，也不保证创建成功。若独立卸载 provider 中断创建，该失败会传回调用方，且不会为这次创建写入投递回执；任务及其预留目标身份仍保留，供后续显式尝试使用。不相关的管理写入及仍在 FIFO 中等待的投递不会延迟该卸载。Schedule 在操作进入 FIFO 时将其登记为 fiber task。卸载时先停止接受新工作，等已入队的操作完成后才释放 controller 子插件或停止运行时。Schedule 在关闭存储前排空已排队的通知。Cordis 独立释放子插件，分别报告各项清理失败。关闭失败不能说明存储已释放。因关闭而被拒绝的时间输入不执行扫描，也不产生调度警告；其他调度失败仍会报告。
 
+`holdForHandoff(): Promise<() => void>` 在新 Host 接管期间暂停投递。它停止定时器，以 `schedule/delivery-held` 拒绝新的 `run`，以 `SOURCE_DELIVERY_HELD` 拒绝新的 `submit`，再等待调用前已入队的投递、管理写入和变更通知。尚未发送的提醒保持到期。暂停期间仍接受管理写入，因此应先停止外部写入，或在写入停止后再次调用。应在暂停 Agent step 之前调用：向运行中 Agent 的投递可能要等该 step 释放 Session。每次调用都会暂停投递，直到各自的幂等释放函数执行；最后一个释放后重新扫描到期任务。暂停期间销毁 Schedule 不会产生投递。初始化失败或服务停止时，调用被拒绝。
+
+Host 可以在 Schedule 加载前注册 `schedule/start` waterfall 监听器来推迟首次扫描。监听器调用 `next()` 时开始投递；没有监听器时立即开始。等待不阻塞服务启动和任务管理。监听器在调用 `next()` 前拒绝时，投递保持暂停并写入错误日志。Schedule 每次重载都会再次触发该事件。该事件不会推迟存储的打开或升级，因此须在上一代 Host 关闭领域后再加载 Schedule。
+
 历史与任务一同保存，只在追加时裁剪。旧历史缺失时保留最新回执，并标记更早记录不可用。历史 Session 日志中的 `schedule/change` 事件保留冻结类型，作为既有记录；Schedule 不解释这些事件、发出相关警告或将它们导入宿主存储。
 
 `archiveAdmission()` 报告 `session` 或预留的 `new_once` 目标的 `sessionId` 与该 Session 匹配的活动任务。停止操作在同一 FIFO 内通过一次领域批量写入删除该集合。批量写入被拒绝时发出 `schedule/changed`，让观察方重读目录；`unknown-state` 失败会隔离领域，直到重新打开。投递拒绝已归档的目的 Session，包括重试时复用的预留 Session。读取和删除不激活 Session。
