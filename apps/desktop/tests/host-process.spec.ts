@@ -128,6 +128,7 @@ describe('desktop host process', () => {
       '})',
     ].join('\n'))
     await expect(probeDesktopHost(process.execPath, runtime)).resolves.toEqual(formats)
+    expect(vi.mocked(childProcess.spawn).mock.lastCall?.[2]).toMatchObject({ windowsHide: true })
     const beforeActivate = vi.fn(async () => {})
     const attach = vi.fn(() => () => false)
     const child = new DesktopHostProcess(process.execPath, runtime, runtime, {
@@ -137,7 +138,22 @@ describe('desktop host process', () => {
     await expect(child.start()).rejects.toThrow('cannot accept retained work')
     expect(beforeActivate).not.toHaveBeenCalled()
     expect(attach).not.toHaveBeenCalled()
-    expect(vi.mocked(childProcess.spawn).mock.lastCall?.[2]).toMatchObject({ detached: true })
+    expect(vi.mocked(childProcess.spawn).mock.lastCall?.[2]).toMatchObject({ detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  })
+
+  it.each([true, false])('removes AppImage mount paths only from an independent Host: %s', async (independent) => {
+    const runtime = projectWithHost(HTTP_HOST.replace('runtime: process.argv[2]',
+      'appDir: process.env.APPDIR, path: process.env.PATH, libraries: process.env.LD_LIBRARY_PATH, data: process.env.XDG_DATA_DIRS, other: process.env.OTHER, runtime: process.argv[2]'))
+    const environment = { APPDIR: '/tmp/.mount_dsh', PATH: '/tmp/.mount_dsh:/tmp/.mount_dsh/usr/sbin:/usr/bin:/bin',
+      LD_LIBRARY_PATH: '/tmp/.mount_dsh/usr/lib', XDG_DATA_DIRS: '/tmp/.mount_dsh/usr/share/:/usr/share/', OTHER: '/tmp/.mount_dsh2/file' }
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, { independent, environment })
+    hosts.push(host)
+    const { url } = await host.start()
+    const received = await (await fetch(url)).json() as Record<string, string>
+    expect([received.appDir, received.path, received.libraries, received.data, received.other]).toEqual(independent
+      ? [undefined, '/usr/bin:/bin', undefined, '/usr/share/', environment.OTHER]
+      : [environment.APPDIR, environment.PATH, environment.LD_LIBRARY_PATH, environment.XDG_DATA_DIRS, environment.OTHER])
+    await host.stop()
   })
 
   it('offers retained work only after commit and before authenticating the replacement', async () => {

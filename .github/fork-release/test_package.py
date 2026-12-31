@@ -1,10 +1,13 @@
 """Exercise the fork packager's artifact and credential handling."""
 
+import base64
 from contextlib import chdir
+import hashlib
 import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -12,11 +15,14 @@ import unittest
 from unittest.mock import patch
 
 import package
-from release import DESKTOP
+from release import DESKTOP, UPDATES
 from test_runtime_pack import application
 
 
 class DesktopPackageTests(unittest.TestCase):
+    RELEASE = {"version": "1.2.3", "channel": "nightly"}
+    FORMATS = {"protocol": 1, "keptWork": 2, "parkedSessions": 1, "sessionFormat": 4}
+
     def setUp(self):
         self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
         self.output = Path("dist")
@@ -181,18 +187,81 @@ class DesktopPackageTests(unittest.TestCase):
     def test_packages_windows_and_linux_with_the_fork_feed(self):
         for target in ("win-x64", "linux-x64"):
             with self.subTest(target=target):
-                self.prepare_artifact(target, "unsigned-artifacts")
+                installer = self.prepare_update(target, self.FORMATS)
                 with patch.object(package, "run") as builder, \
+                        patch.object(package, "load_yaml", side_effect=lambda path: json.loads(path.read_text())), \
                         patch.object(package.runtime_pack, "electron_version", return_value="44.0.0"), \
                         patch.object(package.runtime_pack, "shell_key", return_value="shell-key"), \
                         patch.object(package.runtime_pack, "build_pack") as pack:
-                    package.desktop(target, {"version": "1.2.3"}, self.output, "pnpm")
-                folder = Path("apps/desktop/.desktop-build/targets") / target / "unsigned-artifacts"
-                self.assertEqual(pack.call_args.args, (folder / f"{target.split('-')[0]}-unpacked/resources", target,
+                    package.desktop(target, self.RELEASE, self.output, "pnpm")
+                self.assertEqual(pack.call_args.args, (installer.parent / f"{target.split('-')[0]}-unpacked/resources", target,
                                                        "1.2.3", "shell-key", self.output))
                 self.assertEqual(builder.call_args.args, ("pnpm", "run",
                     "package:desktop:" + target.replace("-", ":") + ":unsigned",
                     "--build-version", "1.2.3", "--official-branding"))
-                self.assertEqual((self.output / f"dsh-desktop-{target}.{DESKTOP[target]}").read_bytes(), b"fixture")
+                name = f"dsh-desktop-{target}.{DESKTOP[target]}"
+                self.assertEqual((self.output / name).read_bytes(), b"fixture")
+                self.assertEqual(json.loads((self.output / UPDATES[target]).read_text()), {
+                    "version": "1.2.3", "files": [{"url": name, "size": 7, "sha512": self.digest(b"fixture")}],
+                    "desktopHandoff": 1, "desktopHandoffFormats": self.FORMATS})
         self.assertEqual(Path("apps/desktop/.env.windows").read_text(),
                          "DSH_DESKTOP_APP_ID=io.github.lianzizhou.dsh-desktop\nDSH_DESKTOP_AUTO_UPDATE_ENV=fork\n")
+
+    @staticmethod
+    def digest(payload):
+        return base64.b64encode(hashlib.sha512(payload).digest()).decode()
+
+    def prepare_update(self, target, record, packaged="1.2.3", /, **fields):
+        """写入安装包、含 record 的应用和声明同一格式的更新元数据；fields 覆盖元数据字段。"""
+        shutil.rmtree("apps/desktop/.desktop-build", ignore_errors=True)
+        folder = Path("apps/desktop/.desktop-build/targets") / target / "unsigned-artifacts"
+        platform, arch = target.split("-")
+        runtime = {} if record is None else {"handoff-formats.json": json.dumps(record).encode()}
+        application(folder / f"{platform}-unpacked", runtime, version=packaged, platform={"win": "win32"}.get(platform, platform))
+        installer = folder / f"deepseek-harness-1.2.3-{platform}-{arch}-unsigned.{DESKTOP[target]}"
+        installer.write_bytes(b"fixture")
+        metadata = {"version": "1.2.3", "files": [{"url": installer.name, "size": 7, "sha512": self.digest(b"fixture")}],
+                    "path": installer.name, "sha512": self.digest(b"fixture")}
+        if record is not None:
+            metadata |= {"desktopHandoff": 1, "desktopHandoffFormats": record}
+        metadata = {key: value for key, value in (metadata | fields).items() if value is not None}
+        (folder / ("nightly.yml" if platform == "win" else "nightly-linux.yml")).write_text(json.dumps(metadata))
+        return installer
+
+    def collect(self, target, installer):
+        output = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.object(package, "load_yaml", side_effect=lambda path: json.loads(path.read_text())):
+            package.collect_installer(installer.parent, target, self.RELEASE,
+                                      installer.parent / f"{target.split('-')[0]}-unpacked/resources", output)
+        return json.loads((output / UPDATES[target]).read_text())
+
+    def test_applications_older_than_the_handoff_protocol_publish_no_formats(self):
+        for target in ("win-x64", "linux-x64"):
+            with self.subTest(target=target):
+                self.assertEqual(self.collect(target, self.prepare_update(target, None)).keys(), {"version", "files"})
+
+    def test_rejects_updates_that_do_not_match_the_installer_or_the_packaged_host(self):
+        other = self.digest(b"other")
+        for target in ("win-x64", "linux-x64"):
+            for label, record, packaged, fields, message in (
+                    ("undeclared record", self.FORMATS, "1.2.3", {"desktopHandoff": None, "desktopHandoffFormats": None},
+                     "does not declare"),
+                    ("other formats", self.FORMATS, "1.2.3", {"desktopHandoffFormats": self.FORMATS | {"keptWork": 1}},
+                     "does not declare"),
+                    ("declared without a record", None, "1.2.3",
+                     {"desktopHandoff": 1, "desktopHandoffFormats": self.FORMATS}, "does not declare"),
+                    ("packaged version", self.FORMATS, "1.2.2", {}, "reports 1.2.2"),
+                    ("metadata version", self.FORMATS, "1.2.3", {"version": "1.2.2"}, "does not describe"),
+                    ("other target", self.FORMATS, "1.2.3",
+                     {"files": [{"url": "other.exe", "size": 7, "sha512": self.digest(b"fixture")}]}, "must reference only"),
+                    ("path", self.FORMATS, "1.2.3", {"path": "other.exe"}, "must reference only"),
+                    ("top-level digest", self.FORMATS, "1.2.3", {"sha512": other}, "must reference only")):
+                with self.subTest(label, target=target):
+                    installer = self.prepare_update(target, record, packaged, **fields)
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.collect(target, installer)
+            with self.subTest("installer bytes", target=target):
+                installer = self.prepare_update(target, self.FORMATS)
+                installer.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "must reference only|does not describe"):
+                    self.collect(target, installer)

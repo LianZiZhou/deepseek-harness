@@ -1,19 +1,24 @@
 /** 应用已销毁的 Host 进程：用产品的连接和保留逻辑持有一个真实命令。 */
 
+import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import type { HandedOverJob, JobId, JobOutcome, JobOutputRead } from '@deepseek-ai/dsh-jobs'
 import { KeeperBridge } from '../../../desktop-host/src/keeper-bridge.ts'
 import { KeeperLinks, WorkKeeper } from '@deepseek-ai/dsh/host-handoff'
 
-const command = spawn(process.execPath, ['-e', 'setInterval(() => { console.log("tick") }, 20)'], { stdio: ['ignore', 'pipe', 'ignore'] })
+/** keeper 被测试清理程序强制结束时，命令也随 IPC 断开退出。 */
+const command = spawn(process.execPath, ['-e',
+  'process.on("disconnect", () => process.exit()); setInterval(() => console.log("tick"), 20)',
+], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore', 'ipc'] })
 const chunks: JobOutputRead['chunks'][number][] = []
 let total = 0
 const listeners = new Set<() => void>()
+assert(command.stdout)
 command.stdout.setEncoding('utf8').on('data', (text: string) => {
   chunks.push({ at: total, text })
   total += Buffer.byteLength(text)
   for (const listener of listeners) listener()
-  // 旧 Main 退出后，继续写日志不能结束本进程。
   process.stdout.write('keeper log\n')
 })
 const done = new Promise<JobOutcome>((resolve) => {
@@ -40,5 +45,6 @@ bridge.on('message', (message) => {
 })
 bridge.once('disconnect', () => { void keeper.end() })
 bridge.serve()
+await once(command.stdout, 'data')
 process.send?.({ type: 'shutdown-complete', units: keeper.units, pid: process.pid })
 void keeper.finished.then(async () => { await links.idle; process.exit() })

@@ -539,10 +539,16 @@ async function main(): Promise<void> {
   let shellInstallerOwnsQuit = false
   /** macOS 安装已准备好，但 Squirrel 可能仍在读取安装包；`before-quit-for-update` 之前的退出仍是普通退出。 */
   let awaitingNativeInstall = false
+  /** Windows 或 Linux 安装程序启动失败后，electron-updater 仍会请求一次退出；该请求不来自用户。 */
+  let ignoreInstallerQuit = false
   let requireCleanStop = false
   /** 更新或重启时留下的旧 Host 继续运行命令和终端，直到它们结束或应用退出。 */
   const userDataPath = app.getPath('userData')
-  const independentHosts = !development && process.platform === 'darwin'
+  // Linux 只有 AppImage 由应用自行替换；其他安装方式没有要跨越的整包安装。
+  const independentHosts = !development && (process.platform === 'darwin' || process.platform === 'win32'
+    || (process.platform === 'linux' && Boolean(process.env.APPIMAGE)))
+  /** Squirrel.Mac 异步读取安装包，由原生事件宣布接管退出；NSIS 和 AppImage 在 `quitAndInstall` 返回前就已启动安装。 */
+  const nativeInstallerClaimsQuit = independentHosts && process.platform === 'darwin'
   const keepers = new DesktopHostKeepers(independentHosts ? {
     directory: join(userDataPath, 'keeper-bridge'), leaseMs: 600_000,
     onReconnectedExit: () => collectExitedKeeperRuntimes(userDataPath),
@@ -870,7 +876,14 @@ async function main(): Promise<void> {
         if (quitting) {
           shellInstallerOwnsQuit = false
           updateStoppedHost = false
-        } else void recoverStoppedHost()
+        } else {
+          if (shellInstallerOwnsQuit && process.platform !== 'darwin') {
+            ignoreInstallerQuit = true
+            // electron-updater 用更早的 setImmediate 请求退出，因此本回调总在它之后运行。
+            setImmediate(() => { ignoreInstallerQuit = false })
+          }
+          void recoverStoppedHost()
+        }
       }
       if (!state.backgroundFailure) void showUpdateFailure(state).catch((error: unknown) => { console.error(error) })
     }
@@ -1199,8 +1212,9 @@ async function main(): Promise<void> {
       if (request.mode === 'host') updateJournal?.action('restart-confirmed')
       else updateJournal?.action('install-confirmed', request.kind)
       // A runtime update keeps this process; only the platform installer takes over quitting.
-      shellInstallerOwnsQuit = replacesApp && !independentHosts
-      awaitingNativeInstall = replacesApp && independentHosts
+      // 返回后到安装程序启动之间没有事件循环间隙，普通退出不会在此期间到达。
+      shellInstallerOwnsQuit = replacesApp && !nativeInstallerClaimsQuit
+      awaitingNativeInstall = replacesApp && nativeInstallerClaimsQuit
     } catch (error) {
       operationReportsStopping = shuttingDown
       operationReportStop = undefined
@@ -2297,8 +2311,9 @@ async function main(): Promise<void> {
         app.quit()
       })
   }
-  if (independentHosts) {
+  if (nativeInstallerClaimsQuit) {
     // Squirrel 在关闭窗口之前发出此事件。用户已经选择普通退出时，保留的工作仍随应用结束。
+    // 其他平台的 electron-updater 会模拟同名事件，它不能说明安装程序已经启动。
     autoUpdater.on('before-quit-for-update', () => {
       if (awaitingNativeInstall && !quitting) shellInstallerOwnsQuit = true
     })
@@ -2319,6 +2334,7 @@ async function main(): Promise<void> {
     if (quitting) return
     event.preventDefault()
     if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
+    if (ignoreInstallerQuit) { ignoreInstallerQuit = false; return }
     void quitConfirmation.confirm().then((approved) => {
       if (quitting || shellInstallerOwnsQuit) return
       if (approved) { finishQuit(); return }

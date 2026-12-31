@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { packageTarget, parseDesktopPackageInvocation } from '../scripts/package-target.ts'
 import { withMacOSNotarizationProxy } from '../scripts/macos-notarization-proxy.ts'
 import { packageMacOSArtifacts } from '../scripts/package-macos.ts'
+import { declareInstallerHandoff } from '../scripts/handoff-metadata.ts'
 import { withWindowsSigningStage } from '../scripts/windows-signing-stage.mjs'
 import { prepareWindowsSignatureCacheDirectory } from '../scripts/windows-signature-cache-directory.mjs'
 
@@ -13,6 +14,7 @@ vi.mock('../scripts/macos-notarization-proxy.ts', () => ({
 }))
 vi.mock('../scripts/notarize-macos.mjs', () => ({ notarizeMacOS: vi.fn(async () => {}) }))
 vi.mock('../scripts/package-macos.ts', () => ({ packageMacOSArtifacts: vi.fn(async () => {}) }))
+vi.mock('../scripts/handoff-metadata.ts', () => ({ declareInstallerHandoff: vi.fn(async () => {}) }))
 
 vi.mock('../scripts/windows-signing-stage.mjs', () => ({
   withWindowsSigningStage: vi.fn(async (_options: object, operation: () => Promise<void>) => operation()),
@@ -63,6 +65,7 @@ it.each([false, true])('smokes the local Linux payload after packaging with dir=
     `exec electron-builder --config electron-builder.config.mjs --linux --x64 --publish never${directory ? ' --dir' : ''}`,
     'exec tsx scripts/smoke-packaged-runtime.ts --unsigned',
   ])
+  expect(declareInstallerHandoff).toHaveBeenCalledTimes(directory ? 0 : 1)
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
@@ -75,6 +78,14 @@ it('leaves the type checks out of an unsigned build that asks for it, and keeps 
   const signed = supervisor()
   await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), skip, signed.run)
   expect(signed.stages[0]).toBe('run build:official')
+})
+
+it.each(['linux', 'win32'] as const)('withholds the %s release record when installer metadata does not match', async (platform) => {
+  const { run, stages } = supervisor()
+  vi.mocked(declareInstallerHandoff).mockRejectedValueOnce(new Error('invalid metadata'))
+  await expect(packageTarget(parseDesktopPackageInvocation([], platform, 'x64'), environment, run)).rejects.toThrow('invalid metadata')
+  expect(stages.at(-1)).toBe('exec tsx scripts/smoke-packaged-runtime.ts')
+  expect(writeFileSync).not.toHaveBeenCalled()
 })
 
 it('builds the official Linux AppImage and records its selected feed after smoke', async () => {
@@ -274,6 +285,7 @@ it.each([false, true])('links reproducible shell addons only for unsigned fork W
   const { run } = supervisor()
   const flags = ['win-x64', '--unsigned', '--official-branding', ...(directory ? ['--dir'] : [])]
   await packageTarget(parseDesktopPackageInvocation(flags, 'win32', 'x64'), { DSH_DESKTOP_AUTO_UPDATE_ENV: 'fork' }, run)
+  expect(declareInstallerHandoff).toHaveBeenCalledTimes(directory ? 0 : 1)
   const linked = run.run.mock.calls.filter(call => call[3].env.LINK === '/Brepro').map(call => call[0])
   expect(linked).toEqual(['run build:native --arch x64'])
 })
@@ -288,6 +300,7 @@ it.each(['--unsigned', '--prepare-only'])('keeps %s hardware-free and creates no
   expect(withWindowsSigningStage).not.toHaveBeenCalled()
   for (const call of run.run.mock.calls) expect(call[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
   expect(writeFileSync).not.toHaveBeenCalled()
+  expect(declareInstallerHandoff).toHaveBeenCalledTimes(mode === '--unsigned' ? 1 : 0)
   expect(stages.includes('exec tsx scripts/smoke-packaged-runtime.ts --unsigned')).toBe(mode === '--unsigned')
 })
 

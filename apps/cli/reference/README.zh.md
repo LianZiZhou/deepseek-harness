@@ -121,7 +121,7 @@ dsh web --help
 <a id="web-host-handoff"></a>
 ### 替换运行中的 Web Host
 
-在支持 `SIGHUP` 的系统上，用 `DSH_WEB_HOT_UPGRADE=1 dsh web --no-open` 启动 Web profile。向最初启动的 `dsh` 进程发送 `SIGHUP`，不要发给就绪消息中的工作进程。不设置此变量时，CLI 在自身进程中启动 profile。
+启动 `dsh web --no-open` 前先设置 `DSH_WEB_HOT_UPGRADE=1`。Linux 和 macOS 向最初启动的 `dsh` 父进程发送 `SIGHUP`，不要发给就绪消息中的工作进程。Windows 在父进程控制台单独输入一行 `upgrade` 并回车，输入 `stop` 正常退出。重定向标准输入时，须保持输入流打开才能继续发命令。不设置此变量时，CLI 在自身进程中启动 profile。
 
 父进程保留监听端口，从同一 CLI 入口启动候选进程。它先检查协议和存储格式兼容性，再通知当前 Host 停止接收工作。候选进程未通过检查时，当前 Host 继续服务。这项操作不下载更新，也不替换父进程。
 

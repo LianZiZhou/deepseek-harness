@@ -27,7 +27,7 @@ dsh --profile web --help            # the web app's flags, not the launcher's
 dsh --help                          # the launcher's own help
 ```
 
-On systems with `SIGHUP`, [Web Host handoff](reference/README.md#web-host-handoff) keeps the listening port while the Web profile restarts. Enable it when starting the parent with `DSH_WEB_HOT_UPGRADE=1`.
+[Web Host handoff](reference/README.md#web-host-handoff) keeps the listening port while the Web profile restarts. Enable it with `DSH_WEB_HOT_UPGRADE=1` when starting the parent.
 
 <a id="profiles"></a>
 ## Profiles

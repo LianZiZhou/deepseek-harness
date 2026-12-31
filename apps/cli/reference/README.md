@@ -121,7 +121,7 @@ The production Web runner needs built package and frontend artifacts (`pnpm run 
 <a id="web-host-handoff"></a>
 ### Replace a running Web Host
 
-On a system with `SIGHUP`, start the Web profile with `DSH_WEB_HOT_UPGRADE=1 dsh web --no-open`. Send `SIGHUP` to the original `dsh` process, not to the worker shown in its readiness message. Without this setting the CLI starts the profile in its own process.
+Set `DSH_WEB_HOT_UPGRADE=1` before starting `dsh web --no-open`. On Linux and macOS, send `SIGHUP` to the original `dsh` process, not the worker PID in its readiness message. On Windows, type `upgrade` on its own line in the parent console and press Enter. Type `stop` to shut down. Redirected standard input must stay open to accept more commands. Without the setting the CLI runs the profile in its own process.
 
 The parent retains the listening port and starts a candidate from the same CLI entry. It checks protocol and storage format compatibility before asking the current Host to stop accepting work. A rejected candidate leaves the current Host in service. This command does not download an update or replace the parent.
 

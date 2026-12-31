@@ -1,4 +1,5 @@
 /** 独立 Node 进程模拟 Web 应用，监听、派发和回收均由真实父进程执行。 */
+import { spawn } from 'node:child_process'
 import { Socket } from 'node:net'
 import { HANDOFF_FORMATS } from '../src/host-handoff/formats.ts'
 import type { DesktopKeeperMessage } from '../src/host-handoff/types.ts'
@@ -6,7 +7,7 @@ import { runWebSupervisor } from '../src/web-supervisor.ts'
 import { WEB_HANDOFF_PROTOCOL, type WebParentMessage, type WebWorkerMessage } from '../src/web-supervisor-protocol.ts'
 
 if (process.env.DSH_WEB_WORKER === '1') worker()
-else process.exitCode = await runWebSupervisor()
+else process.exitCode = await runWebSupervisor(process.argv[4] as NodeJS.Platform)
 
 function worker(): void {
   const scenario = process.argv[3]
@@ -89,6 +90,15 @@ function worker(): void {
 
   function release(): void {
     process.send?.({ type: 'web-released' } satisfies WebWorkerMessage, () => { process.exit(0) })
+  }
+  if (scenario === 'output') {
+    // 脱离本进程的后代仍持有输出管道，不能阻止父进程确认退出。
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], {
+      detached: true, stdio: ['ignore', 'inherit', 'inherit'],
+    })
+    holder.unref()
+    process.stderr.write(`holder pid=${String(holder.pid)}\n`)
+    process.stdin.once('end', () => { process.stdout.write(`stdin ended pid=${process.pid}\n`) }).resume()
   }
   if (next && scenario === 'invalid') process.exit(15)
   if (next && scenario === 'cancel') {

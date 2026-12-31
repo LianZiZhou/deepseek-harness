@@ -6,13 +6,16 @@ import { createInterface } from 'node:readline'
 import { text } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, type TestContext } from 'vitest'
+import { WEB_STOP_COMMAND, WEB_UPGRADE_COMMAND } from '../src/web-supervisor-trigger.ts'
 
 const fixture = fileURLToPath(new URL('./web-supervisor-fixture.ts', import.meta.url))
 
-function launch(test: TestContext, scenario: string) {
-  const child = spawn(process.execPath, ['--no-warnings', fixture, 'web', scenario], {
+const onWindows = process.platform === 'win32'
+
+function launch(test: TestContext, platform: NodeJS.Platform, scenario: string) {
+  const child = spawn(process.execPath, ['--no-warnings', fixture, 'web', scenario, platform], {
     env: { DSH_WEB_HOT_UPGRADE: '1' },
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
   })
   const exited = once(child, 'close')
   const abort = (): void => { child.kill('SIGTERM') }
@@ -22,6 +25,7 @@ function launch(test: TestContext, scenario: string) {
     if (child.exitCode === null && child.signalCode === null) abort()
     await exited
   })
+  child.stdout.resume()
   const output = createInterface({ input: child.stderr })[Symbol.asyncIterator]()
   let log = ''
   async function wait(pattern: RegExp): Promise<RegExpExecArray> {
@@ -45,18 +49,27 @@ function launch(test: TestContext, scenario: string) {
     socket.write(body)
     return socket
   }
-  return { child, exited, worker, wait, request }
+  function upgrade(): void {
+    if (platform === 'win32') child.stdin.write(`${WEB_UPGRADE_COMMAND}\r\n`)
+    else child.kill('SIGHUP')
+  }
+  function stop(): void {
+    if (platform === 'win32') child.stdin.write(`${WEB_STOP_COMMAND}\r\n`)
+    else child.kill('SIGTERM')
+  }
+  return { child, exited, worker, wait, request, upgrade, stop }
 }
 
-// Windows 不提供 SIGHUP 和 SIGUSR2。
-describe.skipIf(process.platform === 'win32')('standalone Web supervisor', () => {
-  it('delivers unread connections across two releases on one listener', async (test) => {
-    const app = launch(test, 'pause')
+// POSIX 主机同时运行 Windows 的触发和子进程隔离逻辑；控制台信号的传播只能在 Windows 上检查。
+describe.for<NodeJS.Platform>(onWindows ? ['win32'] : ['linux', 'win32'])('standalone Web supervisor with %s controls', (platform) => {
+  // fixture 用 SIGUSR2 控制释放时机，Windows 不提供该信号。
+  it.skipIf(onWindows)('delivers unread connections across two releases on one listener', async (test) => {
+    const app = launch(test, platform, 'pause')
     const first = await app.worker()
     expect(await text(await app.request(first.port, 'initial'))).toBe(`${first.pid}:initial`)
     let old = first
     for (const body of ['second', 'third']) {
-      app.child.kill('SIGHUP')
+      app.upgrade()
       await app.wait(new RegExp(`held pid=${old.pid}`))
       const queued = await app.request(first.port, body)
       process.kill(old.pid, 'SIGUSR2')
@@ -66,14 +79,14 @@ describe.skipIf(process.platform === 'win32')('standalone Web supervisor', () =>
       expect(await text(queued)).toBe(`${next.pid}:${body}`)
       old = next
     }
-    app.child.kill('SIGTERM')
+    app.stop()
     expect(await app.exited).toEqual([0, null])
   })
 
-  it.for(['invalid', 'incompatible', 'abort', 'cancel'])('keeps the old writer after %s', async (scenario, test) => {
-    const app = launch(test, scenario)
+  it.for(['invalid', 'incompatible', 'abort', ...onWindows ? [] : ['cancel']])('keeps the old writer after %s', async (scenario, test) => {
+    const app = launch(test, platform, scenario)
     const first = await app.worker()
-    app.child.kill('SIGHUP')
+    app.upgrade()
     if (scenario === 'cancel') {
       const candidate = await app.wait(/candidate pid=(\d+)/)
       await app.wait(/held pid=/)
@@ -84,25 +97,25 @@ describe.skipIf(process.platform === 'win32')('standalone Web supervisor', () =>
   })
 
   it('routes keeper frames only for the new writer and reports a lost keeper', async (test) => {
-    const app = launch(test, 'keeper')
+    const app = launch(test, platform, 'keeper')
     const first = await app.worker()
-    app.child.kill('SIGHUP')
+    app.upgrade()
     const next = await app.worker()
     expect(await text(await app.request(next.port, 'keeper'))).toBe(`${first.pid}:echo`)
     process.kill(first.pid, 'SIGTERM')
     await app.wait(/lost keeper=1/)
-    app.child.kill('SIGHUP')
+    app.upgrade()
     const last = await app.worker()
-    app.child.kill('SIGTERM')
+    app.stop()
     await app.wait(new RegExp(`shutdown pid=${last.pid}`))
     await app.wait(new RegExp(`shutdown pid=${next.pid}`))
     expect(await app.exited).toEqual([0, null])
   })
 
-  it('bounds queued connections and stops both generations during a handoff', async (test) => {
-    const app = launch(test, 'pause')
+  it.skipIf(onWindows)('bounds queued connections and stops both generations during a handoff', async (test) => {
+    const app = launch(test, platform, 'pause')
     const first = await app.worker()
-    app.child.kill('SIGHUP')
+    app.upgrade()
     await app.wait(/held pid=/)
     const queued = await Promise.all(Array.from({ length: 128 }, () => app.request(first.port, '')))
     expect(await text(await app.request(first.port, ''))).toBe('')
@@ -114,7 +127,7 @@ describe.skipIf(process.platform === 'win32')('standalone Web supervisor', () =>
   })
 
   it('reports a worker crash after passing a live connection', async (test) => {
-    const app = launch(test, 'normal')
+    const app = launch(test, platform, 'normal')
     const first = await app.worker()
     const response = await text(await app.request(first.port, 'ping'))
     expect(response).toContain(String(first.pid))
@@ -123,10 +136,47 @@ describe.skipIf(process.platform === 'win32')('standalone Web supervisor', () =>
   })
 
   it('stops rather than reopening the released writer if activation fails', async (test) => {
-    const app = launch(test, 'mismatch')
+    const app = launch(test, platform, 'mismatch')
     await app.worker()
-    app.child.kill('SIGHUP')
+    app.upgrade()
     await app.wait(/listener address changed/)
     expect(await app.exited).toEqual([1, null])
+  })
+})
+
+describe('Windows controls', () => {
+  it('accepts only the complete command and keeps serving after standard input closes', async (test) => {
+    const app = launch(test, 'win32', 'normal')
+    const first = await app.worker()
+    app.child.stdin.write('up')
+    app.child.stdin.write('grade now\n\n')
+    await app.wait(/unknown command/)
+    app.upgrade()
+    const next = await app.worker()
+    expect(next.pid).not.toBe(first.pid)
+    app.child.stdin.end()
+    await app.wait(/standard input closed/)
+    expect(await text(await app.request(first.port, 'after'))).toBe(`${next.pid}:after`)
+  })
+
+  // Windows 上的 child.kill 会直接终止进程，不会产生控制台信号。
+  it.skipIf(onWindows)('stops instead of upgrading when the console closes', async (test) => {
+    const app = launch(test, 'win32', 'normal')
+    const first = await app.worker()
+    app.child.kill('SIGHUP')
+    await app.wait(new RegExp(`shutdown pid=${first.pid}`))
+    expect(await app.exited).toEqual([0, null])
+  })
+
+  it('relays worker output, keeps standard input private and exits while a descendant holds the pipes', async (test) => {
+    const app = launch(test, 'win32', 'output')
+    const stdout = once(createInterface({ input: app.child.stdout }), 'line')
+    const holder = Number((await app.wait(/holder pid=(\d+)/))[1])
+    test.onTestFinished(() => { process.kill(holder, 'SIGKILL') })
+    const first = await app.worker()
+    expect(await stdout).toEqual([`stdin ended pid=${first.pid}`])
+    app.stop()
+    expect(await app.exited).toEqual([0, null])
+    expect(process.kill(holder, 0)).toBe(true)
   })
 })

@@ -1,14 +1,15 @@
-/** macOS 独立 Host 快照。每次启动分配新目录，绝不从上次启动的可写副本执行程序。 */
+/** 独立 Host 快照。每次启动分配新目录，绝不从上次启动的可写副本执行程序。 */
 
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, renameSync } from 'node:fs'
-import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, sep } from 'node:path'
+import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { DESKTOP_HOST_PACKAGE, DESKTOP_HOST_RUNTIME_FILES } from './core-package-set.ts'
 import type { DesktopHostChannel } from './host-process.ts'
+import { ownedDirectory } from './keeper-runtime-directory.ts'
 import { parseDesktopRelease } from './release.ts'
 import {
   DESKTOP_RUNTIME_FILE, readDesktopRuntime, runtimePath, verifyDesktopRuntime, type DesktopRuntimeDescriptor, type DesktopRuntimeFile,
@@ -19,7 +20,8 @@ const NODE_DIGEST = 'keeper-node.sha256'
 const NATIVE_INPUTS = 'keeper-native-inputs.json'
 const PREPARER = `pid-${process.pid}`
 const STARTING = 'starting'
-const NODE_PATH = 'dependencies/node/bin/node'
+const NODE_PATH = nodePath(process.platform)
+const removeOptions = { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 4 : 0 } as const
 const run = promisify(execFile)
 
 /** 属于单个 Host 的启动路径和占用记录。 */
@@ -29,6 +31,7 @@ export interface KeeperRuntime {
   readonly primaryRuntime: string
   readonly nodeBin: string
   readonly pnpm: string
+  /** Linux 不提供共享纹理，此路径与普通启动时一样不指向实际插件。 */
   readonly frameReceiverPath: string
   readonly appPath: string
   /** 随 Host 注册进程号，供以后启动时识别已退出的持有者。 */
@@ -44,6 +47,10 @@ interface RuntimeOptions {
   readonly version: string
 }
 
+function nodePath(platform: NodeJS.Platform): string {
+  return join('dependencies/node/bin', platform === 'win32' ? 'node.exe' : 'node')
+}
+
 function sha256(body: Buffer): string {
   return createHash('sha256').update(body).digest('hex')
 }
@@ -54,7 +61,7 @@ async function digest(path: string): Promise<string> {
 
 // 独立 Node 载入的库和终端启动器必须与安装包同源。独立的 CUA 应用按整个签名包管理。
 function nativeFiles(files: readonly DesktopRuntimeFile[]): DesktopRuntimeFile[] {
-  return files.filter(file => /(?:\.node|\.dylib|\.so(?:\.\d+)*|\/spawn-helper)$/iu.test(file.path))
+  return files.filter(file => /(?:\.node|\.dylib|\.dll|\.exe|\.so(?:\.\d+)*|\/spawn-helper)$/iu.test(file.path))
 }
 
 /**
@@ -86,7 +93,13 @@ async function signedReplacements(packaged: string, update: DesktopRuntimeDescri
  * @param runtime - 完成原生签名的随包运行时目录。
  */
 export async function recordKeeperNode(dsh: string, runtime: string): Promise<void> {
-  const hash = await digest(join(runtime, 'primary-runtime', NODE_PATH))
+  const primary = join(runtime, 'primary-runtime')
+  const metadata: unknown = JSON.parse(await readFile(join(primary, 'runtime.json'), 'utf8'))
+  if (typeof metadata !== 'object' || metadata === null || !('platform' in metadata)
+    || (metadata.platform !== 'win32' && metadata.platform !== 'darwin' && metadata.platform !== 'linux')) {
+    throw new HarnessError('desktop keeper: unsupported primary runtime platform', 'DESKTOP_KEEPER_INVALID_ENTRY')
+  }
+  const hash = await digest(join(primary, nodePath(metadata.platform)))
   await writeFile(join(dsh, NODE_DIGEST), `${hash}\n`)
 }
 
@@ -97,11 +110,6 @@ function exited(pid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ESRCH'
   }
-}
-
-async function ownedDirectory(path: string, forbidden: number): Promise<boolean> {
-  const stat = await lstat(path)
-  return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & forbidden) === 0
 }
 
 async function owner(root: string): Promise<string | undefined> {
@@ -119,17 +127,17 @@ async function collectExited(directory: string): Promise<void> {
     const marker = await owner(root)
     // 进程退出前可能已经把目录交给子进程。确认退出后再读取一次所有者。
     if (marker !== undefined && exited(Number(marker.slice(4))) && await owner(root) === marker) {
-      await rm(root, { recursive: true, force: true })
+      await rm(root, removeOptions)
     }
   }
 }
 
 /**
- * 只回收当前用户私有目录中已确认退出的 macOS 快照；目录不存在或所有权不明时保留原状。
+ * 只回收当前用户私有目录中已确认退出的快照；目录不存在或所有权不明时保留原状。
  * @param userDataPath - Electron 的用户数据目录；其他清理失败仅记录警告。
  */
 export async function collectExitedKeeperRuntimes(userDataPath: string): Promise<void> {
-  if (process.platform !== 'darwin' || !isAbsolute(userDataPath)) return
+  if (!isAbsolute(userDataPath)) return
   try {
     if (!await ownedDirectory(userDataPath, 0o022)) return
     const directory = join(await realpath(userDataPath), 'keeper-runtimes')
@@ -139,47 +147,101 @@ export async function collectExitedKeeperRuntimes(userDataPath: string): Promise
   }
 }
 
+// 所有写入停止后才能删除未完成的快照。
+async function copyEntries<T>(entries: readonly T[], copy: (entry: T) => Promise<void>): Promise<void> {
+  const iterator = entries.values()
+  const workers = Array.from({ length: 16 }, async () => {
+    for (const entry of iterator) await copy(entry)
+  })
+  for (const result of await Promise.allSettled(workers)) if (result.status === 'rejected') throw result.reason
+}
+
 async function copyPackages(
   source: string, destination: string, descriptor: DesktopRuntimeDescriptor, packaged: string,
 ): Promise<void> {
   const replacements = source === packaged ? undefined : await signedReplacements(packaged, descriptor)
   // Electron 的 readFile 同时处理 ASAR 内的脚本和解包的原生文件。
-  const files = descriptor.files.values()
-  const workers = Array.from({ length: 16 }, async () => {
-    for (const file of files) {
-      const output = runtimePath(destination, file.path)
-      await mkdir(dirname(output), { recursive: true })
-      const signed = replacements?.get(file.path)
-      let body = await readFile(runtimePath(source, file.path))
-      if (signed !== undefined) {
-        if (body.length !== file.bytes || sha256(body) !== file.sha256) {
-          throw new HarnessError(`desktop keeper: corrupt native input ${file.path}`, 'DESKTOP_KEEPER_NATIVE_MISMATCH')
-        }
-        body = await readFile(runtimePath(packaged, signed.path))
+  await copyEntries(descriptor.files, async (file) => {
+    const output = runtimePath(destination, file.path)
+    await mkdir(dirname(output), { recursive: true })
+    const signed = replacements?.get(file.path)
+    let body = await readFile(runtimePath(source, file.path))
+    if (signed !== undefined) {
+      if (body.length !== file.bytes || sha256(body) !== file.sha256) {
+        throw new HarnessError(`desktop keeper: corrupt native input ${file.path}`, 'DESKTOP_KEEPER_NATIVE_MISMATCH')
       }
-      await writeFile(output, body, { flag: 'wx', mode: (signed ?? file).executable ? 0o500 : 0o400 })
+      body = await readFile(runtimePath(packaged, signed.path))
     }
+    const mode = (signed ?? file).executable ? 0o500 : 0o400
+    await writeFile(output, body, { flag: 'wx', mode: process.platform === 'win32' ? 0o600 : mode })
   })
-  for (const result of await Promise.allSettled(workers)) if (result.status === 'rejected') throw result.reason
   // 副本按安装包中的签后清单复验，不能用刚读到的原生文件自证完整。
   const snapshot = { ...descriptor, files: descriptor.files.map(file => replacements?.get(file.path) ?? file) }
-  await writeFile(join(destination, DESKTOP_RUNTIME_FILE), JSON.stringify(snapshot), { flag: 'wx', mode: 0o400 })
+  const mode = process.platform === 'win32' ? 0o600 : 0o400
+  await writeFile(join(destination, DESKTOP_RUNTIME_FILE), JSON.stringify(snapshot), { flag: 'wx', mode })
   await verifyDesktopRuntime(destination, descriptor.release.version)
   for (const file of DESKTOP_HOST_RUNTIME_FILES) await access(join(destination, 'node_modules', DESKTOP_HOST_PACKAGE, file))
 }
 
 async function copyPrimary(source: string, destination: string): Promise<void> {
-  // macOS 的 clonefile 支持独立写时复制；不使用硬链接或指向应用目录的绝对链接。
-  await run('/bin/cp', ['-cR', source, destination], { env: {}, timeout: 120_000 })
-  for (const entry of await readdir(destination, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory() || entry.isFile()) continue
+  // 不使用硬链接。AppImage 可能挂载为只读，副本目录必须允许回收。
+  const clone = process.platform === 'darwin'
+  if (clone) await run('/bin/cp', ['-cR', source, destination], { env: {}, timeout: 120_000 })
+  const directory = clone ? destination : source
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true })
+  if (!clone) {
+    await mkdir(destination, { mode: 0o700 })
+    await copyEntries(entries.filter(entry => entry.isDirectory()), async (entry) => {
+      await mkdir(join(destination, relative(source, entry.parentPath), entry.name), { recursive: true, mode: 0o700 })
+    })
+  }
+  await copyEntries(entries.filter(entry => !entry.isDirectory()), async (entry) => {
     const path = join(entry.parentPath, entry.name)
-    if (entry.isSymbolicLink() && entry.parentPath === join(destination, 'dependencies/python/bin')) {
+    if (entry.isFile()) {
+      if (!clone) await copyFile(path, join(destination, relative(source, path)), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+      return
+    }
+    if (process.platform !== 'win32' && entry.isSymbolicLink() && entry.parentPath === join(directory, 'dependencies/python/bin')
+      && (entry.name === 'python' || entry.name === 'python3')) {
       const target = await readlink(path)
-      if (/^python3\.\d+$/u.test(target) && (await lstat(join(entry.parentPath, target))).isFile()) continue
+      if (/^python3\.\d+$/u.test(target) && (await lstat(join(entry.parentPath, target))).isFile()) {
+        if (!clone) await symlink(target, join(destination, relative(source, path)))
+        return
+      }
     }
     throw new HarnessError(`desktop keeper: unsupported primary runtime entry ${path}`, 'DESKTOP_KEEPER_INVALID_ENTRY')
+  })
+}
+
+async function copyFrameAddons(resources: string, directory: string): Promise<string[]> {
+  if (process.platform === 'linux') return []
+  await mkdir(directory, { recursive: true })
+  const addons = ['frame-forwarding.node', 'shared-texture-hop.node']
+  for (const name of [...addons, 'frame-forwarding.json']) {
+    const source = join(resources, 'app.asar.unpacked/lib/native', `${process.platform}-${process.arch}`, name)
+    if (relative(source, await realpath(source)) !== '' || !(await lstat(source)).isFile()) {
+      throw new HarnessError(`desktop keeper: invalid addon ${source}`, 'DESKTOP_KEEPER_INVALID_ENTRY')
+    }
+    await copyFile(source, join(directory, name), constants.COPYFILE_EXCL)
   }
+  return addons.map(name => join(directory, name))
+}
+
+async function terminalAddons(runtimeRoot: string, descriptor: DesktopRuntimeDescriptor): Promise<string[]> {
+  const pty = 'node_modules/node-pty'
+  const built = `${pty}/build/Release`
+  const shipped = `${pty}/prebuilds/${process.platform}-${process.arch}`
+  const directory = process.platform === 'linux' && descriptor.files.some(file => file.path === `${built}/pty.node`) ? built : shipped
+  const addons = process.platform === 'win32' ? ['conpty.node', 'conpty_console_list.node'] : ['pty.node']
+  const required = [...addons]
+  if (process.platform === 'win32') required.push('conpty/conpty.dll', 'conpty/OpenConsole.exe')
+  if (process.platform === 'darwin') required.push('spawn-helper')
+  for (const name of required) {
+    const path = join(runtimeRoot, directory, name)
+    if (!(await lstat(path)).isFile()) throw new HarnessError(`desktop keeper: invalid terminal binary ${path}`, 'DESKTOP_KEEPER_INVALID_ENTRY')
+    if (name === 'spawn-helper') await access(path, constants.X_OK)
+  }
+  return addons.map(name => join(runtimeRoot, directory, name))
 }
 
 async function prepare(
@@ -190,36 +252,23 @@ async function prepare(
   const runtimeRoot = join(root, 'dsh')
   const execPath = join(primaryRuntime, NODE_PATH)
   const pnpm = join(primaryRuntime, 'dependencies/pnpm/bin/pnpm.mjs')
-  const native = join('lib', 'native', `${process.platform}-${process.arch}`)
-  const frameReceiverPath = join(root, native, 'frame-forwarding.node')
-  const hop = join(root, native, 'shared-texture-hop.node')
+  const native = join(root, 'lib/native', `${process.platform}-${process.arch}`)
+  const frameReceiverPath = join(native, 'frame-forwarding.node')
   await copyPrimary(join(resources, 'runtime/primary-runtime'), primaryRuntime)
   await access(pnpm)
   if (await digest(execPath) !== expectedHash) {
     throw new HarnessError('desktop keeper: bundled Node digest mismatch', 'DESKTOP_KEEPER_NODE_MISMATCH')
   }
-  await mkdir(dirname(frameReceiverPath), { recursive: true })
-  for (const path of [frameReceiverPath, join(root, native, 'frame-forwarding.json'), hop]) {
-    const source = join(resources, 'app.asar.unpacked', native, basename(path))
-    if (await realpath(source) !== source || !(await lstat(source)).isFile()) {
-      throw new HarnessError(`desktop keeper: invalid addon ${source}`, 'DESKTOP_KEEPER_INVALID_ENTRY')
-    }
-    await copyFile(source, path, constants.COPYFILE_EXCL)
-  }
+  if (process.platform !== 'win32') await access(execPath, constants.X_OK)
+  const frame = await copyFrameAddons(resources, native)
   await copyPackages(options.runtimeRoot, runtimeRoot, descriptor, join(options.resourcesPath, 'app.asar/dsh'))
-  const pty = join(runtimeRoot, 'node_modules/node-pty/prebuilds', `${process.platform}-${process.arch}`)
-  const addon = join(pty, 'pty.node')
-  const helper = join(pty, 'spawn-helper')
-  if (!(await lstat(addon)).isFile() || !(await lstat(helper)).isFile()) {
-    throw new HarnessError('desktop keeper: invalid terminal binaries', 'DESKTOP_KEEPER_INVALID_ENTRY')
-  }
-  await access(helper, constants.X_OK)
+  const terminal = await terminalAddons(runtimeRoot, descriptor)
   const { stdout } = await run(execPath, ['--expose-internals', '-e',
     'for (const path of process.argv.slice(1)) require(path);' +
     "process.stdout.write([process.versions.node, process.versions.modules, process.versions.napi, process.platform, process.arch].join(' '))",
-    frameReceiverPath, hop, addon,
-  ], { env: {}, cwd: root, timeout: 15_000 })
-  if (stdout !== `${NODE_VERSION} 137 10 darwin ${process.arch}`) {
+    ...frame, ...terminal,
+  ], { env: {}, cwd: root, windowsHide: true, timeout: 15_000 })
+  if (stdout !== `${NODE_VERSION} 137 10 ${process.platform} ${process.arch}`) {
     throw new HarnessError('desktop keeper: incompatible Node runtime', 'DESKTOP_KEEPER_INCOMPATIBLE_NODE')
   }
   // 从允许启动到登记子进程期间，准备者退出也不能证明目录闲置。无法登记时保留目录。
@@ -238,21 +287,25 @@ async function prepare(
         return () => false
       },
     },
-    dispose: () => rm(root, { recursive: true, force: true }),
+    dispose: () => rm(root, removeOptions),
   }
 }
 
 /**
- * 只为打包的 macOS arm64、x64 应用准备一次性快照。失败时不改变应用或活动更新目录。
+ * 为打包的 macOS、Windows 或 Linux 应用准备一次性快照。失败时不改变应用或活动更新目录。
  * @param options - Electron 的 resourcesPath、userData、已选定的运行目录和更新版本。
  * @returns 已验证的独立路径；返回 undefined 时必须使用原启动方式，禁止跨安装保活。
  */
 export async function materializeKeeperRuntime(options: RuntimeOptions): Promise<KeeperRuntime | undefined> {
-  if (process.platform !== 'darwin' || (process.arch !== 'arm64' && process.arch !== 'x64')) return undefined
-  const { resourcesPath, userDataPath, runtimeRoot, version } = options
-  if (![resourcesPath, userDataPath, runtimeRoot].every(isAbsolute) || !/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/u.test(version)) return undefined
+  if (process.platform !== 'darwin' && process.platform !== 'win32' && process.platform !== 'linux') return undefined
+  if (process.arch !== 'arm64' && process.arch !== 'x64') return undefined
+  const { resourcesPath, userDataPath, version } = options
+  if (![resourcesPath, userDataPath, options.runtimeRoot].every(isAbsolute)) return undefined
+  if (!/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/u.test(version)) return undefined
   const packaged = join(resourcesPath, 'app.asar/dsh')
-  if (runtimeRoot !== packaged && runtimeRoot !== join(userDataPath, 'runtime-updates', version)) return undefined
+  const update = join(userDataPath, 'runtime-updates', version)
+  const runtimeRoot = relative(packaged, options.runtimeRoot) === '' ? packaged : update
+  if (relative(runtimeRoot, options.runtimeRoot) !== '') return undefined
   let root: string | undefined
   try {
     const descriptor = readDesktopRuntime(runtimeRoot)
@@ -267,22 +320,26 @@ export async function materializeKeeperRuntime(options: RuntimeOptions): Promise
     const hash = (await readFile(join(packaged, NODE_DIGEST), 'utf8')).trim()
     if (!/^[a-f0-9]{64}$/u.test(hash)) return undefined
     const resources = await realpath(resourcesPath)
-    const bundle = dirname(dirname(resources))
+    const bundle = process.platform === 'darwin' ? dirname(dirname(resources)) : dirname(resources)
     if (!await ownedDirectory(userDataPath, 0o022)) return undefined
     const data = await realpath(userDataPath)
-    if (data === bundle || data.startsWith(bundle + sep)) return undefined
-    if (runtimeRoot !== packaged && await realpath(runtimeRoot) !== join(data, 'runtime-updates', version)) return undefined
-    if (await realpath(join(primary, NODE_PATH)) !== join(resources, 'runtime/primary-runtime', NODE_PATH)) return undefined
+    const fromBundle = relative(bundle, data)
+    if (!isAbsolute(fromBundle) && fromBundle !== '..' && !fromBundle.startsWith(`..${sep}`)) return undefined
+    if (runtimeRoot === update && relative(join(data, 'runtime-updates', version), await realpath(update)) !== '') return undefined
+    const node = join(resources, 'runtime/primary-runtime', NODE_PATH)
+    if (relative(node, await realpath(node)) !== '' || !(await lstat(node)).isFile()) return undefined
     const directory = join(data, 'keeper-runtimes')
     await mkdir(directory, { recursive: true, mode: 0o700 })
     if (!await ownedDirectory(directory, 0o077)) return undefined
-    await collectExitedKeeperRuntimes(userDataPath)
+    await collectExited(directory).catch((error: unknown) => {
+      console.warn('desktop keeper: old runtime cleanup failed', error)
+    })
     root = await mkdtemp(join(directory, `host-${version}-`))
     await writeFile(join(root, PREPARER), '', { flag: 'wx', mode: 0o600 })
-    return await prepare(options, root, descriptor, hash)
+    return await prepare({ ...options, runtimeRoot }, root, descriptor, hash)
   } catch (error) {
     console.warn('desktop keeper: using the installed runtime', error)
-    if (root !== undefined) await rm(root, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+    if (root !== undefined) await rm(root, removeOptions).catch((cleanupError: unknown) => {
       console.warn('desktop keeper: partial runtime cleanup failed', cleanupError)
     })
     return undefined

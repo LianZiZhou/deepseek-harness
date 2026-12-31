@@ -1,6 +1,6 @@
 /** 稳定的 Web 监听进程。只有当前代能接收连接及控制保留工作。 */
 
-import { fork, type ChildProcess } from 'node:child_process'
+import { fork, type ChildProcess, type ForkOptions, type SpawnOptions } from 'node:child_process'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createServer, type Socket } from 'node:net'
 import { z } from 'zod'
@@ -8,6 +8,7 @@ import { incompatibleHandoff, type HandoffFormats } from './host-handoff/formats
 import type { DesktopKeeperMessage } from './host-handoff/types.ts'
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.ts'
 import { WEB_HANDOFF_PROTOCOL, type WebParentMessage } from './web-supervisor-protocol.ts'
+import { listenForWebControl } from './web-supervisor-trigger.ts'
 
 const workerMessage = z.discriminatedUnion('type', [
   z.object({
@@ -48,9 +49,31 @@ const MAX_WAITING = 128
 const CONNECTION_TIMEOUT = 30_000
 const START_TIMEOUT = 60_000
 const DRAIN_TIMEOUT = 300_000
+/** 子进程退出后，等待其剩余输出的时间；它的后代可能仍持有同一管道。 */
+const OUTPUT_TIMEOUT = 1_000
 
 function log(message: string): void {
   process.stderr.write(`dsh web: ${message}\n`)
+}
+
+/**
+ * 启动一代子进程，使终端产生的信号只到达父进程。POSIX 使用独立会话；Windows 使用独立的隐藏控制台，
+ * 此时子进程不能继承任何标准流，所以由父进程转发输出，并独占标准输入。
+ */
+function forkWorker(platform: NodeJS.Platform, entry: string, args: string[], env: NodeJS.ProcessEnv): ChildProcess {
+  if (platform !== 'win32') return fork(entry, args, { env, detached: true })
+  const options: ForkOptions & Pick<SpawnOptions, 'windowsHide'> = {
+    env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  }
+  const child = fork(entry, args, options)
+  // Windows 的管道写入是同步的。必须持续读取，否则子进程会停住。
+  child.stdout?.on('data', (chunk: Buffer) => { process.stdout.write(chunk) })
+  child.stderr?.on('data', (chunk: Buffer) => { process.stderr.write(chunk) })
+  child.once('exit', () => {
+    const timer = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy() }, OUTPUT_TIMEOUT)
+    child.once('close', () => { clearTimeout(timer) })
+  })
+  return child
 }
 
 function stopChild(child: ChildProcess): Promise<void> {
@@ -67,9 +90,10 @@ function stopChild(child: ChildProcess): Promise<void> {
 
 /**
  * 使用启动本进程的 Node 参数和 CLI 入口逐代启动 Web，直到收到退出信号或失去唯一写入者。
+ * @param platform - 决定换代触发方式和子进程隔离方式的平台。
  * @returns 所有子进程退出且监听关闭后的 CLI 退出码。
  */
-export async function runWebSupervisor(): Promise<number> {
+export async function runWebSupervisor(platform: NodeJS.Platform = process.platform): Promise<number> {
   const entry = process.argv[1]
   const args = process.argv.slice(2)
   const env: NodeJS.ProcessEnv = { ...process.env, DSH_WEB_WORKER: '1' }
@@ -114,9 +138,8 @@ export async function runWebSupervisor(): Promise<number> {
     if (entry === undefined) throw new HarnessError('dsh web: missing CLI entry point', 'WEB_CLI_ENTRY_MISSING')
     let child: ChildProcess
     try {
-      // 子进程单独接收控制消息，终端广播的信号只由父进程处理。
       const argv = current === undefined ? args : [...args, '--no-open']
-      child = fork(entry, argv, { env, detached: process.platform !== 'win32' })
+      child = forkWorker(platform, entry, argv, env)
     } catch (error) {
       log(`cannot fork worker: ${String(error)}`)
       if (current === undefined) throw error
@@ -342,17 +365,13 @@ export async function runWebSupervisor(): Promise<number> {
   }
 
   function upgrade(): void {
-    if (phase.tag !== 'active') return
-    start(phase.current)
+    if (phase.tag === 'active') start(phase.current)
+    else if (phase.tag !== 'stopping') log(`upgrade request ignored while ${phase.tag}`)
   }
 
-  const interrupt = (): void => { stop(130) }
-  const terminate = (): void => { stop(0) }
   server.on('error', (error) => { bindError(error.message) })
   start()
-  process.on('SIGHUP', upgrade)
-  process.on('SIGINT', interrupt)
-  process.on('SIGTERM', terminate)
+  const closeControl = listenForWebControl(platform, { upgrade, stop, log })
   try {
     const code = await stopped.promise
     // 监听句柄在 close 时停止接收连接。崩溃的子进程无法回报转交过的套接字计数，不能再等 close 回调。
@@ -363,8 +382,6 @@ export async function runWebSupervisor(): Promise<number> {
     await Promise.all([...children].map(shutdown))
     return code
   } finally {
-    process.off('SIGHUP', upgrade)
-    process.off('SIGINT', interrupt)
-    process.off('SIGTERM', terminate)
+    closeControl()
   }
 }

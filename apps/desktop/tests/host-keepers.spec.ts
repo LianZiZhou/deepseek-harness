@@ -1,10 +1,11 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DesktopHostKeepers } from '../src/host-keepers.ts'
 import type { DesktopHostChild } from '../src/host-process.ts'
 import { KeeperRecords } from '../src/keeper-bridge.ts'
+import { privateKeeperDirectory } from './fixtures/keeper-directory.ts'
 
 /** One Host process as Main sees it. */
 class FakeHost {
@@ -120,11 +121,11 @@ describe('Host processes kept across restarts', () => {
   })
 })
 
-describe('handing keepers over to a replaced application', () => {
+describe('handing keepers over to a replaced application', { timeout: 30_000 }, () => {
   it('refuses when a keeper depends on the installation or no record directory exists', async () => {
     expect(keepers.canPrepareInstall).toBe(false)
     await expect(keepers.prepareInstall()).rejects.toThrow('cannot outlive')
-    keepers = new DesktopHostKeepers({ directory: '/unused', leaseMs: 1_000 })
+    keepers = new DesktopHostKeepers({ directory: join(tmpdir(), 'unused'), leaseMs: 1_000 })
     expect(keepers.canPrepareInstall).toBe(true)
     const dependent = new FakeHost(keepers).keep('units')
     expect(keepers.canPrepareInstall).toBe(false)
@@ -133,7 +134,7 @@ describe('handing keepers over to a replaced application', () => {
   })
 
   it('passes the formats on without a keeper', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-keepers-'))
+    const directory = await privateKeeperDirectory()
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     const bridge = { directory, leaseMs: 1_000 }
     expect(await new DesktopHostKeepers(bridge).prepareInstall({ sessions: 2 })).toEqual({ keepers: 0 })
@@ -142,7 +143,7 @@ describe('handing keepers over to a replaced application', () => {
   })
 
   it.each(['stop', 'abortInstall'] as const)('leaves no handoff when %s interrupts the record write', async (action) => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-keepers-'))
+    const directory = await privateKeeperDirectory()
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     const bridge = { directory, leaseMs: 1_000 }
     keepers = new DesktopHostKeepers(bridge)
@@ -174,7 +175,7 @@ describe('handing keepers over to a replaced application', () => {
   })
 
   it('withdraws every keeper when one refuses or does not answer, and still owns them', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-keepers-'))
+    const directory = await privateKeeperDirectory()
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     keepers = new DesktopHostKeepers({ directory, leaseMs: 1_000 })
     const [willing, other] = [new FakeHost(keepers).keep('a', true), new FakeHost(keepers).keep('b', true)]

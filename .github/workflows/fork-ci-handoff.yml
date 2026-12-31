@@ -1,0 +1,82 @@
+name: Fork CI · Host handoff
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/fork-ci-handoff.yml
+      - .github/fork-release/package.py
+      - .github/fork-release/release.py
+      - apps/cli/src/host-handoff/**
+      - apps/cli/src/web-*.ts
+      - apps/desktop-host/src/index.ts
+      - apps/desktop-host/src/keeper-bridge.ts
+      - apps/desktop/src/keeper-*.ts
+      - apps/desktop/src/host-*.ts
+      - apps/desktop/src/main.ts
+      - apps/desktop/src/update-coordinator.ts
+      - apps/desktop/src/update-idle.ts
+      - apps/desktop/scripts/*handoff*.ts
+      - apps/desktop/tests/*handoff*.ts
+      - apps/desktop/tests/*keeper*.ts
+      - apps/desktop/tests/fixtures/keeper-*.ts
+      - apps/desktop/tests/fixtures/platform-handoff*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-handoff-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+  DSH_TYPESCRIPT_COMPILER: typescript7
+
+jobs:
+  handoff:
+    if: github.repository == 'LianZiZhou/deepseek-harness'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux Node and process handoff in Docker
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --init -e DSH_TELEMETRY_DISABLED -e DSH_TYPESCRIPT_COMPILER \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/src" -w /src \
+            node:24.22.3-bookworm bash -ec '
+              git config --global --add safe.directory /src
+              corepack enable
+              pnpm install --frozen-lockfile
+              pnpm run build:artifacts
+              pnpm exec vitest run --config vitest.expected.config.ts apps/cli/tests/profiles/web/tests/hot-handoff.expected.e2e.ts
+              pnpm exec vitest run apps/desktop/tests/keeper-runtime.spec.ts apps/desktop/tests/keeper-bridge.spec.ts apps/desktop/tests/host-keepers.spec.ts
+              pnpm exec vitest run --config vitest.e2e.config.ts --retry=0 apps/desktop/tests/platform-handoff.e2e.ts apps/cli/tests/profiles/web/tests/process-handoff.e2e.ts
+            '
+      - uses: pnpm/action-setup@v5.0.0
+        if: runner.os != 'Linux'
+      - uses: actions/setup-node@v7.0.0
+        if: runner.os != 'Linux'
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - if: runner.os != 'Linux'
+        run: pnpm install --frozen-lockfile
+      - if: runner.os != 'Linux'
+        run: pnpm run build:artifacts
+      - if: runner.os != 'Linux'
+        run: pnpm --dir apps/desktop run build:native
+      - if: runner.os != 'Linux'
+        run: pnpm exec vitest run apps/desktop/tests/keeper-runtime.spec.ts apps/desktop/tests/keeper-bridge.spec.ts apps/desktop/tests/host-keepers.spec.ts
+      - if: runner.os != 'Linux'
+        run: pnpm exec vitest run --config vitest.e2e.config.ts --retry=0 apps/desktop/tests/platform-handoff.e2e.ts
+      - name: Check the live Web supervisor and application login
+        if: runner.os != 'Linux'
+        run: pnpm exec vitest run --config vitest.expected.config.ts apps/cli/tests/profiles/web/tests/hot-handoff.expected.e2e.ts

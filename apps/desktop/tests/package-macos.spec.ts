@@ -2,11 +2,9 @@
 
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { existsSync, type WriteStream } from 'node:fs'
-import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { finished } from 'node:stream/promises'
 import { dump, load } from 'js-yaml'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -16,12 +14,8 @@ import {
 } from '../scripts/package-macos.ts'
 import { desktopElectronBuilderArguments, resolveDesktopPackageTarget } from '../scripts/package-target.ts'
 import { writeMacOSAppUpdateConfig } from '../scripts/macos-app-update-config.mjs'
-import { writeHandoffFormats } from '../scripts/handoff-metadata.ts'
+import { writeAppArchive, type PackagedHost } from './package-app-fixture.ts'
 
-const require = createRequire(import.meta.url)
-const { createPackageWithOptions } = createRequire(require.resolve('app-builder-lib/package.json'))('@electron/asar') as {
-  createPackageWithOptions: (source: string, destination: string, options: object) => Promise<WriteStream>
-}
 const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
 const formatsModule = `export const HANDOFF_FORMATS = ${JSON.stringify(formats)}\n`
 
@@ -38,34 +32,13 @@ function barrier() {
   return { promise, release }
 }
 
-/** 省略 host 时，包内是早于交接协议的 Host。 */
-interface PackagedHost { readonly version?: string; readonly host?: string; readonly record?: string | null }
-
-async function writeAppArchive(root: string, appPath: string, { version = '1.2.3-alpha.1', host, record }: PackagedHost): Promise<void> {
-  const source = join(root, 'archive-source')
-  const dsh = join(source, 'dsh')
-  const cli = join(dsh, 'node_modules', '@deepseek-ai', 'dsh')
-  await mkdir(join(cli, 'lib'), { recursive: true })
-  await writeFile(join(source, 'package.json'), JSON.stringify({ version }))
-  await writeFile(join(dsh, 'package.json'), '{}')
-  await writeFile(join(cli, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', type: 'module',
-    exports: host === undefined ? {} : { './host-handoff/formats': './lib/host-handoff-formats.js' } }))
-  if (host !== undefined) {
-    await writeFile(join(cli, 'lib', 'host-handoff-formats.js'), host)
-    if (record === undefined) await writeHandoffFormats(dsh)
-  }
-  if (typeof record === 'string') await writeFile(join(dsh, 'handoff-formats.json'), record)
-  await finished(await createPackageWithOptions(source, join(appPath, 'Contents', 'Resources', 'app.asar'), {}))
-  await rm(source, { recursive: true })
-}
-
 async function fixture(arch: 'arm64' | 'x64' = 'arm64', packaged: PackagedHost = { host: formatsModule }) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-parallel-notarization-'))
   const artifactsRoot = join(root, 'artifacts')
   const appPath = join(artifactsRoot, arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
   await mkdir(join(appPath, 'Contents', 'Resources'), { recursive: true })
   await writeFile(join(appPath, 'payload'), 'signed content')
-  await writeAppArchive(root, appPath, packaged)
+  await writeAppArchive(root, join(appPath, 'Contents', 'Resources'), packaged)
   await writeMacOSAppUpdateConfig(join(appPath, 'Contents', 'Resources'), {
     publicUrl: `https://desktop-updates.example.com/dsh-desk/0123456789abcdef0123456789abcdef/feeds/mac-${arch}/`,
   }, 'deepseek-harness-updater')

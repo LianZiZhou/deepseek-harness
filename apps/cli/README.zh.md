@@ -27,7 +27,7 @@ dsh --profile web --help            # the web app's flags, not the launcher's
 dsh --help                          # the launcher's own help
 ```
 
-在支持 `SIGHUP` 的系统上，[Web Host 交接](reference/README.zh.md#web-host-handoff)可以在 Web profile 重启期间保留监听端口。启动父进程时设置 `DSH_WEB_HOT_UPGRADE=1` 即可启用。
+[Web Host 交接](reference/README.zh.md#web-host-handoff)可以在 Web profile 重启期间保留监听端口。启动父进程时设置 `DSH_WEB_HOT_UPGRADE=1` 即可启用。
 
 <a id="profiles"></a>
 ## Profile

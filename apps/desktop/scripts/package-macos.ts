@@ -126,7 +126,7 @@ export async function packageMacOSArtifacts(
       }
     }
     await declareDesktopHandoff(join(zipOutput, metadata), join(zipOutput, `${base}.zip`), version,
-      await readHandoffFormats(zipApp, version))
+      await readHandoffFormats(join(zipApp, 'Contents', 'Resources'), version))
     for (const [output, filename] of artifacts) {
       await rename(join(output, filename), join(artifactsRoot, filename))
     }
