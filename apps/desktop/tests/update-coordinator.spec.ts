@@ -47,7 +47,10 @@ describe('desktop release metadata', () => {
 })
 
 const coordinators: InstanceType<typeof DesktopUpdateCoordinator>[] = []
-afterEach(() => { for (const item of coordinators.splice(0)) item.dispose() })
+afterEach(() => {
+  for (const item of coordinators.splice(0)) item.dispose()
+  vi.restoreAllMocks()
+})
 
 function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version = '1.1.0-alpha.1', discard?: (updater: AppUpdater) => Promise<void>) {
   const events = new EventEmitter()
@@ -75,7 +78,25 @@ function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version 
 }
 
 describe('desktop update coordinator', () => {
-  it.each(['same', 'legacy', 'other-zip', 'changed-formats', 'unknown-field', 'uncertified'])('checks both ZIP declarations before retaining work: %s', async (kind) => {
+  it.each([
+    ['darwin', 'signed.zip', true], ['darwin', 'signed.dmg', false], ['darwin', 'setup.exe', false],
+    ['win32', 'https://updates.example.com/setup.exe', true], ['win32', 'signed.zip', false],
+    ['linux', 'dsh.AppImage', true], ['linux', 'dsh.deb', false], ['linux', 'setup.exe', false], ['freebsd', 'dsh.AppImage', false],
+  ] as const)('accepts only the installer that %s runs: %s', async (platform, url, accepted) => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+    const f = fixture()
+    const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
+    const file = { url, sha512: 'A'.repeat(86) + '==' }
+    const info = { version: '1.1.0-rc.2', desktopHandoff: 1, desktopHandoffFormats: formats, files: [file] }
+    f.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: info })
+    f.downloadUpdate.mockImplementation(async () => { f.events.emit('update-downloaded', info); return ['verified-package'] })
+    await f.coordinator.check()
+    await expect(f.coordinator.download('core', info.version)).resolves.toMatchObject({ phase: 'ready' })
+    expect(f.coordinator.installerHandoff).toEqual(accepted ? formats : undefined)
+  })
+
+  it.each(['same', 'legacy', 'other-zip', 'two-files', 'changed-formats', 'unknown-field', 'uncertified'])('checks both ZIP declarations before retaining work: %s', async (kind) => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
     const f = fixture()
     const version = '1.1.0-rc.2'
     const formats = { protocol: 1, keptWork: 1, parkedSessions: 1, sessionFormat: 4 }
@@ -85,6 +106,7 @@ describe('desktop update coordinator', () => {
     f.downloadUpdate.mockImplementationOnce(async () => {
       f.events.emit('update-downloaded', { ...info, ...kind === 'legacy' ? { desktopHandoff: undefined } : {},
         ...kind === 'other-zip' ? { files: [archive('B')] } : {},
+        ...kind === 'two-files' ? { files: [archive('A'), archive('B')] } : {},
         ...kind === 'changed-formats' ? { desktopHandoffFormats: { ...formats, sessionFormat: 5 } } : {},
         ...kind === 'unknown-field' ? { desktopHandoffFormats: { ...formats, other: 1 } } : {},
       })

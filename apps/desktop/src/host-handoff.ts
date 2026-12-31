@@ -29,15 +29,24 @@ export function compatibleDesktopHandoff(current?: DesktopHandoffFormats, next?:
 
 const installer = z.object({
   version: z.string(), desktopHandoff: z.literal(1), desktopHandoffFormats: formats,
-  files: z.tuple([z.object({ url: z.string().regex(/\.zip$/iu), sha512: z.string().regex(/^[A-Za-z0-9+/]{86}==$/u) })]),
+  files: z.tuple([z.object({ url: z.string(), sha512: z.string().regex(/^[A-Za-z0-9+/]{86}==$/u) })]),
 })
+
+/** 各平台的 electron-updater 实际安装的文件类型。 */
+const INSTALLER_EXTENSIONS: Partial<Record<NodeJS.Platform, string>> = { darwin: '.zip', win32: '.exe', linux: '.AppImage' }
 
 /**
  * @param info - 检查或下载完成时 electron-updater 返回的更新信息。
- * @returns 只有唯一的 macOS ZIP 可据其摘要核对两次事件是否指向同一安装包。
+ * @param platform - 运行应用的平台，决定可接受的安装包类型。
+ * @returns 只有当前平台的唯一安装包可据其摘要核对两次事件是否指向同一文件。
  */
-export function desktopInstallerHandoff(info: unknown): { version: string; formats: DesktopHandoffFormats; sha512: string } | undefined {
+export function desktopInstallerHandoff(
+  info: unknown, platform: NodeJS.Platform,
+): { version: string; formats: DesktopHandoffFormats; sha512: string } | undefined {
+  const extension = INSTALLER_EXTENSIONS[platform]
   const parsed = installer.safeParse(info).data
-  if (parsed === undefined) return undefined
-  return { version: parsed.version, formats: parsed.desktopHandoffFormats, sha512: parsed.files[0].sha512 }
+  if (extension === undefined || parsed === undefined) return undefined
+  const [file] = parsed.files
+  if (!file.url.toLowerCase().endsWith(extension.toLowerCase())) return undefined
+  return { version: parsed.version, formats: parsed.desktopHandoffFormats, sha512: file.sha512 }
 }

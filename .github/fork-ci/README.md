@@ -6,6 +6,7 @@ Fork 自己的工作流都叫 `fork-*.yml`，名称以类别开头，在 Actions
 | --- | --- | --- | --- |
 | Fork CI | [Fork CI](../workflows/fork-ci.yml) | PR、默认分支推送、每天 | 类型检查、lint、构建、静态检查、单元测试、Python SDK 测试 |
 | Fork CI | [macOS helper](../workflows/fork-macos-helper-check.yml) | 改到 Computer Use 原生代码的 PR | 编译发布用的 macOS helper |
+| Fork CI | [Host 交接](../workflows/fork-ci-handoff.yml) | 改动进程交接与安装兼容性的 PR | 在 Linux Docker 和原生 Windows、macOS 验证保留进程、终端与退出清理，不安装应用或使用签名凭据 |
 | Fork CI | [Python runtime](../workflows/fork-ci-python-runtime.yml) | 改到构建脚本的 PR、每天 | 构建 Python SDK 的可执行文件并测试安装后的 wheel，约 25 分钟 |
 | Fork CI | [failure triage](../workflows/fork-ci-triage.yml) | 定时任务失败后 | [启动一次诊断](../fork-ci-triage/README.md) |
 | Fork Sync | [upstream](../workflows/fork-upstream-sync.yml)、[upstream recovery](../workflows/fork-upstream-catchup.yml) | 每小时、手动 | [合并上游](../fork-sync/README.md) |

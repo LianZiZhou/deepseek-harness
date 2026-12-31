@@ -28,8 +28,9 @@ VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+
 DESKTOP = {"linux-x64": "AppImage", "win-x64": "exe", "mac-arm64": "dmg"}
 MAC_ZIP = "dsh-desktop-mac-arm64.zip"
 APPIMAGE = "dsh-desktop-linux-x64.AppImage"
-# 签名任务为 MAC_ZIP 核对过的更新元数据；支持工作交接的构建会在其中声明格式。
-MAC_UPDATE = "dsh-desktop-mac-arm64-update.json"
+# 构建或签名任务为更新文件核对过的元数据；支持工作交接的构建会在其中声明格式。
+UPDATES = {target: f"dsh-desktop-{target}-update.json" for target in DESKTOP}
+MAC_UPDATE = UPDATES["mac-arm64"]
 SIGNED_MAC = {"dsh-desktop-mac-arm64.dmg", MAC_ZIP, MAC_ZIP + ".blockmap", MAC_UPDATE}
 HANDOFF_FIELDS = ("desktopHandoff", "desktopHandoffFormats")
 CLI = {"linux-x64": "tar.gz", "win-x64": "zip", "mac-arm64": "tar.gz"}
@@ -337,7 +338,7 @@ def runtime_assets():
 
 def asset_names():
     return {f"dsh-{product}-{target}.{ext}" for product, formats in (("desktop", DESKTOP), ("cli", CLI))
-            for target, ext in formats.items()} | SIGNED_MAC | runtime_assets()
+            for target, ext in formats.items()} | set(UPDATES.values()) | SIGNED_MAC | runtime_assets()
 
 
 def signing_digests(directory):
@@ -367,13 +368,13 @@ def embedded_blockmap_size(path):
     return length
 
 
-def mac_handoff(item, path, archive):
-    """核对签名任务的元数据描述的正是此 ZIP，返回其中的交接字段；不支持交接的构建返回空字典。"""
+def update_handoff(item, path, payload):
+    """核对元数据描述的正是此更新文件，返回其中的交接字段；不支持交接的构建返回空字典。"""
     data = json.loads(path.read_bytes())
     files = data.get("files") if isinstance(data, dict) else None
     if (not isinstance(files, list) or len(files) != 1 or data.get("version") != item["version"]
-            or files[0].get("size") != archive["size"] or files[0].get("sha512") != archive["sha512"]):
-        raise ValueError(f"{path.name} does not describe this release's {archive['name']}")
+            or files[0].get("size") != payload["size"] or files[0].get("sha512") != payload["sha512"]):
+        raise ValueError(f"{path.name} does not describe this release's {payload['name']}")
     fields = {name: data[name] for name in HANDOFF_FIELDS if name in data}
     if not fields:
         return {}
@@ -426,9 +427,10 @@ def distribution_manifest(item, paths, signed_digests):
             # AppImageUpdater reads the new blockmap from this many bytes before the file's 4-byte length trailer.
             asset["blockMapSize"] = embedded_blockmap_size(path)
         assets.append(asset)
-    if MAC_UPDATE in paths:
-        archive, = (a for a in assets if a["name"] == MAC_ZIP)
-        archive |= mac_handoff(item, paths[MAC_UPDATE], archive)
+    for target, name, _ in FEED_PAYLOADS:
+        if UPDATES[target] in paths:
+            payload, = (a for a in assets if a["name"] == name)
+            payload |= update_handoff(item, paths[UPDATES[target]], payload)
     return {"schemaVersion": 1, **item, "assets": assets, "runtime": runtime_keys(item, paths, assets)}
 
 

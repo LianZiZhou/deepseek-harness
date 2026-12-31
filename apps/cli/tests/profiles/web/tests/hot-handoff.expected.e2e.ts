@@ -25,8 +25,7 @@ async function login(url: URL, signal: AbortSignal) {
   }
 }
 
-// Windows 没有 POSIX 的 SIGHUP 换代语义。
-it.skipIf(process.platform === 'win32')('keeps the login, Session and task across two Web handoffs and a rejected candidate', async (test) => {
+it('keeps the login, Session and task across two Web handoffs and a rejected candidate', async (test) => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-web-hot-handoff-'))
   test.onTestFinished(() => rm(root, { recursive: true, force: true }))
   const patch = join(root, 'handoff.patch.yml')

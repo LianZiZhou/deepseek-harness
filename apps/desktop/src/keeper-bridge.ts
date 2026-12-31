@@ -1,7 +1,7 @@
 /** 整包安装期间保存 keeper 的私有端点，并让新的 Main 重新连接它们。 */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { lstat, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rm } from 'node:fs/promises'
 import { connect, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -10,6 +10,7 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import type { DesktopHostChild, DesktopOwnedChild } from './host-process.ts'
+import { ownedDirectory } from './keeper-runtime-directory.ts'
 
 /** 连接和双向认证的总时限；keeper 只在内存中计算摘要。 */
 const CLAIM_MS = 10_000
@@ -20,6 +21,7 @@ const offerFields = { id: z.string().regex(/^[0-9a-f]{32}$/u), token: digest }
 const offerSchema = z.strictObject({ ...offerFields, pid: z.int().positive().max(0x7fffffff).optional() })
 const recordSchema = z.strictObject({
   version: z.literal(1),
+  platform: z.enum(['darwin', 'linux', 'win32']).optional(),
   formats: z.unknown().optional(),
   keepers: z.array(z.strictObject({
     units: z.unknown(),
@@ -32,7 +34,7 @@ const recordSchema = z.strictObject({
 export type KeeperOffer = z.infer<typeof offerSchema>
 
 /** 写给新 Main 的移交记录。 */
-export type KeeperRecord = Omit<z.infer<typeof recordSchema>, 'version'>
+export type KeeperRecord = Omit<z.infer<typeof recordSchema>, 'version' | 'platform'>
 
 /** keeper 对移交请求的回答。 */
 export const keeperReplySchema = z.discriminatedUnion('type', [
@@ -44,14 +46,10 @@ export const keeperReplySchema = z.discriminatedUnion('type', [
 /** 校验后的 {@link keeperReplySchema}。 */
 export type KeeperReply = z.infer<typeof keeperReplySchema>
 
-/** 拒绝其他用户可写入或读取的路径；Windows 上由用户目录和命名管道的访问控制负责。 */
+/** 拒绝链接和其他普通用户能访问的路径；Windows 检查所有者和 ACL。 */
 async function requirePrivate(path: string, kind: 'file' | 'directory'): Promise<void> {
-  const info = await lstat(path)
-  if (kind === 'file' ? !info.isFile() : !info.isDirectory()) {
-    throw new HarnessError(`desktop keeper: ${path} is not a ${kind}`, 'KEEPER_PATH_INVALID')
-  }
-  if (process.platform !== 'win32' && (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)) {
-    throw new HarnessError(`desktop keeper: ${path} is accessible to other users`, 'KEEPER_PATH_NOT_PRIVATE')
+  if (!await ownedDirectory(path, 0o077, kind)) {
+    throw new HarnessError(`desktop keeper: ${path} is not a private ${kind}`, 'KEEPER_PATH_NOT_PRIVATE')
   }
 }
 
@@ -60,27 +58,42 @@ export class KeeperRecords {
   private readonly file: string
 
   /** @param directory - 应用独占的用户数据目录。 */
-  constructor(directory: string) { this.file = join(directory, 'keepers.json') }
+  constructor(private readonly directory: string) { this.file = join(directory, 'keepers.json') }
 
   /**
    * 替换移交记录。
    * @param record - 保留的工作和端点；包含密钥，只允许当前用户读取。
    */
   async save(record: KeeperRecord): Promise<void> {
-    await writeFileAtomic(this.file, JSON.stringify({ version: 1, ...record }), { mode: 0o600, dirMode: 0o700 })
+    await mkdir(this.directory, { recursive: true, mode: 0o700 })
+    await requirePrivate(this.directory, 'directory')
+    const content = JSON.stringify({ version: 1, platform: process.platform, ...record })
+    await writeFileAtomic(this.file, content, { mode: 0o600, dirMode: 0o700 })
   }
 
   /**
-   * 读取上一个 Main 留下的记录。
+   * 只读取当前平台的移交记录；没有平台字段的记录仅适用于 macOS。
    * @returns 没有记录时为 undefined；记录不可信或格式未知时 reject。
    */
   async load(): Promise<KeeperRecord | undefined> {
-    try { await requirePrivate(this.file, 'file') }
+    // 正常启动没有记录，不必查询 Windows ACL。
+    try { await lstat(this.file) }
     catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
       throw error
     }
-    const { version: _version, ...record } = recordSchema.parse(JSON.parse(await readFile(this.file, 'utf8')))
+    await Promise.all([requirePrivate(this.directory, 'directory'), requirePrivate(this.file, 'file')])
+    const text = await readFile(this.file, 'utf8')
+    let parsed: z.infer<typeof recordSchema>
+    try { parsed = recordSchema.parse(JSON.parse(text)) }
+    catch (_invalid) {
+      // 解析错误可能包含密钥片段，不写入日志。
+      throw new HarnessError('desktop keeper: invalid handoff record', 'KEEPER_RECORD_INVALID')
+    }
+    const { version: _version, platform = 'darwin', ...record } = parsed
+    if (platform !== process.platform) {
+      throw new HarnessError('desktop keeper: handoff is for another platform', 'KEEPER_RECORD_PLATFORM')
+    }
     return record
   }
 

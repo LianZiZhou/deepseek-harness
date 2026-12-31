@@ -14,11 +14,11 @@ const DETACH_MS = 10_000
 
 /** 跨整包安装保留工作所需的设置。 */
 export interface DesktopKeeperBridgeOptions {
-  /** 应用独占的用户数据目录，保存移交记录。 */
+  /** 移交记录的专用目录。缺失时创建；已存在时必须归当前用户独占，不能是链接。 */
   readonly directory: string
   /** 旧 Main 退出后 keeper 等待新 Main 的毫秒数，最多一小时；超过后它结束所有工作。 */
   readonly leaseMs: number
-  /** 每个重连进程确认退出后调用一次；未提供回调或缺少进程号时，旧副本留待启动时清理。 */
+  /** 每个重连进程确认退出后调用一次；省略时只等待退出，缺少进程号时无法等待。旧副本可在启动时清理。 */
   readonly onReconnectedExit?: (pid: number) => void | Promise<void>
 }
 
@@ -33,8 +33,8 @@ export interface DesktopKeeperRestoration {
 }
 
 interface Handoff {
-  /** 先等上一次撤回结束，再等本次记录落盘。 */
-  write: Promise<void>
+  /** 先等上一次撤回结束，再等本次记录落盘。只删除本次成功写入的记录。 */
+  write: Promise<boolean>
   /** 一旦开始撤回，不再保存记录或确认移交。 */
   withdrawal?: Promise<void>
 }
@@ -130,7 +130,7 @@ export class DesktopHostKeepers {
     if (bridge === undefined || records === undefined || !this.canPrepareInstall) {
       throw new HarnessError('desktop keeper: kept work cannot outlive this installation', 'KEEPER_HANDOFF_UNSUPPORTED')
     }
-    const handoff: Handoff = { write: this.abortInstall() }
+    const handoff: Handoff = { write: this.abortInstall().then(() => false) }
     this.handoff = handoff
     const checkActive = (): void => {
       if (handoff.withdrawal !== undefined) {
@@ -148,7 +148,8 @@ export class DesktopHostKeepers {
       checkActive()
       // 没有 keeper 时，新 Main 仍需用 formats 判断能否继续已保存的会话。
       if (entries.length > 0 || formats !== undefined) {
-        handoff.write = records.save({ formats, keepers: entries.map(({ keeper: { units }, offer }) => ({ units, offer })) })
+        const keepers = entries.map(({ keeper: { units }, offer }) => ({ units, offer }))
+        handoff.write = records.save({ formats, keepers }).then(() => true)
         await handoff.write
         checkActive()
       }
@@ -184,8 +185,8 @@ export class DesktopHostKeepers {
       if (child.connected) child.send({ type: 'keeper-detach-abort' }, () => { /* 写入失败表示进程正在结束。 */ })
     }
     // 保存错误由 prepareInstall 报告；撤回只需等原子替换结束，再删除记录。
-    await Promise.allSettled([handoff.write])
-    await this.records?.remove()
+    const [write] = await Promise.allSettled([handoff.write])
+    if (write.status === 'fulfilled' && write.value) await this.records?.remove()
   }
 
   /**
@@ -201,7 +202,8 @@ export class DesktopHostKeepers {
     let record: Awaited<ReturnType<KeeperRecords['load']>>
     try { record = await records.load() }
     catch (error) { console.error('desktop keeper: the handoff record cannot be read', error) }
-    const results = await Promise.all((record?.keepers ?? []).map(async ({ units, offer }) => {
+    if (record === undefined) return { restored: 0, lost: 0 }
+    const results = await Promise.all(record.keepers.map(async ({ units, offer }) => {
       if (offer === undefined) return { units }
       try { return { units, keeper: await reconnectKeeper(offer) } }
       catch (error) {
@@ -219,11 +221,11 @@ export class DesktopHostKeepers {
       this.keep(keeper, units, true)
       const { pid } = keeper.child
       const reclaim = this.bridge?.onReconnectedExit
-      if (pid !== undefined && reclaim !== undefined) {
+      if (pid !== undefined) {
         // 断开连接时立即告知 Host 工作已丢失，副本必须等进程退出后再回收。
         const cleanup = keeper.exited.then(async () => {
           await waitForKeeperExit(pid)
-          await reclaim(pid)
+          await reclaim?.(pid)
         }).catch((error: unknown) => { console.warn('desktop keeper: old runtime cleanup failed', error) })
         this.reclaiming.add(cleanup)
         void cleanup.then(() => { this.reclaiming.delete(cleanup) })
@@ -232,7 +234,7 @@ export class DesktopHostKeepers {
     }
     // 密钥已经使用。此前异常退出时，下次启动会把这些工作报告为丢失。
     await records.remove()
-    return { restored, lost: results.length - restored, ...record?.formats === undefined ? {} : { formats: record.formats } }
+    return { restored, lost: results.length - restored, ...record.formats === undefined ? {} : { formats: record.formats } }
   }
 
   /**

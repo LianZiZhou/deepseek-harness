@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { IpcMainInvokeEvent } from 'electron'
 import { join, win32 } from 'node:path'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { platform as hostPlatform, tmpdir } from 'node:os'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import { DESKTOP_IPC, type DesktopUpdateKind, type DesktopUpdatePresentation, type DesktopUpdateState } from '../src/ipc.ts'
 import { WELCOME_IPC } from '../src/welcome-api.ts'
@@ -3290,6 +3290,7 @@ describe('desktop main startup', () => {
     })
     const restarted = harness.nextHostStart()
     harness.publishUpdate({ phase: 'error', version: '1.0.1-nightly.1', failedOperation: 'install', message: 'Installer failed' })
+    await vi.advanceTimersByTimeAsync(0)
     await restarted
     harness.hosts[1]!.ready.resolve()
     await harness.dialogShown.promise
@@ -3491,8 +3492,16 @@ describe('desktop main startup', () => {
       await harness.quitCompleted.promise
     })
 
-    function enableMacHandoff() {
-      vi.stubGlobal('process', { ...process, platform: 'darwin', arch: 'arm64' })
+    const handoffPlatforms = ['darwin', 'win32', 'linux'] as const
+
+    async function enableHandoff(platform: typeof handoffPlatforms[number] = 'darwin') {
+      // 只模拟安装器时，本机的临时目录不具备目标系统的权限模型。
+      if (platform !== hostPlatform()) {
+        vi.spyOn(await import('../src/keeper-runtime-directory.ts'), 'ownedDirectory').mockResolvedValue(true)
+      }
+      vi.stubGlobal('process', { ...process, platform, arch: platform === 'darwin' ? 'arm64' : 'x64' })
+      vi.stubEnv('APPIMAGE', platform === 'linux' ? '/tmp/dsh.AppImage' : undefined)
+      vi.spyOn(await import('../src/linux-appimage-entry.ts'), 'installLinuxAppImageEntry').mockResolvedValue(undefined)
       harness.installerHandoff = harness.formats
       const runtime = {
         execPath: 'standalone-node', runtimeRoot: 'private-runtime', appPath: 'native-root', primaryRuntime: 'primary',
@@ -3503,12 +3512,15 @@ describe('desktop main startup', () => {
       return runtime
     }
 
-    it('uses the independent Host, parks work before installation, and withdraws handoff before recovery', async () => {
-      const runtime = enableMacHandoff()
+    it.each(handoffPlatforms)('uses the independent Host on %s, parks work before installation, and withdraws handoff before recovery', async (platform) => {
+      const runtime = await enableHandoff(platform)
       const { DesktopHostKeepers } = await import('../src/host-keepers.ts')
       const prepare = vi.spyOn(DesktopHostKeepers.prototype, 'prepareInstall').mockResolvedValue({ keepers: 1 })
       const abort = vi.spyOn(DesktopHostKeepers.prototype, 'abortInstall')
       const host = await readyFork({ corePolicy: 'automatic' })
+      expect(harness.materialize).toHaveBeenCalledExactlyOnceWith({ resourcesPath: 'desktop-test-resources',
+        userDataPath: harness.app.getPath('userData'), runtimeRoot: join('desktop-test-app', 'dsh'), version: '1.0.0' })
+      expect(harness.probe).toHaveBeenCalledWith(runtime.execPath, runtime.runtimeRoot)
       expect(host).toMatchObject({ node: runtime.execPath, runtime: runtime.runtimeRoot, options: { independent: true,
         primaryRuntime: runtime.primaryRuntime, frameReceiverPath: runtime.frameReceiverPath, packageManager: { pnpm: runtime.pnpm },
       } })
@@ -3534,8 +3546,19 @@ describe('desktop main startup', () => {
       await vi.waitFor(() => { expect(replacement.updateTasks).toHaveBeenCalledWith('resume') })
     })
 
+    it('starts the packaged Host from a Linux directory build, which no installer replaces', async () => {
+      await enableHandoff('linux')
+      vi.stubEnv('APPIMAGE', undefined)
+      const host = await readyFork({ corePolicy: 'automatic' })
+      expect(harness.materialize).not.toHaveBeenCalled()
+      expect(host.options.independent).toBe(false)
+      host.updateTasks.mockResolvedValue(activity({ tasks: 1, ending: { tasks: 0, terminals: false } }))
+      await expect(harness.prepareUpdate('installer', 'automatic')).resolves.toBe(false)
+      expect(host.stop).not.toHaveBeenCalled()
+    })
+
     it('restores before the first Host and preserves the old work when the installer owns quit', async () => {
-      enableMacHandoff()
+      await enableHandoff()
       const { DesktopHostKeepers } = await import('../src/host-keepers.ts')
       const restore = vi.spyOn(DesktopHostKeepers.prototype, 'restoreAfterInstall')
         .mockResolvedValue({ restored: 1, lost: 0, formats: harness.formats })
@@ -3559,8 +3582,8 @@ describe('desktop main startup', () => {
     })
 
     /** 为安装移交一个后台命令；返回的 `sent` 记录旧 Host 收到的消息，`exit` 让它结束。 */
-    async function handOffCommand() {
-      enableMacHandoff()
+    async function handOffCommand(platform?: typeof handoffPlatforms[number]) {
+      await enableHandoff(platform)
       const host = await readyFork({ corePolicy: 'automatic' })
       host.updateTasks.mockResolvedValue(activity({ tasks: 1, ending: { tasks: 0, terminals: false } }))
       const sent: string[] = []
@@ -3613,6 +3636,43 @@ describe('desktop main startup', () => {
       exit()
     })
 
+    it.each(['win32', 'linux'] as const)('leaves handed-over work running once the %s installer has started, without a native event', async (platform) => {
+      const { sent, record, exit } = await handOffCommand(platform)
+      // electron-updater 在这些平台模拟 Squirrel 的事件，它不能决定退出归谁所有。
+      expect(harness.nativeUpdater.listenerCount('before-quit-for-update')).toBe(0)
+      harness.app.quit()
+      await harness.quitCompleted.promise
+      expect(sent).toHaveLength(2)
+      expect(existsSync(record)).toBe(true)
+      exit()
+    })
+
+    it.each(['win32', 'linux'] as const)('keeps the application and takes work back when the %s installer cannot start', async (platform) => {
+      const { sent, record, exit } = await handOffCommand(platform)
+      const completed = vi.fn()
+      void harness.quitCompleted.promise.then(completed)
+      const restarted = harness.nextHostStart()
+      // electron-updater 先安排退出，再收到安装程序的启动错误。
+      setImmediate(() => { harness.app.quit() })
+      harness.publishUpdate({ phase: 'error', failedOperation: 'install', version, backgroundFailure: true })
+      await vi.advanceTimersByTimeAsync(0)
+      await restarted
+      expect(harness.app.quit).toHaveBeenCalledOnce()
+      expect(completed).not.toHaveBeenCalled()
+      expect(sent.slice(2)).toEqual(['keeper-detach-abort'])
+      expect(existsSync(record)).toBe(false)
+      const replacement = harness.hosts[1]!
+      replacement.ready.resolve()
+      await vi.waitFor(() => { expect(replacement.updateTasks).toHaveBeenCalledWith('resume') })
+      // 之后的退出来自用户，保留的工作随应用结束。
+      harness.app.quit()
+      await replacement.stopping.promise
+      replacement.exited.resolve()
+      await vi.waitFor(() => { expect(sent.slice(3)).toEqual(['shutdown']) })
+      exit()
+      await harness.quitCompleted.promise
+    })
+
     it.each(['before', 'after'] as const)('takes handed-over work back when installation fails %s Squirrel takes over', async (moment) => {
       const { sent, record, exit } = await handOffCommand()
       if (moment === 'after') harness.nativeUpdater.emit('before-quit-for-update')
@@ -3635,7 +3695,7 @@ describe('desktop main startup', () => {
     })
 
     it.each(['legacy', 'formats', 'probe', 'runtime'] as const)('leaves transferable work running without %s support', async (reason) => {
-      const runtime = enableMacHandoff()
+      const runtime = await enableHandoff()
       if (reason === 'legacy') harness.installerHandoff = undefined
       if (reason === 'formats') harness.installerHandoff = { ...harness.formats, protocol: 2 }
       if (reason === 'probe') harness.probe.mockRejectedValueOnce(new Error('independent runtime failed'))

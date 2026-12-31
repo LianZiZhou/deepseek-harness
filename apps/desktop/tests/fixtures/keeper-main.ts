@@ -14,10 +14,8 @@ const restoration = await keepers.restoreAfterInstall()
 const pids: number[] = []
 for (let index = 0; index < Number(count); index += 1) {
   const child = spawn(process.execPath, ['--import', 'tsx/esm', fileURLToPath(new URL('./keeper-host.ts', import.meta.url))], {
-    detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   })
-  child.stdout?.resume()
-  child.stderr?.resume()
   const [{ units, pid }] = await once(child, 'message') as [{ units: unknown; pid: number }]
   const receive = keepers.channel.attach(child, { fail: () => {}, stopping: () => true })
   child.on('message', receive)

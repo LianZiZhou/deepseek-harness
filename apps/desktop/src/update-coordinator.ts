@@ -132,7 +132,7 @@ export class DesktopUpdateCoordinator {
     if (info.version !== this.installer?.version || this.installer.prepared) return
     this.installer.prepared = true
     const checked = this.checkedHandoff
-    const downloaded = desktopInstallerHandoff(info)
+    const downloaded = desktopInstallerHandoff(info, process.platform)
     if (checked !== undefined && downloaded !== undefined && checked.version === downloaded.version
       && checked.sha512 === downloaded.sha512 && compatibleDesktopHandoff(checked.formats, downloaded.formats)) {
       this.verifiedHandoff = downloaded.formats
@@ -633,7 +633,7 @@ export class DesktopUpdateCoordinator {
       for (const track of this.active) {
         const release = releases[track.kind]
         if (track.pinned || (this.keepsFailure(track) && release?.version === track.version)) continue
-        if (track.kind === 'core') this.checkedHandoff = desktopInstallerHandoff(result.updateInfo)
+        if (track.kind === 'core') this.checkedHandoff = desktopInstallerHandoff(result.updateInfo, process.platform)
         track.select(release)
       }
       return undefined

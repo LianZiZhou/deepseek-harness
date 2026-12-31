@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,13 +13,15 @@ import sys
 import tarfile
 import tempfile
 
-from release import CLI, DESKTOP
+from release import CLI, DESKTOP, FEED_PAYLOADS, HANDOFF_FIELDS, UPDATES, update_handoff
 import runtime_pack
 
 MAC_BUILD = Path("apps/desktop/.desktop-build/targets/mac-arm64")
 MAC_INPUT = "unsigned-macos.tar.gz"
 # Desktop's texture addons and build records; electron-builder's beforePack verifies them here.
 MAC_NATIVE = Path("apps/desktop/lib/native/darwin-arm64")
+# Host 构建时写入包内的工作格式记录。
+HANDOFF_RECORD = runtime_pack.RUNTIME_ROOT + "handoff-formats.json"
 
 
 def run(*args, **kwargs):
@@ -105,8 +108,50 @@ def sign_macos(pnpm, output):
         run(pnpm, "exec", "tsx", "apps/desktop/scripts/sign-fork-macos.ts", str(output.resolve()), env=environment)
 
 
-def collect_installer(folder, target, output):
+def load_yaml(path):
+    """用所选源码安装的 js-yaml 解析元数据；构建机的 Python 没有 YAML 库。"""
+    script = 'JSON.stringify(require("js-yaml").load(require("fs").readFileSync(process.argv[1], "utf8")))'
+    return json.loads(subprocess.check_output(["node", "--input-type=commonjs", "-p", script, str(path.resolve())],
+                                              cwd="apps/desktop", encoding="utf-8"))
+
+
+def packaged_formats(resources, version):
+    """读取应用内的格式记录；早于交接协议的应用没有记录，返回 None。"""
+    archive = runtime_pack.Asar(resources / "app.asar")
+    files = dict(archive.files())
+    packaged = json.loads(archive.read("package.json", files["package.json"])).get("version")
+    if packaged != version:
+        raise ValueError(f"The packaged application reports {packaged} instead of {version}")
+    return json.loads(archive.read(HANDOFF_RECORD, files[HANDOFF_RECORD])) if HANDOFF_RECORD in files else None
+
+
+def write_update(source, installer, target, release, resources, output):
+    """核对 electron-builder 的元数据、安装包和包内记录，再以发布文件名写出更新元数据。
+
+    格式只取自元数据的声明。声明与包内记录不一致时拒绝，不推测任何一方的格式。
+    """
+    metadata = load_yaml(source)
+    name, = (name for item, name, _ in FEED_PAYLOADS if item == target)
+    with installer.open("rb") as stream:
+        digest = base64.b64encode(hashlib.file_digest(stream, "sha512").digest()).decode()
+    files = metadata.get("files") or []
+    if ([file.get("url") for file in files] != [installer.name]
+            or metadata.get("path", installer.name) != installer.name or metadata.get("sha512", digest) != digest):
+        raise ValueError(f"{source.name} must reference only {installer.name}")
+    path = output / UPDATES[target]
+    path.write_text(json.dumps({
+        "version": metadata.get("version"), "files": [{**files[0], "url": name}],
+        **{field: metadata[field] for field in HANDOFF_FIELDS if field in metadata},
+    }, indent=2) + "\n", encoding="utf-8")
+    fields = update_handoff(release, path, {"name": name, "size": installer.stat().st_size, "sha512": digest})
+    if fields.get("desktopHandoffFormats") != packaged_formats(resources, release["version"]):
+        raise ValueError(f"{source.name} does not declare the handoff formats of the packaged Host")
+
+
+def collect_installer(folder, target, release, resources, output):
     installer, = folder.glob("*." + DESKTOP[target])
+    suffix, = (suffix for item, _, suffix in FEED_PAYLOADS if item == target)
+    write_update(folder / f"{release['channel']}{suffix}.yml", installer, target, release, resources, output)
     name = f"dsh-desktop-{target}.{DESKTOP[target]}"
     shutil.move(installer, output / name)
     blockmap = installer.with_name(installer.name + ".blockmap")
@@ -137,7 +182,7 @@ def desktop(target, release, output, pnpm, *, runtime_only=False):
         unpacked, = folder.glob("*-unpacked")
         resources = unpacked / "resources"
         if not runtime_only:
-            collect_installer(folder, target, output)
+            collect_installer(folder, target, release, resources, output)
     key = runtime_pack.shell_key(resources, runtime_pack.electron_version("."))
     runtime_pack.build_pack(resources, target, release["version"], key, output)
 

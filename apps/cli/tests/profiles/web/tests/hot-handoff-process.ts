@@ -6,6 +6,7 @@ import { resolveExampleLaunch } from '@deepseek-ai/dsh-loader-smoke'
 import { execa } from 'execa'
 import { expect, type TestContext } from 'vitest'
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from '../../../../src/process-shutdown.ts'
+import { WEB_STOP_COMMAND, WEB_UPGRADE_COMMAND } from '../../../../src/web-supervisor-trigger.ts'
 
 /**
  * 在隔离目录中启动构建后的 Web，注册清理后才等待首代就绪。
@@ -21,13 +22,14 @@ export async function startHotWeb(test: TestContext, root: string, patch: string
     mode: 'lib',
     configArgs: ['web', '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open'],
     env: {
-      PATH: process.env.PATH, ...env, HOME: root, DSH_HOME: join(root, 'home'), DSH_AGENTS_HOME: join(root, '.agents'),
+      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, ComSpec: process.env.ComSpec,
+      ...env, HOME: root, USERPROFILE: root, DSH_HOME: join(root, 'home'), DSH_AGENTS_HOME: join(root, '.agents'),
       DSH_TELEMETRY_DISABLED: '1', DSH_WEB_HOT_UPGRADE: '1',
     },
   })
   test.signal.throwIfAborted()
   const child = execa(launch.command, launch.args, {
-    cwd: root, env: launch.env, extendEnv: false, stdin: 'ignore', reject: false,
+    cwd: root, env: launch.env, extendEnv: false, stdin: 'pipe', reject: false,
     cancelSignal: test.signal, forceKillAfterDelay: PROCESS_SHUTDOWN_TIMEOUT_MS * 2,
   })
   test.onTestFinished(async () => {
@@ -61,11 +63,13 @@ export async function startHotWeb(test: TestContext, root: string, patch: string
     url, pid: await activePid('ready'),
     async reload(expected: 'ready' | 'resumed' = 'ready') {
       activation = Promise.withResolvers()
-      expect(child.kill('SIGHUP')).toBe(true)
+      if (process.platform === 'win32') child.stdin.write(`${WEB_UPGRADE_COMMAND}\r\n`)
+      else expect(child.kill('SIGHUP')).toBe(true)
       return activePid(expected)
     },
     async stop() {
-      expect(child.kill('SIGTERM')).toBe(true)
+      if (process.platform === 'win32') child.stdin.end(`${WEB_STOP_COMMAND}\r\n`)
+      else expect(child.kill('SIGTERM')).toBe(true)
       const result = await child
       expect(result.timedOut, result.stderr).toBe(false)
       expect(result.signal, result.stderr).toBeUndefined()

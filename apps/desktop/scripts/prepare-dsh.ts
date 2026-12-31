@@ -181,7 +181,7 @@ async function main(): Promise<void> {
         throw new Error(`desktop runtime: missing private Host file ${file}`)
       }
     }
-    if (target.platform === 'darwin') await writeHandoffFormats(DSH_OUTPUT_ROOT)
+    await writeHandoffFormats(DSH_OUTPUT_ROOT)
     if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', '@deepseek-ai', `libreoffice-kit-${officeEngine}`, 'prebuilds.json'))) {
       throw new Error(`desktop runtime: missing required LibreOffice engine ${officeEngine}`)
     }
@@ -194,16 +194,19 @@ async function main(): Promise<void> {
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:cua-animator',
         async () => { buildCuaAnimator(DSH_OUTPUT_ROOT, target) })
     }
+    // 未签名的 macOS 应用由独立签名任务在签名前记录原生文件。
+    if (target.platform !== 'darwin' || process.env.DSH_DESKTOP_UNSIGNED !== '1') {
+      await recordKeeperNativeInputs(DSH_OUTPUT_ROOT, inventoryDesktopRuntime(DSH_OUTPUT_ROOT))
+    }
     if (target.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
       readCuaApplication(join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/dsh-cua-macos/native/bin', `darwin-${target.arch}`))
       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
-      await recordKeeperNativeInputs(DSH_OUTPUT_ROOT, inventoryDesktopRuntime(DSH_OUTPUT_ROOT))
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory))
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:primary-native', () => signMacOSRuntime(join(RUNTIME_ROOT, 'primary-runtime'), resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory, 'primary'))
     }
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:manifests', () => prepareRuntimeManifests(DSH_OUTPUT_ROOT))
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:primary-smoke', async () => smokePrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime')))
-    if (target.platform === 'darwin') await recordKeeperNode(DSH_OUTPUT_ROOT, RUNTIME_ROOT)
+    await recordKeeperNode(DSH_OUTPUT_ROOT, RUNTIME_ROOT)
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:write-descriptor', async () => {
       const writeRuntime = target.platform === 'win32' ? writeDesktopRuntimeAsync : writeDesktopRuntime
       return writeRuntime(DSH_OUTPUT_ROOT, release, packageSet.packages.map(entry => entry.name), target)

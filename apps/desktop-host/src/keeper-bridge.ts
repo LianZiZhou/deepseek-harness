@@ -73,8 +73,11 @@ class Offer {
   private closed = false
   /** 固定使用 /tmp：安装器启动的新 Main 可能有不同的 TMPDIR，且套接字路径长度有限。 */
   private readonly directory = process.platform === 'win32' ? undefined : `/tmp/dsh-keeper-${this.id}`
+  private ownsDirectory = false
   private readonly removeDirectory = (): void => {
-    if (this.directory !== undefined) rmSync(this.directory, { recursive: true, force: true })
+    if (!this.ownsDirectory || this.directory === undefined) return
+    this.ownsDirectory = false
+    rmSync(this.directory, { recursive: true, force: true })
   }
 
   constructor(
@@ -90,6 +93,7 @@ class Offer {
     if (this.directory !== undefined) {
       // 目录已存在时失败，不使用他人预先创建的目录。
       await mkdir(this.directory, { mode: 0o700 })
+      this.ownsDirectory = true
       // 创建目录期间移交可能已撤回。
       if (this.closed) { this.removeDirectory(); return }
       process.once('exit', this.removeDirectory)

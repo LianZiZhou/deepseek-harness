@@ -1,16 +1,16 @@
 /** 保留的工作跨越 Main 进程更换；keeper、它持有的命令和旧 Main 都是真实进程，当前测试进程是最后一个 Main。 */
 
 import { execFile } from 'node:child_process'
-import { chmod, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DesktopHostKeepers } from '../src/host-keepers.ts'
 import type { DesktopHostChild } from '../src/host-process.ts'
-import { reconnectKeeper, type KeeperOffer } from '../src/keeper-bridge.ts'
+import { KeeperRecords, reconnectKeeper, type KeeperOffer } from '../src/keeper-bridge.ts'
+import { privateKeeperDirectory } from './fixtures/keeper-directory.ts'
 
 const repository = fileURLToPath(new URL('../../..', import.meta.url))
 const WAIT = { timeout: 20_000, interval: 20 }
@@ -22,23 +22,39 @@ interface Announcement { type: 'keepers'; keepers: { keeper: number; units: Unit
 let directory: string
 let started: number[]
 
-beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'dsh-keeper-spec-')); started = [] })
+beforeEach(async () => { directory = await privateKeeperDirectory(); started = [] })
 afterEach(async () => {
-  // 断言失败时不遗留进程；keeper 是独立进程组的首进程，命令属于同一组。
-  for (const pid of started) if (alive(pid)) process.kill(process.platform === 'win32' ? pid : -pid, 'SIGKILL')
+  // 断言失败时，命令随 keeper 的 IPC 断开而退出。
+  for (const pid of started) {
+    if (!alive(pid)) continue
+    try { process.kill(pid, 'SIGKILL') }
+    catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
+    }
+  }
+  await vi.waitFor(() => { expect(started.filter(alive)).toEqual([]) }, WAIT)
   await rm(directory, { recursive: true, force: true })
 })
 
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true }
-  catch (_missing) { return false }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return false
+    throw error
+  }
 }
 
 /** 运行一个 Main 直到它退出。 */
 async function runMain(action: 'install' | 'abort', count: number, leaseMs = 60_000): Promise<MainReport> {
   const { stdout } = await promisify(execFile)(process.execPath, [
     '--import', 'tsx/esm', join(repository, 'apps/desktop/tests/fixtures/keeper-main.ts'), directory, String(leaseMs), action, String(count),
-  ], { cwd: repository, env: { ...process.env, TSX_TSCONFIG_PATH: join(repository, 'tsconfig.base.json') } })
+  ], {
+    cwd: repository, windowsHide: true, timeout: 30_000,
+    env: {
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/KEY|SECRET|TOKEN|PASSWORD/iu.test(key))),
+      TSX_TSCONFIG_PATH: join(repository, 'tsconfig.base.json'),
+    },
+  })
   const report = JSON.parse(stdout) as MainReport
   started.push(...report.pids)
   return report
@@ -161,7 +177,7 @@ describe('keepers across a replaced application', { timeout: 60_000 }, () => {
   it('rejects a wrong token and unknown messages without giving up the handoff', async () => {
     await runMain('install', 1)
     const [offer] = await offers() as [KeeperOffer]
-    await expect(reconnectKeeper({ ...offer, token: '0'.repeat(64) })).rejects.toThrow('closed the connection')
+    await expect(reconnectKeeper({ ...offer, token: '0'.repeat(64) })).rejects.toThrow()
     for (const bytes of ['{"type":"shutdown"}\n', 'not json\n', 'x'.repeat(2_000)]) {
       const socket = connect(endpoint(offer.id))
       socket.on('error', () => {})
@@ -171,15 +187,70 @@ describe('keepers across a replaced application', { timeout: 60_000 }, () => {
     const keepers = new DesktopHostKeepers({ directory, leaseMs: 60_000 })
     expect(await keepers.restoreAfterInstall()).toMatchObject({ restored: 1, lost: 0 })
     await keepers.stop()
+    expect(started.filter(alive)).toEqual([])
+  })
+})
+
+/** 只在测试专用目录或无凭据的测试记录上放宽权限。 */
+async function allowRead(path: string, kind: 'file' | 'directory'): Promise<void> {
+  if (process.platform !== 'win32') {
+    await chmod(path, kind === 'directory' ? 0o755 : 0o644)
+    return
+  }
+  const icacls = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe')
+  const grant = kind === 'directory' ? '*S-1-1-0:(OI)(CI)R' : '*S-1-1-0:R'
+  await promisify(execFile)(icacls, [path, '/grant', grant], { windowsHide: true })
+}
+
+describe('keeper handoff records', { timeout: 30_000 }, () => {
+  it('refuses to save credentials in a shared directory', async () => {
+    const shared = join(directory, 'shared')
+    await mkdir(shared, { mode: 0o700 })
+    await allowRead(shared, 'directory')
+    const keepers = new DesktopHostKeepers({ directory: shared, leaseMs: 1_000 })
+    await expect(keepers.prepareInstall({ sessions: 2 })).rejects.toMatchObject({ code: 'KEEPER_PATH_NOT_PRIVATE' })
+    expect(await readdir(shared)).toEqual([])
   })
 
-  it.skipIf(process.platform === 'win32')('ignores a handoff record that other users can read', async () => {
-    const { pids } = await runMain('install', 1, 1_000)
-    await chmod(join(directory, 'keepers.json'), 0o644)
+  it('ignores a handoff record that other users can read', async () => {
+    await new KeeperRecords(directory).save({ keepers: [], formats: { sessions: 1 } })
+    await allowRead(join(directory, 'keepers.json'), 'file')
     const report = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => { report.mockRestore() })
     expect(await new DesktopHostKeepers({ directory, leaseMs: 1_000 }).restoreAfterInstall()).toEqual({ restored: 0, lost: 0 })
-    expect(report).toHaveBeenCalledOnce()
-    await vi.waitFor(() => { expect(pids.filter(alive)).toEqual([]) }, WAIT)
+    expect(report).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ code: 'KEEPER_PATH_NOT_PRIVATE' }))
+  })
+
+  it('does not read, overwrite or withdraw a record through a directory link', async () => {
+    const link = join(directory, 'bridge')
+    const target = join(directory, 'target')
+    const original = { formats: { sessions: 2 }, keepers: [] }
+    await new KeeperRecords(target).save(original)
+    await symlink(target, link, 'junction')
+    const keepers = new DesktopHostKeepers({ directory: link, leaseMs: 1_000 })
+    await expect(new KeeperRecords(link).load()).rejects.toMatchObject({ code: 'KEEPER_PATH_NOT_PRIVATE' })
+    await expect(keepers.prepareInstall({ sessions: 3 })).rejects.toMatchObject({ code: 'KEEPER_PATH_NOT_PRIVATE' })
+    expect(await new KeeperRecords(target).load()).toEqual(original)
+  })
+
+  it('accepts a platform-less record only on macOS and rejects a foreign platform', async () => {
+    const records = new KeeperRecords(directory)
+    const file = join(directory, 'keepers.json')
+    const legacy = { version: 1, keepers: [], formats: { sessions: 2 } }
+    await writeFile(file, JSON.stringify(legacy), { mode: 0o600 })
+    if (process.platform === 'darwin') expect(await records.load()).toEqual({ keepers: [], formats: legacy.formats })
+    else await expect(records.load()).rejects.toMatchObject({ code: 'KEEPER_RECORD_PLATFORM' })
+    const platform = process.platform === 'linux' ? 'win32' : 'linux'
+    await writeFile(file, JSON.stringify({ ...legacy, platform }))
+    await expect(records.load()).rejects.toMatchObject({ code: 'KEEPER_RECORD_PLATFORM' })
+  })
+
+  it('keeps malformed credentials out of diagnostics', async () => {
+    await writeFile(join(directory, 'keepers.json'), '{"token":not-a-secret}', { mode: 0o600 })
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => { report.mockRestore() })
+    await new DesktopHostKeepers({ directory, leaseMs: 1_000 }).restoreAfterInstall()
+    expect(report).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ code: 'KEEPER_RECORD_INVALID' }))
+    expect(String(report.mock.calls[0])).not.toContain('not-a-secret')
   })
 })

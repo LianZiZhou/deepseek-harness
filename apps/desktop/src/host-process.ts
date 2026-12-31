@@ -242,6 +242,21 @@ function desktopHostEntry(runtimeDir: string): string {
 }
 
 /**
+ * AppImage 的启动脚本把挂载目录加入 PATH、LD_LIBRARY_PATH 等变量；应用退出后该目录可能消失，独立 Host 及其命令不能依赖它。
+ * @param environment - 从主进程或登录 Shell 取得的环境。
+ * @returns 去除挂载目录路径后的环境；不是从 AppImage 启动时原样返回。
+ */
+function withoutAppImageMount(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const mount = environment.APPDIR
+  if (mount === undefined || !/^\/[^/]/u.test(mount)) return environment
+  return Object.fromEntries(Object.entries(environment).flatMap<[string, string | undefined]>(([name, value]) => {
+    if (value === undefined || !value.includes(mount)) return [[name, value]]
+    const paths = value.split(':').filter(path => path !== mount && !path.startsWith(`${mount}/`))
+    return paths.every(path => path === '') ? [] : [[name, paths.join(':')]]
+  }))
+}
+
+/**
  * 只启动候选 Host 的认证握手，不提供密钥、项目目录或 keeper 通道。
  * @param node - 实际用于启动候选 Host 的可执行文件。
  * @param runtimeDir - 已校验的候选运行目录。
@@ -250,6 +265,8 @@ function desktopHostEntry(runtimeDir: string): string {
 export async function probeDesktopHost(node: string, runtimeDir: string): Promise<DesktopHandoffFormats | undefined> {
   const child = spawn(node, ['--expose-internals', desktopHostEntry(runtimeDir)], {
     env: desktopNodeEnvironment(node, undefined, process.env), stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    // 独立 Node 是控制台程序，由无控制台的 Electron 启动时会弹出窗口。
+    windowsHide: true,
   })
   let started = false
   const result = { stopped: false }
@@ -273,7 +290,10 @@ export async function probeDesktopHost(node: string, runtimeDir: string): Promis
 
 /** Launch configuration and Main-process listeners for one Desktop Host. */
 export interface DesktopHostProcessOptions {
-  /** 独立运行时不能依赖主进程的进程组或日志管道。 */
+  /**
+   * 独立运行时不能依赖主进程的进程组、日志管道或 AppImage 挂载目录。Windows 上只有 detached 子进程不加入
+   * 主进程的 Job Object，否则主进程退出时系统会一并结束它。
+   */
   readonly independent?: boolean
   /** 有待接管的工作时，校验通过后才能发送认证密钥。 */
   readonly expectedFormats?: DesktopHandoffFormats | undefined
@@ -353,6 +373,7 @@ export class DesktopHostProcess {
     if (this.child !== undefined) return this.readyPromise
     const entry = desktopHostEntry(this.runtimeDir)
     const { inspectPort, primaryRuntime, packageManager, frameReceiverPath, environment = process.env, channels = [] } = this.options
+    const independent = this.options.independent === true
     const child = spawn(this.node, [
       '--expose-internals',
       `--max-semi-space-size=${String(HOST_MAX_SEMI_SPACE_MIB)}`,
@@ -366,9 +387,12 @@ export class DesktopHostProcess {
       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
     ], {
       cwd: this.projectDir,
-      env: { ...desktopNodeEnvironment(this.node, undefined, environment), DSH_DESKTOP_RESUME_SCHEDULE: '1' },
-      detached: this.options.independent === true,
-      stdio: this.options.independent === true ? ['ignore', 'ignore', 'ignore', 'ipc'] : ['ignore', 'pipe', 'pipe', 'ipc'],
+      env: {
+        ...desktopNodeEnvironment(this.node, undefined, independent ? withoutAppImageMount(environment) : environment),
+        DSH_DESKTOP_RESUME_SCHEDULE: '1',
+      },
+      detached: independent,
+      stdio: independent ? ['ignore', 'ignore', 'ignore', 'ipc'] : ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = child
     child.stderr?.setEncoding('utf8')
