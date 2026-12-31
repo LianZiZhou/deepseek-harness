@@ -1,7 +1,7 @@
 /** 与 scenario-kits 的连接。没有组合 scenario-kits 时，不存在任何套件。 */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { errorMessage } from '@deepseek-ai/dsh-error'
-import type { CapabilitySessionLayer } from '@deepseek-ai/dsh-capability-library'
+import type { CapabilityItemView, CapabilitySessionLayer } from '@deepseek-ai/dsh-capability-library'
 import type {
   DrivenKits, ScenarioKit, ScenarioKitExpansion, ScenarioKitPreview, ScenarioKitRecord, ScenarioKitReferent,
 } from '@deepseek-ai/dsh-scenario-kits'
@@ -20,6 +20,14 @@ export interface KitProblem {
 export interface KitDraft {
   readonly id: string
   readonly document: ScenarioKit
+}
+
+/** 检查套件时代替已保存内容的部分。 */
+export interface InspectionDrafts {
+  /** 尚未保存的提示词预设，视为已经保存。 */
+  readonly promptPreset?: string | undefined
+  /** 预览得到的技能和 MCP 服务器；省略时读取能力库。 */
+  readonly capabilities?: readonly CapabilityItemView[] | undefined
 }
 
 const NO_KIT: ScenarioKitRecord = { kit: null, expansion: null, chosen: false }
@@ -121,14 +129,16 @@ export class KitLink {
    * 列出一个套件中缺失、关闭、没有获得信任和不可用的项目。
    * @param expansion - 套件的展开结果。
    * @param workspaceId - 会话所在的工作区。
-   * @param draftPromptPreset - 尚未保存的提示词预设，视为已经保存。
+   * @param drafts - 代替已保存内容的部分。
    * @returns 套件的内容和检查结果。
    */
   async inspect(
-    expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, draftPromptPreset?: string,
+    expansion: ScenarioKitExpansion, workspaceId: WorkspaceId | undefined, drafts: InspectionDrafts = {},
   ): Promise<ScenarioKitPreview> {
-    const inspected = await this.driven?.inspect(expansion, workspaceId) ?? { expansion, missing: [] }
-    return { ...inspected, missing: withoutDraft(inspected.missing, draftPromptPreset) }
+    const { promptPreset, capabilities } = drafts
+    const resources = capabilities?.filter(({ present }) => present)
+    const inspected = await this.driven?.inspect(expansion, workspaceId, resources) ?? { expansion, missing: [] }
+    return { ...inspected, missing: withoutDraft(inspected.missing, promptPreset) }
   }
 
   /**

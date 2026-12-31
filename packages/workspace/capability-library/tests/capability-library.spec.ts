@@ -178,7 +178,7 @@ async function setup(options: SetupOptions = {}): Promise<World> {
         else if (op.op === 'set' && field === undefined) servers[name] = op.value as Partial<McpManagedServerEntry>
         else if (op.op === 'set' && field !== undefined) servers[name] = { ...servers[name], [field]: op.value }
       }
-      ctx.emit('settings/document-updated', ns, revision)
+      ctx.emit('settings/document-updated', brandString<SettingsNamespace>(ns), revision)
       return Promise.resolve()
     },
   }

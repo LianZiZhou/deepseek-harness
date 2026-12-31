@@ -244,7 +244,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，或者预览用到的模型、权限或提示词预设变了，使用者重新读取。
+     * {@link SessionDefaultsView} 中除 `revision` 以外的内容变了，或者预览用到的模型、权限、提示词预设、技能或 MCP 服务器的开关变了，使用者重新读取。
      * @mode emit
      */
     'session-defaults/changed'(): void

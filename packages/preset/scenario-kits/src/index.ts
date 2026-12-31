@@ -205,7 +205,7 @@ export default class ScenarioKitStore extends TypertRemoteService {
     return {
       dispose: () => { if (this.driver === driver) this.driver = undefined },
       expansions: draft => this.kits.expandAll(draft),
-      inspect: (expansion, workspaceId) => this.referents.inspect(expansion, workspaceId),
+      inspect: (expansion, workspaceId, resources) => this.referents.inspect(expansion, workspaceId, resources),
       blocking: (expansion, workspaceId) => this.referents.blocking(expansion, workspaceId),
       recordOf: (session) => {
         const { kit, expansion, chosen, templateToggles } = this.projection.stateOf(session)

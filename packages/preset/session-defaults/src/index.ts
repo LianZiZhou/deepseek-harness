@@ -14,6 +14,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import type {} from '@deepseek-ai/dsh-capability-library'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-permission-presets'
@@ -32,7 +33,7 @@ import { planPromptPresets } from './prompt-preset-plan.ts'
 import { DefaultsPlanner, type Situation } from './planner.ts'
 import { previewSession } from './preview.ts'
 import {
-  DEFAULT_ORDER, layersUsing, orderProblem, resolveDefaults, valuesAt, withoutTarget, withValuesAt, type DefaultsTarget,
+  capabilityOrder, DEFAULT_ORDER, layersUsing, orderProblem, resolveDefaults, valuesAt, withoutTarget, withValuesAt, type DefaultsTarget,
 } from './resolve.ts'
 import { ProviderDefaultsSchema, SessionDefaultsSchema } from './schema.ts'
 import { followMode, followPermission } from './session-values.ts'
@@ -141,6 +142,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     ctx.on('settings/document-updated', () => { this.refresh() })
     ctx.on('permission-presets/catalog-changed', () => { this.refreshPreview() })
     ctx.on('prompt-preset/changed', () => { this.refreshPreview() })
+    ctx.on('capability-library/changed', () => { this.refreshPreview() })
     ctx.on('scenario-kit/changed', () => { this.refreshKits() })
     const reread = (): void => {
       this.planner.invalidate()
@@ -156,6 +158,10 @@ export default class SessionDefaultsService extends TypertRemoteService {
     ctx.inject(['promptPresets'], (child) => {
       child.effect(() => child.promptPresets.registerDefaultsSource(this.templates.read))
       this.refresh()
+    })
+    ctx.inject(['capabilityLibrary'], (child) => {
+      child.effect(() => child.capabilityLibrary.registerLayerOrder(() => capabilityOrder(this.stored.current.order)))
+      this.refreshPreview()
     })
     ctx.on('agent-preset/new-session', async ({ cwd, sessionId }, next) => await this.modeFor(cwd, sessionId) ?? next())
     // 创建流程等待监听者完成，因此第一轮不会早于默认值开始；只有迟迟不回答的模型目录例外，见 BoundedReads。
@@ -197,10 +203,11 @@ export default class SessionDefaultsService extends TypertRemoteService {
   /**
    * 得出一个新会话的完整结果，不写入任何会话或设置。请求中的草稿代替已保存的内容，按保存时的规则校验。
    * 供应商没有及时回答时，结果中的模型暂时保持原样；得到回答后会发出 `session-defaults/changed`。
-   * @param request - 新会话的位置、用户自己选的模型和套件，以及草稿。
+   * @param request - 新会话的位置、用户自己选的模型和套件，以及草稿，包括技能和 MCP 服务器的开关。
    * @returns 会话得到的值和每个值的来源、冲突、生效的套件、提示词预设，以及全部技能和 MCP 服务器。
-   * @throws RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`
-   *   或 `capability-library/invalid-shared-layer`。
+   * @throws RemoteError `session-defaults/invalid`、`session-defaults/unknown-workspace`、`scenario-kit/invalid`、
+   *   `capability-library/invalid-shared-layer`、`capability-library/unknown-group`、`capability-library/unknown-workspace`
+   *   或 `capability-library/invalid-name`。
    */
   @Remote('preview')
   async preview(request: SessionDefaultsPreviewRequest): Promise<SessionDefaultsPreview> {
@@ -259,6 +266,7 @@ export default class SessionDefaultsService extends TypertRemoteService {
     }
     this.reported.clear()
     this.refresh()
+    void this.selfCtx.get('capabilityLibrary')?.refreshLayers()
   }
 
   /** 部署和现有设置给出的值。 */

@@ -1,17 +1,18 @@
 /** 得出一个假设的新会话的完整结果。不写入任何会话或设置。 */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent'
-import type { CapabilityDecision } from '@deepseek-ai/dsh-capability-library'
+import type { CapabilityDecision, CapabilityPreviewItem } from '@deepseek-ai/dsh-capability-library'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { ScenarioKitExpansion } from '@deepseek-ai/dsh-scenario-kits'
 import type { KitLink } from './kit-link.ts'
 import type { DefaultsPlanner, Situation } from './planner.ts'
 import { describePromptPresets, planPromptPresets } from './prompt-preset-plan.ts'
-import { conflictsOf } from './resolve.ts'
+import { capabilityOrder, conflictsOf } from './resolve.ts'
 import { skippedPermission, usableMode } from './session-values.ts'
 import { isGiven } from './settle.ts'
 import type {
-  ChosenKit, PreviewedCapabilityDecision, ResolvedField, SessionDefaultsPreview, SessionDefaultsPreviewRequest, SkippedDefault,
+  ChosenKit, PreviewedCapability, PreviewedCapabilityDecision, ResolvedField, SessionDefaultsPreview, SessionDefaultsPreviewRequest,
+  SkippedDefault,
 } from './types.ts'
 
 /** 预览需要的服务。 */
@@ -31,16 +32,17 @@ interface PlannedChoice<Value> {
  * 预览一个新会话。
  * @param tools - 解析时使用的服务。
  * @param situation - 设置和会话的位置，其中的草稿已经代替了已保存的内容。
- * @param request - 用户在会话里自己选的模型，以及提示词预设的草稿。
+ * @param request - 用户在会话里自己选的模型，以及提示词预设、技能和 MCP 服务器开关的草稿。
  * @returns 新会话的完整结果。
- * @throws RemoteError `capability-library/invalid-shared-layer`，项目文件中的能力覆盖不可用时。
+ * @throws RemoteError 项目文件中的开关不可用时为 `capability-library/invalid-shared-layer`；开关的草稿不能保存时，
+ *   与 `capabilityLibrary.saveLayers` 的错误相同。
  */
 export async function previewSession(
-  tools: PreviewTools, situation: Situation, request: Pick<SessionDefaultsPreviewRequest, 'route' | 'draftPromptPreset'>,
+  tools: PreviewTools, situation: Situation, request: Pick<SessionDefaultsPreviewRequest, 'route' | 'draftPromptPreset' | 'capabilities'>,
 ): Promise<SessionDefaultsPreview> {
   const { ctx, planner, kits } = tools
-  const { route: picked, draftPromptPreset } = request
-  const { data: { baseline, kits: expansions }, place: { workspaceId } } = situation
+  const { route: picked, draftPromptPreset, capabilities: changes = {} } = request
+  const { data: { settings, baseline, kits: expansions }, place: { workspaceId } } = situation
   const current: Readonly<ModelSelection> = picked ?? ctx.agentDefaultModel.currentSelection()
   const plan = await planner.model(situation, { current, recorded: picked !== undefined, applied: {}, baseline })
   const { resolved, route, kit } = plan
@@ -49,9 +51,13 @@ export async function previewSession(
   const { provider, model, reasoningEffort } = plan.model.write ?? current
   const presets = planPromptPresets(ctx, resolved, route, draftPromptPreset && { [draftPromptPreset.id]: draftPromptPreset.document })
   const expansion = expansionOf(kit, expansions)
-  const inspected = expansion === undefined ? undefined : await kits.inspect(expansion, workspaceId, draftPromptPreset?.id)
   const layers = expansion === undefined ? [] : [kits.capabilityLayer(expansion)]
-  const items = await ctx.get('capabilityLibrary')?.previewSession({ ...workspaceId === undefined ? {} : { workspaceId }, layers })
+  const items = await ctx.get('capabilityLibrary')?.previewSession({
+    ...workspaceId === undefined ? {} : { workspaceId }, layers, changes, order: capabilityOrder(settings.order),
+  })
+  const inspected = expansion === undefined
+    ? undefined
+    : await kits.inspect(expansion, workspaceId, { promptPreset: draftPromptPreset?.id, capabilities: items })
   return {
     session: {
       ...mode.value === undefined ? {} : { agentPreset: mode.value },
@@ -64,7 +70,7 @@ export async function previewSession(
     skipped: [...plan.skipped, ...mode.skipped, ...permission.skipped, ...presets?.skipped ?? []],
     ...kit === undefined || inspected === undefined ? {} : { kit: { ...kit, ...inspected } },
     ...presets === undefined ? {} : { promptPresets: describePromptPresets(presets, resolved) },
-    ...items === undefined ? {} : { capabilities: items.map(item => ({ ...item, decidedBy: decisionOf(item.decidedBy, kit) })) },
+    ...items === undefined ? {} : { capabilities: items.map(item => capabilityOf(item, kit)) },
   }
 }
 
@@ -93,6 +99,18 @@ function plannedPermission(ctx: Context, field: ResolvedField<string> | undefine
     return { value: field.value, skipped: [] }
   } catch (error) {
     return { value: initial, skipped: [skippedPermission(field, errorMessage(error))] }
+  }
+}
+
+/** 一项的结果，不含界面从能力库读取的说明、来源和图标。 */
+function capabilityOf(item: CapabilityPreviewItem, chosen: ChosenKit | undefined): PreviewedCapability {
+  const { kind, name, scope, present, mcpStatus, globalSwitch, globalEnabled, overrides, enabled, decidedBy, overridden } = item
+  return {
+    kind, name, scope, present, globalEnabled, overrides, enabled,
+    ...mcpStatus === undefined ? {} : { mcpStatus },
+    ...globalSwitch === undefined ? {} : { globalSwitch },
+    decidedBy: decisionOf(decidedBy, chosen),
+    overridden: overridden.map(decision => decisionOf(decision, chosen)),
   }
 }
 

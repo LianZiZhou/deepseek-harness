@@ -2,10 +2,10 @@
  * 没有生效的默认值，以及预览一个假设的新会话的请求和结果。只有类型。
  * @module @deepseek-ai/dsh-session-defaults/preview-types
  */
-import type { CapabilityLayer, CapabilityPreviewItem } from '@deepseek-ai/dsh-capability-library/types'
+import type { CapabilityLayer, CapabilityLayerChanges, CapabilityPreviewItem } from '@deepseek-ai/dsh-capability-library/types'
 import type { PromptPresetInput } from '@deepseek-ai/dsh-prompt-presets/types'
 import type { ScenarioKit, ScenarioKitPreview, ScenarioKitReferent } from '@deepseek-ai/dsh-scenario-kits/types'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { WorkspaceGroupId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type {
   ChosenKit, DefaultsConflict, DefaultsField, DefaultsSource, ModelRoute, ResolvedDefaults, SessionDefaultsSettings,
 } from './types.ts'
@@ -43,8 +43,10 @@ export interface SessionDefaultsPreviewRequest {
   readonly route?: ModelRoute
   /** 用户在会话里自己选的套件，`null` 表示选择了不使用套件；省略时由各层决定。 */
   readonly kit?: string | null
-  /** 代替已保存的全部层。 */
+  /** 代替已保存的全部层。其中的次序也决定分组的技能和 MCP 服务器开关是否高于工作区的。 */
   readonly settings?: SessionDefaultsSettings
+  /** 分组和工作区的技能和 MCP 服务器开关中尚未保存的部分，与 `capabilityLibrary.saveLayers` 的改动相同；没有组合能力库时不起作用。 */
+  readonly capabilities?: CapabilityLayerChanges
   /** 代替或补充一个已保存的套件。 */
   readonly draftKit?: { readonly id: string; readonly document: ScenarioKit }
   /** 代替或补充一个已保存的提示词预设。 */
@@ -88,17 +90,23 @@ export interface DroppedPromptPreset extends PreviewedPromptPreset {
 }
 
 /**
- * 决定一项技能或一个 MCP 服务器能否使用的最高的一层：`default` 表示没有任何设置，因此可用；
+ * 决定一项技能或一个 MCP 服务器能否使用的一层：`default` 表示没有任何设置，因此可用；
  * `project-file` 表示由项目自己的文件提供，也没有其他设置；`library` 是全局开关；
- * `private` 和 `shared` 是工作区的覆盖，分别保存在本机和项目文件中；`kit` 是生效的套件。
+ * `private` 和 `shared` 是工作区的覆盖，分别保存在本机和项目文件中；`group` 是工作区所在分组的开关；`kit` 是生效的套件。
  */
 export type PreviewedCapabilityDecision =
   | { readonly by: 'default' | 'project-file' | 'library' | CapabilityLayer }
+  | { readonly by: 'group'; readonly groupId: WorkspaceGroupId }
   | { readonly by: 'kit'; readonly kit: string }
 
-/** 一项技能或一个 MCP 服务器在新会话里的结果。 */
-export interface PreviewedCapability extends Omit<CapabilityPreviewItem, 'decidedBy'> {
+/** 一项技能或一个 MCP 服务器在新会话里的结果。`overrides` 是各层填写的值，已计入请求中的改动。 */
+export interface PreviewedCapability extends Pick<
+  CapabilityPreviewItem, 'kind' | 'name' | 'scope' | 'present' | 'mcpStatus' | 'globalSwitch' | 'globalEnabled' | 'overrides' | 'enabled'
+> {
+  /** 给出这个结果的最高的一层。 */
   readonly decidedBy: PreviewedCapabilityDecision
+  /** 给出了相反的结果、因此没有生效的层，从低到高。不含 `default` 和 `project-file`。 */
+  readonly overridden: readonly PreviewedCapabilityDecision[]
 }
 
 /** 一个新会话的完整结果。 */

@@ -5,5 +5,5 @@
  */
 export { conflictsOf, DEFAULTS_FIELDS, resolveDefaults, sameRoute, sourcesOf } from './merge.ts'
 export { planLayers, type PlannedLayers } from './plan.ts'
-export { DEFAULT_ORDER, hasDefaults, isEmptyLayer, orderProblem, tidySettings, valuesAt, withValuesAt } from './settings.ts'
+export { capabilityOrder, DEFAULT_ORDER, hasDefaults, isEmptyLayer, orderProblem, tidySettings, valuesAt, withValuesAt } from './settings.ts'
 export { layersUsing, withoutTarget, withTarget, type DefaultsTarget, type TargetUse } from './targets.ts'

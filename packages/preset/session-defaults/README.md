@@ -104,6 +104,7 @@ A kit that is not stored, or that names something the deployment does not supply
 | `workspaceId` | The workspace of the Session; without it, the Session belongs to none |
 | `route`, `kit` | The model and the kit the user picks in the Session; `kit: null` is the choice of no kit |
 | `settings` | Layers to use instead of the saved ones |
+| `capabilities` | Unsaved Skill and MCP server switches of groups and workspaces, as `{ groups, workspaces }` |
 | `draftKit`, `draftPromptPreset` | An unsaved kit or prompt preset as `{ id, document }`, used instead of or beside the stored ones |
 
 | Result | Meaning |
@@ -114,9 +115,16 @@ A kit that is not stored, or that names something the deployment does not supply
 | `skipped` | The values that do not apply, with the reason |
 | `kit` | The kit, the layer that chose it, its contents, and its items that are switched off, not trusted, or not offered |
 | `promptPresets` | The prompt presets that run, with every reason, and those that an exclusive preset or a `replace` drops |
-| `capabilities` | Every Skill and MCP server, whether the Session can use it, and the highest layer that decides so |
+| `capabilities` | Every Skill and MCP server, whether the Session can use it, the highest layer that decides so, and in `overridden` the lower layers that say the opposite |
 
-`kit`, `promptPresets`, and `capabilities` are absent when there is no kit or the package that owns them is not composed. A preview fails with `session-defaults/unknown-workspace`, with `session-defaults/invalid` for an unusable order, with `scenario-kit/invalid` for an unusable draft kit, and with `capability-library/invalid-shared-layer` when the project file of Skill and MCP server switches is unusable. `session-defaults/changed` also fires when the models, permissions, kits, or prompt presets behind a preview change, and when a late model catalog answers.
+`kit`, `promptPresets`, and `capabilities` are absent when there is no kit or the package that owns them is not composed. A preview fails with `session-defaults/unknown-workspace`, with `session-defaults/invalid` for an unusable order, with `scenario-kit/invalid` for an unusable draft kit, and with `capability-library/invalid-shared-layer` when the project file of Skill and MCP server switches is unusable. Unsaved switches fail with the errors that saving them would give. `session-defaults/changed` also fires when the models, permissions, kits, prompt presets, or Skill and MCP server switches behind a preview change, and when a late model catalog answers.
+
+<a id="skills-and-mcp-servers"></a>
+### Skills and MCP servers
+
+The switches of groups and workspaces are not in the settings of this package. The [capability library](../../workspace/capability-library/README.md#group-layers) stores them, and an editor saves them with its `layers()` and `saveLayers()`, which have a revision of their own. This package supplies the order: a group's switches are above both switches of the workspace when `group` is above `workspace` in `order`. The other layers have no switches of their own; a kit brings its lists.
+
+To clear a layer, save the settings without it and save empty switches for it. To restore the default order, save `DEFAULT_ORDER` from `./resolve`.
 
 ### Know when a value applies
 
@@ -214,7 +222,9 @@ None at the start: every value is settled before the first request of the Sessio
 - **Every way to create a Session counts** — Sessions created by webhooks, schedules, or messaging connectors start with the layers too, except for the starting text, which this package only publishes in the `sessionDefaults` projection for a client to put into its message box.
 - **A turn can start before the first catalog answer** — a program that creates a Session and sends a prompt at once while the provider's model catalog is slow gets the deployment's default model for that Session. The missing answer is logged.
 - **A closed blank Session picks its mode without its own model** — when a stored blank Session is reused, a mode set for the model the user had picked in it is applied just after it opens, not before.
-- **Changes in the capability library do not announce themselves** — switching a Skill or MCP server on or off does not emit `session-defaults/changed`, so a client that shows `capabilities` reads the preview again after such a change.
+- **An open blank Session keeps its Skill and MCP server switches** — a changed switch, group, or layer order reaches new Sessions only, while the kit and the other defaults of a blank Session follow, so such a Session can differ from the preview.
+- **Settings and switches are saved one after the other** — they have separate revisions, so the second save can be refused after the first one succeeded.
+- **Edits of `.dsh/capabilities.json` outside the app are not announced** — a client reads the preview again to see them.
 
 <a id="dev-note"></a>
 ### Dev Note
