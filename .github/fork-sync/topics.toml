@@ -429,11 +429,12 @@ paths = [
 
 [[topic]]
 id = "session-defaults"
-title = "Composer presets: layered mode, permission, model, effort and starting text of new sessions"
+title = "Composer presets: layered mode, permission, model, effort, starting text, kit and prompt presets of new sessions"
 paths = [
   "packages/preset/session-defaults/**",
   "packages/client/ui-session-defaults/**",
-  "apps/web/tests/composer-presets*",
+  "apps/web/tests/{composer-presets,kit-preset-defaults}*",
+  "apps/web/tests/expected/{composer-presets,kit-preset-defaults}/**",
   "docs/persistence-changes/*-session-defaults-*",
 ]
 
