@@ -170,6 +170,11 @@ describe('context-mode', () => {
     expect(ctx.tools.get('ctx_batch')).toBeUndefined()
   })
 
+  it('tells the model the configured ctx_execute time limit, not the longer upstream one', async () => {
+    const { ctx } = await fixture()
+    expect(ctx.tools.get('ctx_execute')?.parameters).toMatchObject({ properties: { timeoutMs: { maximum: 15_000 } } })
+  })
+
   it('requires a one-time grant for another project and never merges its index with the caller', async () => {
     const { ctx, agent, call } = await fixture({ sandbox: 'danger-full-access' })
     const a = await realpath(await tempDir('dsh-cm-a-', true))

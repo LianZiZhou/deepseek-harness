@@ -29,7 +29,7 @@ kind: "package-reference"
 
 插件加载后，`enabledByDefault` 默认为 `true`。`projectOverrides` 的每项由绝对路径 `directory` 和开关 `enabled` 组成。子目录继承最近的项目设置，遇到独立注册的工作区则按对应项目判断。关闭项目后停止索引、自动替换输出和注入指令，保留已有数据。
 
-`ctx_execute` 和 `ctx_batch` 使用 macOS 的 `sandbox-exec` 进行只读执行，不能联网。在有对应解释器时，支持前台 Shell、JavaScript、TypeScript 和 Python。不支持的主机会拒绝执行。`executionTimeoutMs`（600,000 毫秒）、`executionGraceMs`（1000 毫秒）和 `executionMaxBytes`（8,388,608 字节）分别限制执行时长、终止等待时间和总输出量。
+`ctx_execute` 和 `ctx_batch` 使用 macOS 的 `sandbox-exec` 进行只读执行，不能联网。在有对应解释器时，支持前台 Shell、JavaScript、TypeScript 和 Python。不支持的主机会拒绝执行。`executionTimeoutMs`（600,000 毫秒）、`executionGraceMs`（1000 毫秒）和 `executionMaxBytes`（8,388,608 字节）分别限制执行时长、终止等待时间和总输出量。`ctx_execute` 的参数定义把 `timeoutMs` 的上限写为 `executionTimeoutMs`，超出的值按该上限执行。
 
 路径索引支持 macOS 和提供 `/proc/self/fd` 的 Linux。一个目录作为一个来源。选择子目录时也从项目根目录起逐层应用 `.gitignore` 规则；明确指定单个文件时不应用忽略规则。遍历时跳过链接、二进制文件、`.git`、`node_modules`、其他已注册工作区和索引库。输入上限 `executionMaxBytes` 包括标题、分隔符和判定能否收录时读取的文件。
 
