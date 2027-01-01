@@ -100,7 +100,7 @@ function draw(options: Drawn = {}) {
     useContextModeSyncFocus: bindSnapshotSelector(focus),
   } as ContextModeSettingsProps
   render(<ContextModeSettings {...props} />)
-  return { ...operations, mutate, sync, status }
+  return { ...operations, mutate, source, sync, status }
 }
 
 type Scope = BoundFunctions<typeof queries>
@@ -241,6 +241,16 @@ it('has nothing to save after a directory returns to its saved choice', () => {
   fireEvent.click(toggle('app'))
   expect(screen.queryByText(en.unsaved)).toBeNull()
   expect(directory('app').queryByText(en.syncStopsOnSave)).toBeNull()
+})
+
+it('reads the sync state again once the Host applies a saved switch, and not for an unrelated setting', () => {
+  const { refreshSync, source } = draw()
+  const before = source.getSnapshot()
+  const calls = refreshSync.mock.calls.length
+  act(() => { source.set({ ...before, value: { ...VALUES, gate: false } }) })
+  expect(refreshSync).toHaveBeenCalledTimes(calls)
+  act(() => { source.set({ ...before, value: { ...VALUES, syncOverrides: [] } }) })
+  expect(refreshSync).toHaveBeenCalledTimes(calls + 1)
 })
 
 it('withholds the switch where context-mode itself is off, and locks every staged control on a read-only page', () => {

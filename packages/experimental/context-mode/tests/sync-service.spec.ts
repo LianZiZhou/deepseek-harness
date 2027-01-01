@@ -100,7 +100,8 @@ describe('sync before a Session', () => {
   it('starts the Session when the shared store cannot be read, and reports why', async () => {
     const { index, start, ctx, sharedDir } = await fixture()
     await index('axolotl', 'theirs')
-    const [{ key }] = (await ctx.contextMode.syncOverview(signal)).databases as [{ key: string }]
+    const key = (await ctx.contextMode.syncOverview(signal)).databases[0]?.key ?? ''
+    expect(key).not.toBe('')
     await rm(join(sharedDir, 'projects', key), { recursive: true })
     await mkdir(join(sharedDir, 'projects', key))
     await writeFile(join(sharedDir, 'projects', key, 'context.db'), 'not a database '.repeat(100))

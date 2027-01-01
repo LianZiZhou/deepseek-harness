@@ -53,7 +53,7 @@ kind: "package-reference"
 
 `plugins.bundle.config` 入口通过 `ctx.configForms` 使用同一份 `context-mode` 表单。页面打开、手动刷新和清除成功后都会读取状态。刷新失败时保留之前的数据并注明是旧数据；只有首次读取失败才没有数据可显示。所有合计和柱形都由 `src/client/usage.ts` 从每日记录计算，因此同一时间范围内的总数、项目行和图表一致。同一时间只展开一个项目，收起时会关闭其报告和清除确认，保留尚未保存的设置。
 
-数据同步区在页面打开、手动刷新，以及同步、选择冲突或删除之后读取 `syncOverview`。刷新失败时保留之前的列表。目录开关把 `syncOverrides` 的草稿放进同一份表单，和其他设置一起保存。**立即同步**、选择冲突和删除会立即调用 Remote，并按已保存的设置执行，所以前两项只对已保存为同步的目录出现。在对话框中把冲突交给 Agent，只修改 `syncConflicts` 的草稿。提示是一个 `conversation.input.dock` 入口，只在 Remote 挂载期间注册。它对每个目录只调用一次 `syncOffer`，插件页无法打开时不显示，点击后通过 `pluginNavigation` 打开 Bundle 的页面。页面随后滚动到数据同步区，即使 Host 还没有列出这个目录，也会列出它。
+数据同步区在页面打开、手动刷新、保存的开关生效，以及同步、选择冲突或删除之后读取 `syncOverview`。刷新失败时保留之前的列表。目录开关把 `syncOverrides` 的草稿放进同一份表单，和其他设置一起保存。**立即同步**、选择冲突和删除会立即调用 Remote，并按已保存的设置执行，所以前两项只对已保存为同步的目录出现。在对话框中把冲突交给 Agent，只修改 `syncConflicts` 的草稿。提示是一个 `conversation.input.dock` 入口，只在 Remote 挂载期间注册。它对每个目录只调用一次 `syncOffer`，插件页无法打开时不显示，点击后通过 `pluginNavigation` 打开 Bundle 的页面。页面随后滚动到数据同步区，即使 Host 还没有列出这个目录，也会列出它。
 
 </details>
 

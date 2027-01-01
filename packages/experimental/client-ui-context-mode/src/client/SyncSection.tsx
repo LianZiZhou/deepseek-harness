@@ -66,7 +66,16 @@ export function SyncSection(props: SyncSectionProps) {
   const [open, setOpen] = useState<string | undefined>(undefined)
   const [unfolded, setUnfolded] = useState<boolean | undefined>(undefined)
   const read = useCallback(() => { void refreshSync() }, [refreshSync])
+  const { saved } = form
+  // 保存不会重挂远程服务时，Host 的同步状态只能靠重新读取更新。
+  const applied = saved && JSON.stringify([saved.enabledByDefault, saved.projectOverrides, saved.syncByDefault, saved.syncOverrides])
+  const known = useRef(applied)
   useEffect(read, [read])
+  useEffect(() => {
+    const before = known.current
+    known.current = applied
+    if (before !== undefined && before !== applied) read()
+  }, [applied, read])
   const arriving = focus?.pending === true && settled && view.phase !== 'loading'
   useEffect(() => {
     const node = heading.current
