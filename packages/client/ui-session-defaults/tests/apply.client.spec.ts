@@ -33,7 +33,7 @@ interface SessionRow {
 async function bench(extras?: HostExtras) {
   const host = hostOf(viewOf(), extras)
   const { ctx } = host
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -56,7 +56,7 @@ async function bench(extras?: HostExtras) {
   } as never, () => null)
   const registerFactory = vi.spyOn(slots, 'registerFactory')
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   const face = slots.entries('settings.section')[0]?.inject?.() as SessionDefaultsPageInjected | undefined
   if (face === undefined) throw new Error('the page is not registered')
   return { ...host, slots, sessions, fiber, face, confirm, loadModes, registerFactory }

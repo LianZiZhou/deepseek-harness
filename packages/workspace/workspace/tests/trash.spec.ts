@@ -94,7 +94,8 @@ async function harness(config?: Config) {
     header('other', dir),
   ]) persistence.stored.set(meta.id, meta)
   ctx.provide('sessionPersistence', persistence.service() as never)
-  const fiber = await ctx.use(WorkspaceRegistry, { trashSweepIntervalMs: 3_600_000, ...config })
+  const fiber = ctx.use(WorkspaceRegistry, { trashSweepIntervalMs: 3_600_000, ...config })
+  await fiber
   onTestFinished(() => fiber.dispose())
   const registry = ctx.workspaceRegistry
   const workspace = await registry.create(dir)

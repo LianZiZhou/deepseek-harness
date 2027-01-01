@@ -4,7 +4,7 @@ import type { BusyEnterBehavior } from './submission-settings.ts'
 
 /** Live preferences; the browser receives every field through its synced Config. */
 export interface ConversationConfig {
-  /** Enter key behavior while a turn is running. */
+  /** Delivery mode for Send and collapsed-composer Enter while a turn is running. */
   busyEnter: Volatile<BusyEnterBehavior>
   /** 选择另一个 Workspace 时，草稿是否留在原来的 Workspace。 */
   separateWorkspaceDrafts: Volatile<boolean>

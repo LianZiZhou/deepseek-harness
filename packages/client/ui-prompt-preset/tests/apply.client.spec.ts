@@ -45,7 +45,7 @@ function catalogOf(providers: readonly string[]) {
 /** The context, the slot registry, and every Remote call this apply makes. */
 async function bench() {
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -155,7 +155,7 @@ function declareConversation(slots: SlotRegistry): () => void {
 async function bindingOf(parent: Context, id: string) {
   let inner: Context | undefined
   const fiber = parent.use({ apply: (scope: Context) => { inner = scope } })
-  await fiber.await()
+  await fiber
   return { binding: { sessionId: SessionId(id), ctx: inner! }, fiber }
 }
 
@@ -203,10 +203,11 @@ function sessionsDouble(ctx: Context, state: { byId: Record<string, SessionRow> 
 async function mountOver(ctx: Context, sessions: ReturnType<typeof sessionsDouble>) {
   ctx.provide('conversation', {} as never)
   ctx.provide('sessions', sessions as never)
-  await ctx.use(ModelDirectoryResolver).await()
+  await ctx.use(ModelDirectoryResolver)
   const fiber = ctx.use({ inject: [...inject, 'conversation'], apply })
-  await fiber.await()
-  return fiber
+  await fiber
+  // A Fiber is thenable, so returning it bare from an async function would await it.
+  return { fiber }
 }
 
 /** Mount the plugin with both slot declarations and a sessions double in place. */
@@ -215,7 +216,7 @@ async function mounted(options: { byId?: Record<string, SessionRow> } = {}) {
   const root = declareRoot(stage.slots)
   const conversation = declareConversation(stage.slots)
   const sessions = sessionsDouble(stage.ctx, { byId: options.byId ?? {} })
-  const fiber = await mountOver(stage.ctx, sessions)
+  const { fiber } = await mountOver(stage.ctx, sessions)
   return { ...stage, fiber, sessions, root, conversation }
 }
 

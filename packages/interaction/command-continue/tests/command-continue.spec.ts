@@ -20,7 +20,8 @@ async function bench(ending: TurnEndReason | undefined, agentShape: { resume?: f
   await ctx.use(SessionStore)
   await ctx.use(MemorySessionDataService)
   await ctx.use(CommandRuntime)
-  const fiber = await ctx.use(commandContinue)
+  const fiber = ctx.use(commandContinue)
+  await fiber
   const session = await createLiveSession(ctx, { id: SessionId('continue-target') })
   if (ending !== undefined) {
     session.append('turn/start', { turn: 1 })

@@ -23,7 +23,8 @@ const workspace = (id: string): WorkspaceView => ({
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 })
 const workspaces: WorkspaceSnapshot = {
-  items: [workspace('alpha'), workspace('beta')], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  items: [workspace('alpha'), workspace('beta')], archivedSessionIds: [], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
 }
 const summary = (id: string): SessionSummary => ({
   id: sid(id), title: id, displayTitle: id, running: false, blank: false, updatedAt: 0, retainedBy: {},

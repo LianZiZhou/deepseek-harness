@@ -1069,6 +1069,7 @@ function SearchResults({
   workspaces,
   archivedSessionIds,
   archivedFilter,
+  deletingSessionIds,
   query,
   remote,
   resultLimit,
@@ -1097,6 +1098,8 @@ function SearchResults({
   archivedSessionIds: readonly SessionNode['id'][]
   /** Search matches follow the archived filter selected for the list. */
   archivedFilter: ArchivedFilter
+  /** Sessions being permanently deleted; search never shows them. */
+  deletingSessionIds: readonly SessionNode['id'][]
   /** Unarchive an archived result row in place. */
   onUnarchive: (id: SessionNode['id']) => void
   query: string
@@ -1114,14 +1117,15 @@ function SearchResults({
   // The Session list republishes while replies run; each republish updates the
   // previous index so unchanged titles, labels, and ids keep their preparation.
   const [built, setBuilt] = useState(() => ({
-    list, workspaces, archivedSessionIds, archivedFilter,
-    index: sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter),
+    list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds,
+    index: sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds),
   }))
   let index = built.index
   if (built.list !== list || built.workspaces !== workspaces
-    || built.archivedSessionIds !== archivedSessionIds || built.archivedFilter !== archivedFilter) {
-    index = sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, built.index)
-    setBuilt({ list, workspaces, archivedSessionIds, archivedFilter, index })
+    || built.archivedSessionIds !== archivedSessionIds || built.archivedFilter !== archivedFilter
+    || built.deletingSessionIds !== deletingSessionIds) {
+    index = sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds, built.index)
+    setBuilt({ list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds, index })
   }
   const local = useMemo(() => matchSessionMetadata(index, query), [index, query])
   const results = useMemo(
@@ -1328,6 +1332,7 @@ export function WorkspaceBrowser({
   const workspaceStreamState = useWorkspaces(state => state.state)
   const archivedSessionIds = useWorkspaces(state => state.archivedSessionIds)
   const pinnedSessionIds = useWorkspaces(state => state.pinnedSessionIds)
+  const deletingSessionIds = useWorkspaces(state => state.deletingSessionIds)
   // Live occupancy of this surface's directory-flow hole (the same source the
   // flow reads): a composition without a picking affordance can add nothing.
   const directoryFlowAvailable = useDirectoryFlow(occupied => occupied)
@@ -1380,8 +1385,8 @@ export function WorkspaceBrowser({
     [archivedSessionIds, pinnedSessionIds],
   )
   const rowState = useMemo<SessionRowState>(
-    () => ({ ...orderState, archivedFilter }),
-    [orderState, archivedFilter],
+    () => ({ ...orderState, deletingSessionIds, archivedFilter }),
+    [orderState, deletingSessionIds, archivedFilter],
   )
   const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
@@ -1861,6 +1866,7 @@ export function WorkspaceBrowser({
             workspaces={workspaces}
             archivedSessionIds={archivedSessionIds}
             archivedFilter={archivedFilter}
+            deletingSessionIds={deletingSessionIds}
             query={normalizedQuery}
             remote={remoteSearch}
             resultLimit={page.limit}

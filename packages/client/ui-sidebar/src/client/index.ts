@@ -60,7 +60,7 @@ export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts', 
  * @param config - Host-synced arrangement of the panel entries, shown until the settings form answers.
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<SidebarConfig>): void {
-  const workspaceNavigation = ctx.get('uiWorkspace') as unknown as WorkspaceNavigation
+  const workspaceNavigation = (ctx as ClientContext & { uiWorkspace: WorkspaceNavigation }).uiWorkspace
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar: dictionaries')
   const layout = createPanelLayout(config, ctx.configForms.get<PanelLayoutValues>(SETTINGS_NAMESPACE))
   ctx.effect(() => layout.start(), 'ui-sidebar: panel arrangement')

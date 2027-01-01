@@ -78,7 +78,8 @@ async function setup() {
   })
   const resolveAgent = vi.fn(async (id: SessionId) => ({ agent: ctx.agents.get(id)! }))
   ctx.provide('sessionController', { create, resolveAgent } as never)
-  const fiber = await ctx.use(plugin, { mode: 'workspace-delegation' })
+  const fiber = ctx.use(plugin, { mode: 'workspace-delegation' })
+  await fiber
   const approve = (answer: ApprovalOutcome = 'allowed-once') => ctx.on('approval/request', async () => answer)
   const input = (fields = args, signal = new AbortController().signal) => ({ name: 'workspace_delegate', callId: ToolCallId('dispatch'), arguments: fields, agent: caller, signal })
   const call = (fields = args, signal?: AbortSignal) => executeToolFixture(ctx, input(fields, signal))
@@ -437,7 +438,8 @@ describe('workspace_delegate', () => {
 
   it('blocks a captured direct tool after its delegation projection has been released', async () => {
     const { ctx, caller, resolveAgent } = await setup()
-    const fiber = await ctx.use(plugin)
+    const fiber = ctx.use(plugin)
+    await fiber
     const tool = ctx.tools.get('session_send_message', caller)!
     await fiber.dispose()
     const result = await executeDefinitionFixture(ctx, tool, {

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
@@ -18,6 +18,7 @@ const sid = (id: string): SessionId => id as SessionId
 
 async function composed(): Promise<Context> {
   const ctx = new Context()
+  new MemorySessionDataService(ctx)
   await ctx.use(SessionStore)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(AgentRegistry)

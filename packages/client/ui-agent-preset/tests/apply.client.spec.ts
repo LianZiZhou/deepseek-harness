@@ -85,8 +85,8 @@ async function bench(options: {
   let ROSTER: { ok: true; value: { presets: AgentPresetRow[] } } = options.presets === undefined
     ? ROSTER_ONE : { ok: true, value: { presets: options.presets } }
   const moveDefault = (): void => { ROSTER = ROSTER_MOVED }
-  await ctx.use(SlotRegistry).await()
-  await ctx.use(StaticUiResponsive).await()
+  await ctx.use(SlotRegistry)
+  await ctx.use(StaticUiResponsive)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -207,7 +207,7 @@ async function bench(options: {
   }
   ctx.provide('remote:agentPresets', agentPresets as never)
   Object.assign(remote, { agentPresets })
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   if (options.describeGate === undefined) {
     await vi.waitFor(() => {
       expect(ctx.configForms.developerTools.enabled.getSnapshot()).toBe(developerToolsEnabled)
@@ -345,11 +345,11 @@ async function settingsWithoutChip(initialPreset: string, settingsRosterGate?: P
     byId: { blank: { id: 'blank', blank: true, projectionValues: { agentPreset: initialPreset } } },
   })
   const bindingOwner = b.ctx.use({ apply() {} })
-  await bindingOwner.await()
+  await bindingOwner
   sessions.binding('blank')!.ctx = bindingOwner.ctx
   b.ctx.provide('sessions', sessions as never)
   const feature = b.ctx.use({ inject: [...inject], apply })
-  await feature.await()
+  await feature
   const section = (b.slots.entries('settings.section')[0]!
     .inject as unknown as () => AgentPresetSectionInjected)()
   await section.load()
@@ -407,7 +407,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
 
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     // The default preset is edited in the section, where the roster is
     // visible; a General row would duplicate the same settings field.
@@ -422,7 +422,7 @@ describe('ui-agent-preset apply', () => {
   it('registers into a declaration that arrives after apply', async () => {
     const { ctx, slots } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     declareRoot(slots)
 
@@ -447,7 +447,7 @@ describe('ui-agent-preset apply', () => {
       const uiWorkspace = uiWorkspaceDouble()
       ctx.provide('uiWorkspace', uiWorkspace as never)
       const feature = ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
-      await feature.await()
+      await feature
 
       const entry = slots.entries('plugins.add.actions')[0]!
       expect(entry.component).toBe(CreatePluginMenuItem)
@@ -476,7 +476,7 @@ describe('ui-agent-preset apply', () => {
     const { ctx, slots, setDeveloperTools } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
 
@@ -550,7 +550,7 @@ describe('ui-agent-preset apply', () => {
     const { ctx, slots, calls, remote } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
     await section.load()
     const before = calls.length
@@ -574,7 +574,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('conversation', {} as never)
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
     await section.load()
     const before = calls.length
@@ -605,7 +605,7 @@ describe('ui-agent-preset apply', () => {
     const { ctx, slots, calls, remote } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const before = calls.length
 
     remote.emit('settings/document-updated', ['agent-preset-registry', 1])
@@ -624,7 +624,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
     const fiber = ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
-    await fiber.await()
+    await fiber
 
     const chip = slots.entries('conversation.hero.agentPreset')[0]!
     expect(chip.component).toBe(AgentPresetSeat)
@@ -649,7 +649,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('conversation', {} as never)
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
 
     const chip = slots.entries('conversation.hero.agentPreset')[0]!
     const seat = (chip.inject as unknown as () => AgentPresetSeatInjected)()
@@ -693,7 +693,7 @@ describe('ui-agent-preset apply', () => {
     const sessions = sessionsDouble(ctx, state)
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const injectSeat = slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId: SessionId) => AgentPresetSeatInjected
     const first = injectSeat(brandString<SessionId>('s1'))
@@ -727,12 +727,12 @@ describe('ui-agent-preset apply', () => {
       }
       const sessions = sessionsDouble(ctx, state)
       const bindingOwner = ctx.use({ apply() {} })
-      await bindingOwner.await()
+      await bindingOwner
       sessions.binding('s1')!.ctx = bindingOwner.ctx
       ctx.provide('sessions', sessions as never)
       ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
       const feature = ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
-      await feature.await()
+      await feature
       const seat = (slots.entries('conversation.hero.agentPreset')[0]!
         .inject as unknown as (sessionId: SessionId) => AgentPresetSeatInjected)(brandString<SessionId>('s1'))
       await seat.load()
@@ -776,7 +776,7 @@ describe('ui-agent-preset apply', () => {
     })
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const section = (slots.entries('settings.section')[0]!
       .inject as unknown as () => AgentPresetSectionInjected)()
     await section.load()
@@ -800,7 +800,7 @@ describe('ui-agent-preset apply', () => {
     const sessions = sessionsDouble(ctx, sessionState)
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const section = (slots.entries('settings.section')[0]!
       .inject as unknown as () => AgentPresetSectionInjected)()
     const seat = (slots.entries('conversation.hero.agentPreset')[0]!
@@ -868,7 +868,7 @@ describe('ui-agent-preset apply', () => {
     const { ctx, slots, calls } = await bench({ failSettingsUpdate: true })
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const section = (slots.entries('settings.section')[0]!
       .inject as unknown as () => AgentPresetSectionInjected)()
     await section.load()
@@ -899,7 +899,7 @@ describe('ui-agent-preset apply', () => {
     const sessions = sessionsDouble(ctx, state)
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const injectSeat = slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId?: SessionId) => AgentPresetSeatInjected
     const chip = injectSeat()
@@ -932,7 +932,7 @@ describe('ui-agent-preset apply', () => {
     })
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const chip = (slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId: SessionId) => AgentPresetSeatInjected)(brandString<SessionId>('s1'))
 
@@ -957,7 +957,7 @@ describe('ui-agent-preset apply', () => {
     })
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const chip = slots.entries('conversation.input.left')[0]!.inject?.(brandString<SessionId>('imported') as never)
     if (chip === undefined || !isSeatFace(chip)) throw new Error('the composer chip injects no seat face')
 
@@ -984,7 +984,7 @@ describe('ui-agent-preset apply', () => {
       byId: { first: { id: 'first', ...imported }, second: { id: 'second', ...imported } },
     }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const entry = slots.entries('conversation.input.left')[0]!
     const first = entry.inject?.(brandString<SessionId>('first') as never)
     const second = entry.inject?.(brandString<SessionId>('second') as never)
@@ -1021,7 +1021,7 @@ describe('ui-agent-preset apply', () => {
     const sessions = sessionsDouble(ctx, state)
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const chip = (slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId: SessionId) => AgentPresetSeatInjected)(brandString<SessionId>('s1'))
 
@@ -1059,7 +1059,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('conversation', {} as never)
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const label = headerLabelInjected(slots)
 
     await label.load()
@@ -1076,7 +1076,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('conversation', {} as never)
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const label = headerLabelInjected(slots)
 
     expect(await label.readLabel(brandString<SessionId>('s1'))).toBeNull()
@@ -1091,7 +1091,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     const uiWorkspace = uiWorkspaceDouble()
     ctx.provide('uiWorkspace', uiWorkspace as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
     const injectSeat = slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId?: SessionId) => AgentPresetSeatInjected
@@ -1121,7 +1121,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('sessions', sessions as never)
     const uiWorkspace = uiWorkspaceDouble()
     ctx.provide('uiWorkspace', uiWorkspace as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
     const injectSeat = slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId?: SessionId) => AgentPresetSeatInjected
@@ -1171,7 +1171,7 @@ describe('ui-agent-preset apply', () => {
     const sessions = sessionsDouble(ctx, state)
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    await ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
     const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
     const injectSeat = slots.entries('conversation.hero.agentPreset')[0]!
       .inject as unknown as (sessionId?: SessionId) => AgentPresetSeatInjected
@@ -1212,7 +1212,7 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
 
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     // No conversation scope mounted: the face omits the affordance and the
     // section hides its button rather than staging into nowhere.
@@ -1252,7 +1252,7 @@ async function analyticsBench(
   b.ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
   const track = vi.fn()
   b.ctx.provide('productAnalytics', { enabled: true, track } as never)
-  await b.ctx.use({ inject: [...inject], apply }).await()
+  await b.ctx.use({ inject: [...inject], apply })
   const seat = (b.slots.entries('conversation.hero.agentPreset')[0]!.inject as
     (sessionId?: SessionId) => AgentPresetSeatInjected & Record<string, unknown>)(
     bound === undefined ? undefined : brandString<SessionId>('blank'))
@@ -1812,7 +1812,7 @@ describe('scenario kit surfaces', () => {
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
     const fiber = ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
-    await fiber.await()
+    await fiber
     expect(slots.entries('conversation.hero.controls')).toHaveLength(0)
     expect(slots.entries('library.page')).toHaveLength(0)
 

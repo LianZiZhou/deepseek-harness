@@ -124,9 +124,9 @@ export function apiSessionSubagentOwnershipError(sessionId: SessionId): ApiSessi
 
 /** Owns every operation that may create, resume, or configure a Web Agent. */
 export class ApiSessionAgentController {
+  /** Disposers of the Agents this controller created, resumed, or forked, keyed by Session. */
+  private readonly handles = new Map<SessionId, AgentHandle>()
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
-  /** Handles of the Agents this controller created or resumed; the only Agents it may stop. */
-  private readonly handles = new WeakMap<Agent, AgentHandle>()
   /** Idle releases in progress; a resolution of the same Session waits for them and then resumes it. */
   private readonly releases = new Map<SessionId, Promise<void>>()
   private readonly claims = new Map<SessionId, Promise<void>>()
@@ -143,6 +143,9 @@ export class ApiSessionAgentController {
    */
   initialize(): void {
     const ctx = this.ctx
+    ctx.on('agent/disposed', ({ agent }) => {
+      if (this.handles.get(agent.id)?.agent === agent) this.handles.delete(agent.id)
+    })
     ctx.typert.lookups.configure('agent', async (sessionId: SessionId) => {
       const found = await this.resolveAgent(sessionId)
       if ('error' in found) throw found.error
@@ -158,39 +161,21 @@ export class ApiSessionAgentController {
       if ('error' in found) throw found.error
       return found.agent.ctx
     })
-    ctx.on('workspace/session-release', ({ sessionId }) => this.release(sessionId))
-  }
-
-  /**
-   * Stop and dispose the live Agent this controller started for a Session,
-   * so its write handle closes before the Session moves to the trash. A
-   * running turn is cancelled and awaited; an Agent another owner started is
-   * left alone.
-   * @param sessionId - Session about to move to the trash.
-   * @returns resolution once the Agent this controller owned is disposed.
-   */
-  async release(sessionId: SessionId): Promise<void> {
-    await this.resumes.get(sessionId)?.catch((resumeError: unknown) => {
-      // That resume's own caller reports its failure; the release only waits for it to settle.
-      void resumeError
-    })
-    const live = this.ctx.agents.get(sessionId)
-    const handle = live === undefined ? undefined : this.handles.get(live)
-    if (live === undefined || handle === undefined) return
-    if (live.status !== 'idle') {
-      live.cancel({ kind: 'user' })
-      await live.whenIdle()
-    }
-    await handle.dispose()
+    ctx.on('workspace/session-release', ({ sessionId }) => this.releaseForTrash(sessionId))
   }
 
   /**
    * Whether this controller started an Agent and may therefore stop it.
    * @param agent - live Agent.
-   * @returns true for an Agent recorded through {@link adopt}.
+   * @returns true for an Agent recorded through {@link retain}.
    */
   owns(agent: Agent): boolean {
-    return this.handles.has(agent)
+    return this.handleOf(agent) !== undefined
+  }
+
+  private handleOf(agent: Agent): AgentHandle | undefined {
+    const handle = this.handles.get(agent.id)
+    return handle?.agent === agent ? handle : undefined
   }
 
   /**
@@ -199,7 +184,7 @@ export class ApiSessionAgentController {
    * @returns resolution once the Agent is disposed.
    */
   async releaseIdle(agent: Agent): Promise<void> {
-    const handle = this.handles.get(agent)
+    const handle = this.handleOf(agent)
     if (handle === undefined || this.resumes.has(agent.id) || this.releases.has(agent.id)) return
     // Recorded before the disposal starts, whose first events already read it.
     const release = Promise.resolve().then(() => handle.dispose()).finally(() => { this.releases.delete(agent.id) })
@@ -293,17 +278,6 @@ export class ApiSessionAgentController {
   }
 
   /**
-   * Record the handle of an Agent this controller started, so a later log
-   * replacement can stop it.
-   * @param handle - handle returned by `ctx.agents.create` or `ctx.agents.resume`.
-   * @returns the handle's Agent.
-   */
-  adopt(handle: AgentHandle): Agent {
-    this.handles.set(handle.agent, handle)
-    return handle.agent
-  }
-
-  /**
    * Stop the Session's live Agent, run `replace` while no Agent holds the
    * log, and resume the Session. Concurrent resolutions of the same identity
    * wait for the resumed Agent instead of reopening the log mid-replacement.
@@ -320,7 +294,7 @@ export class ApiSessionAgentController {
       void resumeError
     })
     const live = this.ctx.agents.get(sessionId)
-    const handle = live === undefined ? undefined : this.handles.get(live)
+    const handle = live === undefined ? undefined : this.handleOf(live)
     if (live !== undefined && handle === undefined) throw new ApiSessionForeignOwner(sessionId)
     const task = (async (): Promise<Agent> => {
       await handle?.dispose()
@@ -359,8 +333,61 @@ export class ApiSessionAgentController {
    */
   async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
     const named = request.sessionId
-    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeNew(request)))
+    if (named === undefined) return this.createMinted(request.cwd, await this.composeNew(request))
     return this.inOrder(named, async () => this.created(await this.claim(named, request)))
+  }
+
+  /**
+   * Keep the disposer of an Agent this controller published, so a Session
+   * deletion can release it.
+   * @param handle - the owned Agent and its disposer.
+   * @returns the handle's Agent.
+   */
+  retain(handle: AgentHandle): Agent {
+    this.handles.set(handle.agent.id, handle)
+    return handle.agent
+  }
+
+  /** Stop a held Agent's turn as a user stop, which a restored Session records, then release the Agent. */
+  private async releaseForTrash(sessionId: SessionId): Promise<void> {
+    await Promise.allSettled([this.claims.get(sessionId), this.resumes.get(sessionId)])
+    const agent = this.handles.get(sessionId)?.agent
+    if (agent !== undefined && agent.status !== 'idle') {
+      agent.cancel({ kind: 'user' })
+      await agent.whenIdle()
+    }
+    await this.release([sessionId])
+  }
+
+  /**
+   * Release the Agents this controller holds for stopped Sessions. Waits
+   * for creations and resumes of those Sessions that are in flight, forgets the
+   * handles, and disposes each Agent, which stops its turn, cancels its owned
+   * background work, and closes its write handle.
+   * @param sessionIds - the stopped Sessions.
+   * @returns resolution once every held Agent is disposed.
+   * @throws {AggregateError} naming the disposal failures; every Agent is still disposed.
+   */
+  async release(sessionIds: readonly SessionId[]): Promise<void> {
+    await Promise.allSettled(sessionIds.flatMap(id => [this.claims.get(id), this.resumes.get(id)]
+      .filter(pending => pending !== undefined)))
+    const targets: AgentHandle[] = []
+    for (const id of sessionIds) {
+      const handle = this.handles.get(id)
+      if (handle === undefined) continue
+      this.handles.delete(id)
+      targets.push(handle)
+    }
+    if (targets.length === 0) return
+    const failures: unknown[] = []
+    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
+      if (result.status === 'rejected') failures.push(result.reason)
+    }
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the Workspace registry logs them. */ new AggregateError(
+        failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
+      )
+    }
   }
 
   /**
@@ -453,14 +480,21 @@ export class ApiSessionAgentController {
     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
       throw new ApiSessionSubagentOwnership(sessionId)
     }
-    return this.adopt(await this.ctx.agents.resume({
+    return this.retain(await this.ctx.agents.resume({
       resumeSessionId: sessionId,
       agentOptions: this.agentOptions(),
       setup: composition.setup,
     }))
   }
 
-  private async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
+  /**
+   * Run one operation against a Session id after that id's earlier claims settle, so a stop's `release()`
+   * waits for every in-flight creation and resume of the id it deletes.
+   * @param sessionId - Session identity whose operations serialize.
+   * @param operation - work admitted after earlier claims of the same id settle.
+   * @returns the operation result.
+   */
+  async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
     const result = (this.claims.get(sessionId) ?? Promise.resolve()).then(operation)
     const settled = result.then(() => undefined, () => undefined)
     this.claims.set(sessionId, settled)
@@ -483,7 +517,7 @@ export class ApiSessionAgentController {
         throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd)
       }
       const composition = await this.composeNew(request, sessionId)
-      return await this.reuseLive(live, request, composition) ?? this.createMinted(request.cwd, composition)
+      return await this.reuseLive(live, request, composition) ?? (await this.createMinted(request.cwd, composition)).agent
     }
     let observation: SessionObservation
     try {
@@ -505,20 +539,20 @@ export class ApiSessionAgentController {
       reusable = request.reusable(sessionId) && !observed.events.some(event => event.type === 'turn/start')
     }
     const composition = await this.composeNew(request, reusable ? sessionId : undefined)
-    if (!reusable) return this.createMinted(request.cwd, composition)
+    if (!reusable) return (await this.createMinted(request.cwd, composition)).agent
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
-      return this.adopt(await this.ctx.agents.resume({
+      return this.retain(await this.ctx.agents.resume({
         resumeSessionId: sessionId,
         agentOptions: this.agentOptions(),
         setup: this.reuseSetup(composition),
       }))
     } catch (error: unknown) {
-      if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
+      if (error instanceof ApiSessionStartedSinceObserved) return (await this.createMinted(request.cwd, composition)).agent
       if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError') throw error
       // Another resume in this process may hold the writer for the Agent it published.
       return this.ctx.agents.get(sessionId) === undefined
-        ? this.createMinted(request.cwd, composition)
+        ? (await this.createMinted(request.cwd, composition)).agent
         : this.claim(sessionId, request)
     }
   }
@@ -573,8 +607,11 @@ export class ApiSessionAgentController {
     return { agent, agentPreset: this.presetForSession(agent.session) }
   }
 
-  private createMinted(cwd: string, composition: ApiSessionComposition): Promise<Agent> {
-    return this.createAgent(brandString<SessionId>(`session-${randomUUID()}`), cwd, composition)
+  private createMinted(cwd: string, composition: ApiSessionComposition): Promise<ApiSessionCreated> {
+    const sessionId = brandString<SessionId>(`session-${randomUUID()}`)
+    // The Session is published before its Agent is retained, so a client can delete it in between; claiming the id
+    // first is what lets release() wait for this creation instead of skipping it.
+    return this.inOrder(sessionId, async () => this.created(await this.createAgent(sessionId, cwd, composition)))
   }
 
   private async createAgent(sessionId: SessionId, cwd: string, composition: ApiSessionComposition): Promise<Agent> {
@@ -583,7 +620,7 @@ export class ApiSessionAgentController {
     } catch (error: unknown) {
       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
     }
-    return this.adopt(await this.ctx.agents.create({
+    return this.retain(await this.ctx.agents.create({
       sessionId,
       agentOptions: this.agentOptions(),
       meta: {

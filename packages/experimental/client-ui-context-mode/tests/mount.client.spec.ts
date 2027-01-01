@@ -61,7 +61,8 @@ async function fixture() {
 
 it('mounts usage and settings under the same bundle key and withdraws the entry and Remote together', async () => {
   const b = await fixture()
-  const plugin = await b.ctx.use({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+  const plugin = b.ctx.use({ inject: [...inject], apply: ctx => mountContextMode(ctx, REMOTE) })
+  await plugin
   expect(b.get).toHaveBeenCalledExactlyOnceWith('context-mode')
   expect(b.ctx.slots.entries('plugins.bundle.config').find(entry => entry.component === ContextModeSettings))
     .toMatchObject({ options: { key: BUNDLE }, locale: 'contextMode' })

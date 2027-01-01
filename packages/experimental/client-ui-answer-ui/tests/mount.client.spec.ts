@@ -84,7 +84,8 @@ async function fixture(harnessAccess = false) {
 
 it('mounts every placement and withdraws all of them with the Remote', async () => {
   const f = await fixture()
-  const plugin = await f.start()
+  const plugin = f.start()
+  await plugin
   hostApply()
   expect(f.get).toHaveBeenCalledExactlyOnceWith('answer-ui')
   expect(SLOTS.map(name => f.ctx.slots.entries(name).length)).toEqual([1, 1, 1, 1])
@@ -113,7 +114,8 @@ it('adds a prepared message to the draft of its own Session and shows the data',
 
 it('reads the listed sessions and plugins only while the saved setting allows it', async () => {
   const f = await fixture()
-  const plugin = await f.start()
+  const plugin = f.start()
+  await plugin
   const { harness }: PlacementInjected = f.injected('conversation.chat.markdown.fence')
   harness.openSession('fresh')
   harness.reviewInstall('dsh-new')
@@ -161,7 +163,8 @@ it('opens the pages an interface asks for', async () => {
 
 it('keeps the lists current while access is on and reports a list it cannot read', async () => {
   const f = await fixture()
-  const plugin = await f.start()
+  const plugin = f.start()
+  await plugin
   const { harness }: PlacementInjected = f.injected('conversation.chat.markdown.fence')
   const reload = (): void => { f.changed.get('plugin-manager/changed')?.() }
   f.list.set({ ids: ['x'], byId: { x: f.row('x', 3) } })

@@ -9,7 +9,8 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(
 async function boot() {
   const before = new Set(process.listeners('exit'))
   const ctx = new Context()
-  const fiber = await ctx.use(LocalSubprocessRuntime)
+  const fiber = ctx.use(LocalSubprocessRuntime)
+  await fiber
   cleanups.push(() => fiber.dispose())
   const exitHook = process.listeners('exit').find(listener => !before.has(listener))!
   cleanups.push(async () => { process.off('exit', exitHook) })

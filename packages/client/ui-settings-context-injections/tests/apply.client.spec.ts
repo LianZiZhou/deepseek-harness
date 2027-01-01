@@ -19,7 +19,7 @@ function view(ns: string, revision = 0) {
 /** @param served - namespaces the Host describes; omitted answers a failed read. */
 async function bench(served?: string[]) {
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -27,7 +27,7 @@ async function bench(served?: string[]) {
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
   const remote = new TestRemote(ctx, { settings: { describe: describeSettings } })
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, remote }
 }
 
@@ -52,7 +52,7 @@ describe('ui-settings-context-injections apply', () => {
     const { ctx, slots } = await bench(['context-injections', 'shell'])
     declareRoot(slots)
 
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(1) })
     const entry = slots.entries('settings.section')[0]!
@@ -66,7 +66,7 @@ describe('ui-settings-context-injections apply', () => {
   it('registers nothing while the namespace is not served, and withdraws the page when the Host stops serving it', async () => {
     const { ctx, slots, describeSettings, remote } = await bench(['shell'])
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(describeSettings).toHaveBeenCalled() })
     expect(slots.entries('settings.section')).toHaveLength(0)
 
@@ -85,7 +85,7 @@ describe('ui-settings-context-injections apply', () => {
     const { ctx, slots } = await bench(['context-injections'])
     declareRoot(slots)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(1) })
 
     await fiber.dispose()

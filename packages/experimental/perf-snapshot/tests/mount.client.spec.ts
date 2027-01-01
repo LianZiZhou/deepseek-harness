@@ -29,7 +29,8 @@ it('registers one tab kind with its body and withdraws both before the Remote', 
   ctx.provide('sidebarRightTabs', { register } as never)
   await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: { 'sidebar.right.pane.tab': { kind: 'keyed', scope: 'root' } } } as never, () => null)
-  const plugin = await ctx.use({ inject: [...inject], apply: (scope: Context) => mountPerformancePage(scope, REMOTE) })
+  const plugin = ctx.use({ inject: [...inject], apply: (scope: Context) => mountPerformancePage(scope, REMOTE) })
+  await plugin
   expect(register.mock.calls[0]?.[0]).toMatchObject({ id: '@deepseek-ai/dsh-perf-snapshot', kind: 'performance' })
   expect(ctx.slots.entries('sidebar.right.pane.tab')).toMatchObject([{ component: PerformanceTab, options: { key: '@deepseek-ai/dsh-perf-snapshot' } }])
   await plugin.dispose()

@@ -86,7 +86,7 @@ interface Harness {
   readonly ctx: Context
   readonly adapter: ScriptedAdapter
   readonly agent: Agent
-  readonly driver: Awaited<ReturnType<Context['use']>>
+  readonly driver: ReturnType<Context['use']>
 }
 
 const contexts: Context[] = []
@@ -101,7 +101,8 @@ async function harness(script: ScriptEntry[], config?: goalSession.Config): Prom
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.use(GoalService)
-  const driver = await ctx.use(goalSession, config)
+  const driver = ctx.use(goalSession, config)
+  await driver
   await ctx.use(AgentLoop, {})
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
@@ -1053,7 +1054,7 @@ describe('same-session goal driving', () => {
     const test = await harness(['hang'])
     let agent: Agent | undefined
     // Reloading or disabling the owner plugin at runtime disposes the Agents it created.
-    const owner = await test.ctx.use({
+    const owner = test.ctx.use({
       name: 'goal-test-reloaded-owner',
       inject: ['agents'],
       async apply(ownerCtx: Context) {
@@ -1063,6 +1064,7 @@ describe('same-session goal driving', () => {
         })).agent
       },
     })
+    await owner
     if (agent === undefined) throw new Error('the owner did not create its Agent')
     test.ctx.goals.create(agent, { objective: 'survive owner reload' })
     await waitForRequests(test.adapter, 1)
@@ -1134,10 +1136,8 @@ describe('same-session goal driving', () => {
 
   it('disarms when a round turn/end cannot commit', async () => {
     const test = await harness([textResponse('round ran')])
-    test.ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as { type: string }
-      if (event.type === 'turn/end') throw new Error('turn close permanently rejected')
+    test.ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'turn/end') return new Error('turn close permanently rejected')
     })
     test.ctx.goals.create(test.agent, { objective: 'survive a lost turn end' })
     await waitForRequests(test.adapter, 1)

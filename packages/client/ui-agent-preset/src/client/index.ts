@@ -22,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 // 只有类型：ctx.sessionModes、ctx.defaultTargets，以及默认值部件的插槽。
 import type {} from '@deepseek-ai/dsh-client-ui-session-defaults/client'
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context, type Context as ClientContext } from '@deepseek-ai/cordis'
 import { AgentPresetLabel } from './AgentPresetLabel.tsx'
 import { CreatePluginMenuItem } from './CreatePluginMenuItem.tsx'
 import type { AgentPresetLabelInjected } from './AgentPresetLabel.tsx'
@@ -123,7 +123,7 @@ export function apply(ctx: ClientContext): void {
   }
 
   ctx.effect(() => ctx.locale.register('settings.agentPreset', { zh, en, ja, es, fr, de, ru, pt }), 'ui-agent-preset: settings row dictionaries')
-  const disposeModes = ctx.reflect.provide('sessionModes', createSessionModes(controller, ctx.locale.bind('settings.agentPreset')))
+  const disposeModes = ctx[Context.services].provide('sessionModes', createSessionModes(controller, ctx.locale.bind('settings.agentPreset')))
   ctx.effect(() => () => { void disposeModes() }, 'ui-agent-preset: new-session modes service')
 
   ctx.effect(() => {
