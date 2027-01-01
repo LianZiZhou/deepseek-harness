@@ -2254,6 +2254,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-goal GoalDock id \'goal\'',
       'client-ui-subagent-debugger ComposerLauncher id \'subagent-debugger.launcher\'',
       'experimental-client-ui-claude-code-mods Band id \'claude-code-mods\'',
+      'client-ui-context-mode SyncOfferNotice id \'context-mode.sync-offer\'',
       'client-ui-worktree WorktreeProgress id \'worktree-ui.progress\'',
       'timeline TaskDock id \'timeline\'',
     ],
