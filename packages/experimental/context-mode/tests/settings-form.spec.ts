@@ -35,7 +35,7 @@ it('offers the Plugins form and reapplies project and tool preferences on save',
     const id = await ctx.loader.create({ name: 'cordis:contextMode', config: { storageDir } })
     await ctx.loader.await()
     const entry = ctx.loader.resolve(id)
-    await entry.fiber?.await()
+    await entry.fiber
     const form = () => ctx.settings.describe().find(row => row.ns === id)
     expect(form()?.autoGenerate).toBe(false)
     expect(form()?.value).toEqual({

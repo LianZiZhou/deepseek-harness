@@ -1,4 +1,4 @@
-# The trigger is 7,098 tokens: the 10,098-token window less the 3,000-token
+# The trigger is 7,358 tokens: the 10,358-token window less the 3,000-token
 # output cap. The second request stays below it and still leaves less room
 # than that cap with its margin, so the adapter receives a lower cap. The
 # scripted reply stops there: the session condenses its history and asks again.
@@ -34,7 +34,7 @@
             name: DeepSeek
             models:
               - id: deepseek-v4-flash
-                contextWindow: 10098
+                contextWindow: 10358
                 defaultMaxTokens: 3000
     - id: compaction-working-directory
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'

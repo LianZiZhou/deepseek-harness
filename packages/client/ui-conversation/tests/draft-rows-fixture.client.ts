@@ -26,7 +26,8 @@ export const workspaceList = (
     workspaceId: name as WorkspaceId, defaultEnvironmentId: name as WorkspaceView['defaultEnvironmentId'],
     title: name, path: `/${name}`, sessionIds: ids as readonly SessionId[], createdAt: '', updatedAt: '',
   })),
-  archivedSessionIds: archived as readonly SessionId[], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  archivedSessionIds: archived as readonly SessionId[], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
 })
 
 /** 一份保存的草稿。 */

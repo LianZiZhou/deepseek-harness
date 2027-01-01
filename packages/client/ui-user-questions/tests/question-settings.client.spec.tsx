@@ -133,7 +133,7 @@ describe('settings registration', () => {
   it('registers both rows while the Host serves the namespace and removes them on disposal', async () => {
     const ctx = new Context()
     try {
-      await ctx.use(SlotRegistry).await()
+      await ctx.use(SlotRegistry)
       const slots = ctx.get('slots') as SlotRegistry
       slots.register({ name: 'root', children: {
         'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
@@ -153,7 +153,7 @@ describe('settings registration', () => {
       }
       ctx.provide('configForms', configForms as never)
       const fiber = ctx.use({ inject: ['slots', 'configForms'], apply: (scope: Context) => { registerQuestionSettings(scope, 'question') } })
-      await fiber.await()
+      await fiber
       expect(configForms.get).toHaveBeenCalledWith(SETTINGS_NAMESPACE)
       expect(configForms.whileServed.mock.calls[0]![0]).toEqual([SETTINGS_NAMESPACE])
       expect(slots.entries('settings.general.group.interaction.item')).toHaveLength(0)

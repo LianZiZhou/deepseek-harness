@@ -53,7 +53,8 @@ async function bench({
   })
   const workspaces = createSnapshotStore<WorkspaceSnapshot>({
     items: [workspace('here', members ?? all.map(item => item.id)), workspace('elsewhere', ['foreign'])],
-    archivedSessionIds: archived as readonly SessionId[], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    archivedSessionIds: archived as readonly SessionId[], pinnedSessionIds: [],
+    deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
   })
   const separated = createSnapshotStore(separate)
   const main = new FakeDraftShell(mainDraft)

@@ -33,7 +33,8 @@ const view = (id: WorkspaceId, title: string, sessionIds: SessionId[]) => ({
 })
 const workspaces: WorkspaceSnapshot = {
   items: [view(W1, 'project-one', [CURRENT]), view(W2, 'project-two', [])],
-  archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  archivedSessionIds: [], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
 }
 const sessions = (current: boolean): SessionListState => ({
   ids: [CURRENT], phase: 'ready', projectionsBySession: {},

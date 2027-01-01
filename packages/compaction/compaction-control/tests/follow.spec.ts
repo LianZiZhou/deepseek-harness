@@ -36,7 +36,7 @@ async function setup() {
   await mountAgentLoopTestDependencies(ctx)
   await ctx.use(TypertRegistry)
   const service = ctx.use(CompactionControlService)
-  await service.await()
+  await service
   const control = ctx.get('compactionControl') as CompactionControlService
   const session = await createLiveSession(ctx, { id: SessionId('compacted') })
   // A backend lives in the realm of its preset, where `compaction` is another service.
@@ -243,7 +243,7 @@ describe('release', () => {
   it('reports idle when the Session leaves before its compaction closed', async () => {
     const { ctx, control, emit, follow } = await setup()
     const owner = ctx.use({ name: 'owner', inject: ['sessions', 'sessionData'], apply() {} })
-    await owner.await()
+    await owner
     const session = await createLiveSession(owner.ctx, { id: SessionId('short-lived') })
     const own = updates('compaction-9')
     ctx.emit('compaction/progress', { session, update: own.start() })

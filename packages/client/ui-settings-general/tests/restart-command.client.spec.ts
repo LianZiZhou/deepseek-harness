@@ -82,7 +82,7 @@ describe('invocation', () => {
       name: 'restart-owner',
       apply: (scope: Context) => { registerRestartCommand(scope, makeTranslate(dictionary), restart) },
     })
-    await ctx.use(CommandUiRuntime).await()
+    await ctx.use(CommandUiRuntime)
     await vi.waitFor(() => { expect(commandTaken(ctx.get('commandUi') as CommandUiRuntime, 'restart')).toBe(true) })
     const consumed = vi.fn((): true => true)
     const binding = sessions.retainFor(ctx, SESSION.sessionId).binding

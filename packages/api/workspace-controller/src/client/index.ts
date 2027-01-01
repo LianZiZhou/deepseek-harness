@@ -17,7 +17,8 @@ export type {
   WorkspaceFollowSink, WorkspaceListPhase, WorkspaceRemote, WorkspaceSnapshot,
 } from './model.ts'
 export {
-  WorkspaceArchiveError, WorkspaceCommandError, WorkspaceController, WorkspaceCreateError, WorkspaceTrashError,
+  WorkspaceArchiveError, WorkspaceCommandError, WorkspaceController, WorkspaceCreateError,
+  WorkspaceSessionDeleteError, WorkspaceTrashError,
 } from './service.ts'
 export type {
   EnvironmentSource, IWorkspaces, UnavailableDirectorySource, WorkspaceDeleteOptions, WorkspaceSource,

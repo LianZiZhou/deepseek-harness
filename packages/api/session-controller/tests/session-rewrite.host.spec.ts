@@ -16,6 +16,7 @@ import { buildSessionHeader, checkSessionLog, SESSION_FORMAT_VERSION, SessionLog
 import type { Session, SessionEvent, SessionHeader, SessionHeaderMeta, SessionId, SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionStore, { Session as StoreSession } from '@deepseek-ai/dsh-session-store'
 import { SessionPersistenceRevision, type SessionInspection } from '@deepseek-ai/dsh-session-persistence'
 declare module '@deepseek-ai/dsh-session/types' {
@@ -72,6 +73,7 @@ interface Stored {
 /** A composed controller whose fake Agent factory resumes from an in-memory stored log. */
 async function composed(options: { status?: 'idle' | 'running'; persistence?: false } = {}) {
   const ctx = new Context()
+  new PersistedSessionDataService(ctx)
   await ctx.use(SessionStore)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(AgentRegistry)
@@ -114,7 +116,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
     const cancel = vi.fn()
     cancels.push(cancel)
     void (async () => {
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         inject: ['sessions', 'agents'],
         apply: async (inner: Context) => {
           session = mint(inner, id, {
@@ -133,6 +135,7 @@ async function composed(options: { status?: 'idle' | 'running'; persistence?: fa
           await registerTestAgent(inner, agent)
         },
       })
+      await fiber
       const agent = ctx.agents.get(id)
       if (agent === undefined) throw new Error('fake agent was not registered')
       // Like the real write path, the stored log holds every live append once the Agent stops.

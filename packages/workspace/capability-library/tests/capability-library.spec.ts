@@ -295,7 +295,7 @@ describe('capability library', () => {
     const first = await setup({ pool })
     await first.library.setGlobalEnabled({ items: [skill('beta')], enabled: false })
     await first.library.setProjectOverride({ workspaceId: first.workspace.id, items: [skill('alpha')], value: 'off', layer: 'private' })
-    first.ctx.registry.delete(CapabilityLibrary)
+    first.ctx[Context.components].delete(CapabilityLibrary)
     const second = await setup({ pool, root: first.root })
     const listed = await second.library.list({ workspaceId: second.workspace.id })
     expect(listed.items.find(item => item.name === 'beta')).toMatchObject({ present: false, globalEnabled: false, effective: false })
@@ -548,7 +548,7 @@ describe('capability library', () => {
       agent: await agentIn(first.ctx, first.root),
     })
     await vi.waitFor(() => { expect(first.library.callCounts({})).toHaveLength(1) })
-    first.ctx.registry.delete(CapabilityLibrary)
+    first.ctx[Context.components].delete(CapabilityLibrary)
     vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
     const second = await setup({ pool, root: first.root })
     vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
@@ -697,7 +697,7 @@ describe('Session capability sets', () => {
     await library.setGlobalEnabled({ items: [mcp('github')], enabled: false })
     const agent = await agentIn(ctx, root)
     expect(ctx.tools.getAll(agent)).toEqual([])
-    ctx.registry.delete(CapabilityLibrary)
+    ctx[Context.components].delete(CapabilityLibrary)
     await vi.waitFor(() => { expect(ctx.tools.getAll(agent).map(entry => entry.name)).toEqual(['mcp__github__issues']) })
   })
 })
@@ -995,7 +995,7 @@ describe('workspace group layers', () => {
     const groups = [inGroup('g1', 'w1')]
     const first = await setup({ pool, groups })
     const saved = await save(first.library, { groups: { g1: only({ alpha: 'off' }) }, workspaces: { w1: only({ beta: 'off' }) } })
-    first.ctx.registry.delete(CapabilityLibrary)
+    first.ctx[Context.components].delete(CapabilityLibrary)
     const second = await setup({ pool, groups, root: first.root })
     expect(await second.library.layers()).toEqual(saved)
     expect((await second.library.effective((await agentIn(second.ctx, second.root)).session)).enabled(skill('alpha'))).toBe(false)
@@ -1029,7 +1029,7 @@ describe('workspace group layers', () => {
     const pool = new MemoryMediaPool()
     const first = await setup({ pool, groups: [inGroup('g1', 'w1')] })
     await save(first.library, { groups: { g1: only({ alpha: 'off' }) } })
-    first.ctx.registry.delete(CapabilityLibrary)
+    first.ctx[Context.components].delete(CapabilityLibrary)
 
     const { ctx, library, workspace, changes } = await setup({ pool, root: first.root })
     const alpha = async () => (await library.previewSession({ workspaceId: workspace.id, layers: [] })).find(({ name }) => name === 'alpha')?.enabled
@@ -1041,7 +1041,7 @@ describe('workspace group layers', () => {
     await ctx.use(provider)
     await vi.waitFor(() => { expect(changes()).toBe(1) })
     expect(await alpha()).toBe(false)
-    ctx.registry.delete(provider)
+    ctx[Context.components].delete(provider)
     await vi.waitFor(() => { expect(changes()).toBe(2) })
     expect(await alpha()).toBeUndefined()
   })
@@ -1327,7 +1327,7 @@ describe('project MCP servers', () => {
     const { hash } = (await library.projectMcp({ workspaceId: workspace.id })).servers[0]!
     await library.trustProjectMcp({ workspaceId: workspace.id, servers: [{ name: 'repo', hash }] })
     expect(registered.size).toBe(1)
-    ctx.registry.delete(CapabilityLibrary)
+    ctx[Context.components].delete(CapabilityLibrary)
     await vi.waitFor(() => { expect(registered.size).toBe(0) })
   })
 

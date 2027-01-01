@@ -270,7 +270,8 @@ export function libraryBench(seed: HostSeed = {}, preferences: Partial<LibraryPr
   })
   const workspaces = createSnapshotStore<WorkspaceSnapshot>({
     items: [{ workspaceId: APP, defaultEnvironmentId: 'env-app' as WorkspaceSnapshot['items'][number]['defaultEnvironmentId'], path: '/work/app', title: 'app', sessionIds: [], createdAt: '', updatedAt: '' }],
-    archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    archivedSessionIds: [], pinnedSessionIds: [],
+    deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
   })
   const own = library.face(workspaces)
   const installs = installer.face()

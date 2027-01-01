@@ -86,7 +86,8 @@ async function fixture(
   await ctx.use(PiAi, { providers: { audio: {
     apiKeyEnv: 'AUDIO_INPUT_KEY', api, baseURL, models: [{ id: 'm' }],
   } } })
-  const plugin = await ctx.use(AudioInput, { routes: [], formats: { wav: 'audio/wav', mp3: 'audio/mpeg' }, maxAudioBytes: 1024, ...config })
+  const plugin = ctx.use(AudioInput, { routes: [], formats: { wav: 'audio/wav', mp3: 'audio/mpeg' }, maxAudioBytes: 1024, ...config })
+  await plugin
   return { ctx, ref, handle: fileHandleText(ref, `/sandbox/${name}`), bytes, dispose: () => plugin.dispose() }
 }
 

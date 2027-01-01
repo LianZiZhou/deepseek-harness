@@ -168,7 +168,7 @@ describe('settings presentation', () => {
     const configure = vi.fn(() => disposeConfiguration)
     ctx.provide('settings', { configure } as never)
     const fiber = ctx.use({ name: 'context-injections', apply: (child: Context) => { ContextInjections.apply(child, Config({})) } })
-    await fiber.await()
+    await fiber
     expect(configure).toHaveBeenCalledWith({ auto: false }, expect.anything())
     await fiber.dispose()
     expect(disposeConfiguration).toHaveBeenCalled()

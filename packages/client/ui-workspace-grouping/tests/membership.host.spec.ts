@@ -69,7 +69,8 @@ async function setup() {
   const loop = await mountAgentLoopTestHarness(ctx)
   const adapter = new RecordingAdapter()
   ctx.llm.registerAdapter(['mock'], adapter)
-  const fiber = await ctx.use(grouping, { groups: [group] })
+  const fiber = ctx.use(grouping, { groups: [group] })
+  await fiber
   const update = (groups: Partial<grouping.WorkspaceGroupRecord>[]) => {
     const config = fiber.effectiveConfig as grouping.Config
     const next = grouping.Config({ groups: groups.map(record => ({

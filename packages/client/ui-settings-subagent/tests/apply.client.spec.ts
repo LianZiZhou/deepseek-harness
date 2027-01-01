@@ -28,7 +28,7 @@ function view(ns: string, revision = 0) {
 /** @param served - namespaces the Host describes; omitted answers a failed read. */
 async function bench(served?: string[]) {
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -43,8 +43,8 @@ async function bench(served?: string[]) {
     subagents: {},
   })
   ctx.provide('sessions', {} as never)
-  await ctx.use(ModelDirectoryResolver).await()
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use(ModelDirectoryResolver)
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, models, remote }
 }
 
@@ -76,7 +76,7 @@ describe('ui-settings-subagent apply', () => {
     const { ctx, slots } = await bench(['subagent', 'subagent-model-selection-settings'])
     declareRoot(slots)
 
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     const entry = slots.entries('plugins.item')[0]!
@@ -90,14 +90,14 @@ describe('ui-settings-subagent apply', () => {
   it('registers the page when only the model namespace is served, and nothing when neither is', async () => {
     const { ctx, slots, describeSettings } = await bench(['subagent-model-selection-settings'])
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     await ctx.use({ inject: [...inject], apply }).dispose()
     expect(slots.entries('plugins.item')).toHaveLength(1)
 
     const other = await bench(['shell'])
     declareRoot(other.slots)
-    await other.ctx.use({ inject: [...inject], apply }).await()
+    await other.ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(other.describeSettings).toHaveBeenCalled() })
     expect(other.slots.entries('plugins.item')).toHaveLength(0)
     expect(describeSettings).toHaveBeenCalled()
@@ -112,7 +112,7 @@ describe('ui-settings-subagent apply', () => {
   ] as const)('lists the models %s adds without reopening the page', async (_change, event) => {
     const { ctx, slots, remote, models } = await bench(['subagent-model-selection-settings'])
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const face = await pageFace(slots)
     const providers = () => face.hooks.subagentModelSelectionCard.getSnapshot().candidates.map(({ provider }) => provider)
     await vi.waitFor(() => { expect(providers()).toEqual(['deepseek-account']) })
@@ -126,7 +126,7 @@ describe('ui-settings-subagent apply', () => {
   it('retries a failed catalog and reads its badges in the page language', async () => {
     const { ctx, slots, remote, models } = await bench(['subagent-model-selection-settings'])
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const face = await pageFace(slots)
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
     await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
@@ -145,7 +145,7 @@ describe('ui-settings-subagent apply', () => {
   it('renames providers with the language and drops drafts with the connection', async () => {
     const { ctx, slots } = await bench(['subagent-model-selection-settings'])
     declareRoot(slots)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const face = await pageFace(slots)
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
     await vi.waitFor(() => { expect(state().candidates).toHaveLength(1) })
@@ -164,7 +164,7 @@ describe('ui-settings-subagent apply', () => {
     const { ctx, slots } = await bench(['subagent'])
     declareRoot(slots)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
 
     await fiber.dispose()

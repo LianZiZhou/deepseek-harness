@@ -11,7 +11,8 @@ const workspace = (id: string, sessionIds: string[] = []): WorkspaceView => ({
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 })
 const snapshot = (items: WorkspaceView[], archived: string[] = []): WorkspaceSnapshot => ({
-  items, archivedSessionIds: archived.map(sid), pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  items, archivedSessionIds: archived.map(sid), pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
 })
 const summary = (id: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id: sid(id), title: `Chat ${id}`, displayTitle: id, running: false, blank: false, updatedAt: 0, retainedBy: {}, ...extra,

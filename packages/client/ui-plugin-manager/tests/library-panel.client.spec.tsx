@@ -30,7 +30,7 @@ const ITEMS: readonly CapabilityItemView[] = [
 async function bench(allowed: boolean, page?: string) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   new StaticRemoteAccess(ctx, () => allowed)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const value: CapabilityListValue = { items: ITEMS, installTargets: [], remoteIcons: false, autoUpdate: false }
@@ -40,7 +40,8 @@ async function bench(allowed: boolean, page?: string) {
   const refused = vi.fn(() => Promise.resolve({ ok: false as const, error: { code: 'test/unavailable', message: 'unavailable' } }))
   const remote = new TestRemote(ctx, { capabilityLibrary: { list, usage, configuredMcp, projectMcp: refused, listSkillTrash: refused } })
   ctx.provide('workspaces', { list: createSnapshotStore<WorkspaceSnapshot>({
-    items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    items: [], archivedSessionIds: [], pinnedSessionIds: [],
+    deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
   }) })
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
@@ -51,7 +52,7 @@ async function bench(allowed: boolean, page?: string) {
     },
   } as never, () => null)
   const fork = ctx.use({ inject: ['slots', 'locale'], apply: installLibrary })
-  await fork.await()
+  await fork
   if (page !== undefined) contribute(slots, page)
   return { ctx, slots, fork, list, remote }
 }

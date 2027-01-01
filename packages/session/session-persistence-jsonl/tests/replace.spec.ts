@@ -36,7 +36,8 @@ afterEach(async () => {
 async function mount(compression: JsonlCompression): Promise<{ root: string; persistence: SessionPersistence }> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-replace-'))
   const ctx = new Context()
-  const fiber = await ctx.use(JsonlSessionPersistence, { root, compression })
+  const fiber = ctx.use(JsonlSessionPersistence, { root, compression })
+  await fiber
   cleanups.push(async () => {
     await fiber.dispose()
     await rm(root, { recursive: true, force: true })

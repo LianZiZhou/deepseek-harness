@@ -3,7 +3,7 @@
  * for future Sessions. All three share the `permissionModes` registry and one confirmation dialog.
  * @see [The picker](../../README.md#the-picker)
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context, type Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import {
@@ -148,8 +148,8 @@ export function apply(ctx: ClientContext): void {
   const tAccess = ctx.locale.bind(PERMISSION_ACCESS_NS)
 
   const registry = new PermissionModeRegistry()
-  const disposeService = ctx.reflect.provide('permissionModes', registry)
-  ctx.effect(() => () => { void disposeService() }, 'ui-permission: mode registry')
+  const disposeService = ctx.provide('permissionModes', registry)
+  ctx.effect(() => disposeService, 'ui-permission: mode registry')
 
   ctx.effect(() => registry.register('read-only', option => ({
     label: displayPermissionPreset('read-only', option.name, tAccess),
@@ -173,7 +173,7 @@ export function apply(ctx: ClientContext): void {
   const describe = ctx.configForms.describe()
   const confirmations = new PermissionConfirmationController(describe, ctx, registry, catalog.store)
   ctx.effect(() => () => { confirmations.dispose() }, 'ui-permission: confirmation controller')
-  const disposeDefaults = ctx.reflect.provide('permissionDefaults', createPermissionDefaults(catalog.store, registry, confirmations))
+  const disposeDefaults = ctx[Context.services].provide('permissionDefaults', createPermissionDefaults(catalog.store, registry, confirmations))
   ctx.effect(() => () => { void disposeDefaults() }, 'ui-permission: new-session defaults service')
 
   const sessionFor = (session: ClientSessionContext): SessionFace | undefined =>

@@ -41,7 +41,7 @@ function injectedOf(entry: { inject?: ((...args: never[]) => object) | undefined
 async function bench() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const slots = ctx.get('slots') as SlotRegistry
   const declaration = declare(slots)
   ctx.provide('locale', new LocaleRuntime(ctx))
@@ -54,7 +54,7 @@ async function bench() {
   ctx.provide('contextMenus', { active, open, close, register: registry.register.bind(registry) } as never)
   const menu = () => registry.resolve({ kind: 'sessionHeader', value: { sessionId: SID, view: 'chat' } })
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   return { ctx, slots, declaration, fiber, registry, menu, active, open, close, failed }
 }
 
@@ -65,7 +65,7 @@ describe('session-log-download browser plugin', () => {
     expect(menu.source.getSnapshot().map(row => row.label)).toEqual(['Copy Session as Markdown', 'Download session log'])
     const openSession = vi.fn()
     const feedback = b.ctx.use((ctx) => { ctx.provide('feedbackUi', { openSession }) })
-    await feedback.await()
+    await feedback
     await vi.waitFor(() => { expect(menu.source.getSnapshot().map(row => row.label)).toEqual(['Copy Session as Markdown', 'Download session log', 'Feedback']) })
     b.menu().select('session-log-download.feedback/feedback')
     expect(openSession).toHaveBeenCalledWith(SID)
@@ -74,7 +74,7 @@ describe('session-log-download browser plugin', () => {
     const session = b.registry.resolve({ kind: 'session', value: { sessionId: SID, displayTitle: 'Captured' } })
     expect(session.source.getSnapshot()).toEqual([])
     const reloaded = b.ctx.use((ctx) => { ctx.provide('feedbackUi', { openSession }) })
-    await reloaded.await()
+    await reloaded
     await vi.waitFor(() => { expect(menu.source.getSnapshot()).toHaveLength(3) })
     b.menu().select('session-log-download.feedback/feedback')
     expect(openSession).toHaveBeenCalledTimes(2)
@@ -87,7 +87,7 @@ describe('session-log-download browser plugin', () => {
     const withdraw = vi.fn()
     const registerSessionExport = vi.fn((_exporter: (sessionId: SessionId) => Promise<void>) => withdraw)
     const workspace = b.ctx.use((ctx) => { ctx.provide('uiWorkspace', { registerSessionExport } as never) })
-    await workspace.await()
+    await workspace
     await vi.waitFor(() => { expect(registerSessionExport).toHaveBeenCalledOnce() })
     const download = vi.spyOn(b.ctx.sessionLogDownload, 'download').mockResolvedValue(undefined)
     await registerSessionExport.mock.calls[0]![0](SID)
@@ -102,7 +102,7 @@ describe('session-log-download browser plugin', () => {
     expect(rows()).toHaveLength(0)
     const refresh = vi.fn(() => Promise.reject(new Error('offline')))
     const list = b.ctx.use((ctx) => { ctx.provide('sessions', { refresh } as never) })
-    await list.await()
+    await list
     await vi.waitFor(() => { expect(rows()).toHaveLength(1) })
     expect(rows()[0]).toMatchObject({ component: ImportSessionsRow, options: { id: 'session-log-import', order: 91 } })
     const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
@@ -152,7 +152,7 @@ describe('session-log-download browser plugin', () => {
     vi.stubGlobal('fetch', fetcher)
     const b = await bench()
     const feedback = b.ctx.use((ctx) => { ctx.provide('feedbackUi', { openSession: vi.fn() }) })
-    await feedback.await()
+    await feedback
     const menu = b.menu()
     b.menu().select('session-log-download.export/download')
     expect(menu.source.getSnapshot().map(row => [row.label, row.disabled === true])).toEqual([

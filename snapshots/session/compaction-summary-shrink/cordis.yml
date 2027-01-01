@@ -1,4 +1,4 @@
-# The trigger is 7,298 tokens: the 10,098-token window less a 1,000-token
+# The trigger is 7,558 tokens: the 10,358-token window less a 1,000-token
 # output reservation and 1,800 tokens of headroom. At the trigger the summary
 # request leaves less than the 2,700-token summary cap, which is also the
 # smallest cap a request is sent with, so it is resent with its long tool
@@ -11,7 +11,7 @@
   config:
     models:
       - id: deepseek-v4-flash
-        contextWindow: 10098
+        contextWindow: 10358
         maxTokens: 1000
 
 - id: compaction-basic
