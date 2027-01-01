@@ -525,6 +525,16 @@ paths = [
 ]
 
 [[topic]]
+id = "host-handoff"
+title = "Core upgrades that hand the Web listener and scheduled deliveries to the next Host"
+paths = [
+  "packages/host/webserver/**",
+  "packages/schedule/schedule/**",
+  "docs/subsystems/{schedule,web-server}*",
+  ".agents/notes/*/architecture/2026-12-31-core-host-handoff*",
+]
+
+[[topic]]
 id = "standby-memory"
 title = "Lower standby memory: caches that expire while idle and generated modules that stay one byte per character"
 paths = [
