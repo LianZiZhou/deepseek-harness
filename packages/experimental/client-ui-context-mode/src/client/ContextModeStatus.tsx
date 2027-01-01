@@ -51,8 +51,12 @@ type StatusProps = Omit<ContextModeStatusInjected, 'hooks'> & Omit<ProjectListPr
   readonly children: ReactNode
 }
 
-/** Refresh control that shows its own progress and keeps the figures in place. */
-function RefreshButton({ refresh, t }: { readonly refresh: () => Promise<void>; readonly t: PropsLocale<typeof NS>['t'] }) {
+/**
+ * Refresh control that shows its own progress and keeps the figures in place.
+ * @param props - the reading to repeat, which settles whether or not it succeeds, and the translator.
+ * @returns the icon button.
+ */
+export function RefreshButton({ refresh, t }: { readonly refresh: () => Promise<void>; readonly t: PropsLocale<typeof NS>['t'] }) {
   const [busy, setBusy] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {

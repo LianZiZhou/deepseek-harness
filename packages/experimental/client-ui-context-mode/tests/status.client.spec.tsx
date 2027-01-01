@@ -8,6 +8,7 @@ import type { ContextModeStatus, WorkspaceTotals } from '@deepseek-ai/dsh-contex
 import { afterEach, expect, it, vi } from 'vitest'
 import { ContextModeSettings, type ContextModeSettingsProps } from '../src/client/ContextModeSettings.tsx'
 import type { StatusView } from '../src/client/ContextModeStatus.tsx'
+import type { SyncFocus, SyncView } from '../src/client/sync.ts'
 import { ContextModeSettingsForm, type ContextModeSettingsValues } from '../src/client/settings-form.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -32,7 +33,13 @@ const docs: WorkspaceTotals = {
 const empty = { directory: '/work/new', updatedAt: 0, originalBytes: 0, pointerBytes: 0, replaced: 0, purgeBlocked: true }
 const values: ContextModeSettingsValues = {
   enabledByDefault: true, projectOverrides: [{ directory: docs.directory, enabled: true }],
+  syncByDefault: false, syncOverrides: [], syncConflicts: 'ask',
   gate: true, instructions: true, executionTools: true, replaceTriggerBytes: 4096,
+}
+/** A sync section with nothing to list, so rows and switches on the page belong to the project list. */
+const NO_SYNC: SyncView = {
+  phase: 'ready', home: undefined, stale: false,
+  overview: { sharedDir: '/home/me/.context-mode', detected: false, schemaVersion: 1, databases: [], directories: [] },
 }
 
 function ready(workspaces: ContextModeStatus['workspaces'], more: { stale?: boolean; home?: string } = {}): StatusView {
@@ -58,6 +65,10 @@ function draw(status = ready([app, docs, empty]), view: 'page' | 'summary' = 'pa
     useContextModeStatus: bindSnapshotSelector(state),
     useContextModeProject: bindSnapshotSelector(selection),
     selectProject: (directory: string | undefined) => { selection.set(directory) },
+    useContextModeSync: bindSnapshotSelector(createSnapshotStore(NO_SYNC)),
+    useContextModeSyncFocus: bindSnapshotSelector(createSnapshotStore<SyncFocus | undefined>(undefined)),
+    refreshSync: async () => {}, syncNow: async () => {}, readConflicts: async () => [], resolveConflicts: async () => 0,
+    deleteShared: async () => undefined, syncFocused: () => {},
   } as ContextModeSettingsProps
   render(<ContextModeSettings {...props} />)
   return { refresh, report, purge, mutate, state }
@@ -67,6 +78,8 @@ type Scope = BoundFunctions<typeof queries>
 
 const button = (name: string) => screen.getByRole('button', { name })
 const click = (name: string) => fireEvent.click(button(name))
+/** The usage section's refresh; the sync section has its own. */
+const refreshUsage = () => within(screen.getByRole('region', { name: en.statusTitle })).getByRole('button', { name: en.refresh })
 const row = (directory: string) => screen.getByTitle(directory)
 const item = (directory: string) => within(row(directory).closest('li') as HTMLElement)
 const toggle = (directory: string) => item(directory).getByRole('switch')
@@ -87,18 +100,18 @@ it('reads usage only on the settings page, not in the bundle summary', async () 
   expect(screen.getByText('context-mode 2.2.22 · /data/context-mode')).toBeTruthy()
   const reading = Promise.withResolvers<undefined>()
   b.refresh.mockImplementationOnce(async () => { await reading.promise })
-  click(en.refresh)
+  fireEvent.click(refreshUsage())
   expect(b.refresh).toHaveBeenCalledTimes(2)
-  expect(button(en.refresh).hasAttribute('disabled')).toBe(true)
+  expect(refreshUsage().hasAttribute('disabled')).toBe(true)
   await act(async () => { reading.resolve(undefined) })
-  expect(button(en.refresh).hasAttribute('disabled')).toBe(false)
+  expect(refreshUsage().hasAttribute('disabled')).toBe(false)
 })
 
 it('ignores a refresh that settles after the page closed', async () => {
   const b = draw()
   const reading = Promise.withResolvers<undefined>()
   b.refresh.mockImplementationOnce(async () => { await reading.promise })
-  click(en.refresh)
+  fireEvent.click(refreshUsage())
   cleanup()
   await act(async () => { reading.resolve(undefined) })
   expect(screen.queryByRole('button', { name: en.refresh })).toBeNull()
