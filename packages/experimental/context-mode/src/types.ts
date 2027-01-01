@@ -9,6 +9,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     'contextMode/unavailable': { readonly reason: string }
     'contextMode/unknown-workspace': { readonly directory: string }
+    /** The shared database cannot be deleted now. */
+    'contextMode/shared-in-use': { readonly key: string; readonly reason: SharedDeleteBlock }
   }
 }
 
@@ -82,4 +84,134 @@ export interface WorkspaceRequest {
 export interface ReportRequest extends WorkspaceRequest {
   /** Report to produce. */
   readonly kind: ContextModeReportKind
+}
+
+/** How a document that differs in both stores is settled: the user chooses, or the model does in its next Session. */
+export type SyncConflictPolicy = 'ask' | 'agent'
+
+/** Why a shared database cannot be deleted: a project still synchronizes with it, or another program has it open. */
+export type SharedDeleteBlock = 'syncing' | 'open'
+
+/** Why the two stores of one project were not merged. Each reason leaves both stores unchanged. */
+export type SyncFailure =
+  /** The two stores have different schema versions; the sync never migrates another program's store. */
+  | 'version'
+  /** Another program held a write lock for the whole wait. */
+  | 'busy'
+  /** The store could not be opened or read. */
+  | 'unreadable'
+
+/** Synchronization state of one project directory. */
+export interface SyncDirectory {
+  /** Absolute working directory. */
+  readonly directory: string
+  /** Whether this directory synchronizes, after its own setting and the default are applied. */
+  readonly enabled: boolean
+  /** Whether a sync is running now. */
+  readonly running: boolean
+  /** Key of its database under the shared directory; absent until the project has one of its own. */
+  readonly databaseKey?: string
+  /** Last successful sync (Unix milliseconds). */
+  readonly lastSyncAt?: number
+  /** Sources and journal records the last successful sync copied from the shared database. */
+  readonly received: number
+  /** Sources and journal records the last successful sync copied to the shared database. */
+  readonly sent: number
+  /** Documents that wait for a choice. */
+  readonly conflicts: number
+  /** Present when the latest attempt failed; a later success removes it. */
+  readonly failure?: { readonly reason: SyncFailure; readonly at: number; readonly message: string }
+}
+
+/** One database under the shared directory. A Git repository has one database for all of its worktrees. */
+export interface SharedDatabase {
+  /** Directory name under `projects`. */
+  readonly key: string
+  /** Size on disk in bytes, with its write-ahead log. */
+  readonly bytes: number
+  /** Last change of the database files (Unix milliseconds). */
+  readonly updatedAt: number
+  /** Present when the database can be read. */
+  readonly contents?: {
+    readonly schemaVersion: number
+    readonly sources: number
+    /** Journal records: prompts, edits, commands and errors. */
+    readonly events: number
+    /** Programs that wrote to it, as context-mode names them, such as `claude-code` or `codex`. */
+    readonly agents: readonly string[]
+    /** Worktrees with stored records, the most recently used first. */
+    readonly worktrees: readonly { readonly path: string; readonly exists: boolean; readonly sources: number; readonly events: number }[]
+  }
+  /** Why `contents` is missing. */
+  readonly error?: string
+  /** Present while the database cannot be deleted. */
+  readonly deleteBlocked?: SharedDeleteBlock
+}
+
+/** Everything the shared-database list shows. */
+export interface SyncOverview {
+  /** The directory other programs store in, normally `~/.context-mode`. */
+  readonly sharedDir: string
+  /** Whether that directory exists on this machine. */
+  readonly detected: boolean
+  /** Schema version the bundled engine writes. */
+  readonly schemaVersion: number
+  /** Most recently changed first. */
+  readonly databases: readonly SharedDatabase[]
+  /** Every directory context-mode knows, including those without a shared database. */
+  readonly directories: readonly SyncDirectory[]
+}
+
+/** One side of a conflict. */
+export interface SyncConflictSide {
+  /** UTF-8 bytes of the whole text. */
+  readonly bytes: number
+  /** When this text was indexed (Unix milliseconds). */
+  readonly createdAt: number
+  /** Program that indexed it. */
+  readonly agent: string
+  /** The text, cut at 64 KiB. */
+  readonly text: string
+  /** Whether `text` is shorter than the whole text. */
+  readonly truncated: boolean
+}
+
+/** A file or web page whose stored text changed on both sides since the last sync. Both texts stay until it is settled. */
+export interface SyncConflict {
+  /** Stable while neither text changes. */
+  readonly id: string
+  readonly kind: 'path' | 'url'
+  /** The file path or the URL. */
+  readonly label: string
+  readonly detectedAt: number
+  /** The text in DSH's store. */
+  readonly dsh: SyncConflictSide
+  /** The text in the shared database. */
+  readonly shared: SyncConflictSide
+}
+
+/** The text to keep for one conflict; the other store receives it in place of its own. */
+export interface SyncResolution {
+  /** An id from {@link SyncConflict.id}; an id that no longer matches is skipped. */
+  readonly id: string
+  readonly keep: 'dsh' | 'shared'
+}
+
+/** Choices for conflicts of one directory. */
+export interface ResolveRequest extends WorkspaceRequest {
+  readonly resolutions: readonly SyncResolution[]
+}
+
+/** A request naming one shared database. */
+export interface SharedDatabaseRequest {
+  /** {@link SharedDatabase.key}. */
+  readonly key: string
+}
+
+/** Whether to offer synchronization when a directory is opened. */
+export interface SyncOffer {
+  /** True once per directory: a shared directory exists, synchronization is off here, and the offer was not answered. */
+  readonly show: boolean
+  /** Whether the shared directory already holds records of this project. */
+  readonly hasRecords: boolean
 }
