@@ -1,0 +1,334 @@
+/* 数据同步区块：设置卡片、共享数据库列表和冲突对话框。卡片、行和事实列表沿用 ContextMode.module.css。 */
+
+/* 从对话中的提示跳转过来时，标题停在插件页固定标题的下方。标题只接收程序设置的焦点，不画焦点环。 */
+.anchor {
+  scroll-margin-block-start: calc(var(--plugin-detail-top, 0px) + 16px);
+}
+
+.anchor:focus {
+  outline: none;
+}
+
+/* 冲突策略：与同一卡片里的开关字段同高，标签在左，控件在右。 */
+.policy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 0;
+}
+
+.policyHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.policyLabel {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+
+/* 数据库列表属于同步区块，它的标题比区块标题低一级。 */
+.listHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+
+.listTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.listHead > .hint {
+  flex: 1 1 100%;
+}
+
+/* 目录行从数据库名称的左边缘开始：16px 图标加 12px 间距。 */
+.directories,
+.loose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  list-style: none;
+}
+
+.directories {
+  padding: 0 0 6px 28px;
+}
+
+.directory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  padding: 10px 0;
+}
+
+.directory + .directory,
+.directories > .directory:first-child {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* 图标与名称这一行等高，多行文字时仍对齐第一行。 */
+.directoryIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.directoryText {
+  display: grid;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+/* 状态说明一条一行，排在路径下方。 */
+.states {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 2px;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.state[data-tone='muted'] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.state[data-tone='failure'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.state[data-tone='warn'] {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+/* 与设置字段的“恢复默认”同一种文字按钮。 */
+.reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.reset:disabled {
+  cursor: default;
+}
+
+.reset:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .reset:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .reset:disabled:hover {
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+/* 操作与名称这一行对齐；放不下时整组换到文字下方。 */
+.directoryActions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 28px;
+  margin-inline-start: auto;
+}
+
+
+/* 共享数据库的详情 */
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.subhead {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+}
+
+.worktrees {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.worktree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.worktreePath {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+
+/* 冲突对话框 */
+
+.conflictDialog {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+
+  width: min(760px, 100%);
+  max-height: 100%;
+}
+
+/* 内容比视口高时只滚动内容，底部的操作留在原位。 */
+.conflictContent {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.conflictBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.conflictBody p,
+.conflictBody dl,
+.conflictBody dd,
+.conflictBody ul {
+  margin: 0;
+}
+
+.conflictBlank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 120px;
+  text-align: center;
+}
+
+.choiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.choiceRow > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.conflicts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  list-style: none;
+}
+
+.conflict {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.conflictHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.conflictLabel {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.sides > div {
+  display: contents;
+}
+
+.sides dt {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.sides dd {
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.keepLabel {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+@container context-mode (width < 480px) {
+  .directories {
+    padding-inline-start: 0;
+  }
+
+  /* 窄屏时操作换到文字下方，与文字左对齐，开关留在行尾。 */
+  .directoryActions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-inline-start: 28px;
+  }
+
+  .directoryActions > :last-child {
+    margin-inline-start: auto;
+  }
+}

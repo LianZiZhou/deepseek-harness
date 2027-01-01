@@ -7,7 +7,7 @@ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ContextModeStatusInjected } from './ContextModeStatus.tsx'
 import type { NS } from './locales.ts'
 import { ProjectRow } from './ProjectRow.tsx'
-import type { ContextModeFormInjected, ContextModeFormState } from './settings-form.ts'
+import { overridesDraft, type ContextModeFormInjected, type ContextModeFormState } from './settings-form.ts'
 import { usageTotals, type UsageRange } from './usage.ts'
 import css from './ContextMode.module.css'
 
@@ -44,11 +44,7 @@ export function ProjectList({ rows, overrides, edit, directory, children, ...sha
   const onQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.currentTarget.value) }, [])
   const onFold = useCallback(() => { setUnfolded(open => !open) }, [])
   const setOverride = useCallback((target: string, enabled: boolean | undefined) => {
-    const next = [...overrides]
-    const at = next.findIndex(item => item.directory === target)
-    // An existing entry keeps its place, so returning to the saved choice leaves nothing to save.
-    next.splice(at === -1 ? next.length : at, 1, ...enabled === undefined ? [] : [{ directory: target, enabled }])
-    edit('projectOverrides', JSON.stringify(next))
+    edit('projectOverrides', overridesDraft(overrides, target, enabled))
   }, [overrides, edit])
   const index = useMemo(() => new TextSearchIndex(rows, row => ({ substring: [row.directory] })), [rows])
   const ranked = useMemo(() => {

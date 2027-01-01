@@ -1,4 +1,4 @@
-/** The context-mode bundle's page: usage, projects, and behavior settings behind one staged save. */
+/** The context-mode bundle's page: usage, projects, data sync, and behavior settings behind one staged save. */
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { useCallback, useId, useMemo } from 'react'
 import {
@@ -8,11 +8,13 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { NS, formLabels, type ContextModeKey } from './locales.ts'
 import type { ContextModeFormInjected } from './settings-form.ts'
 import { ContextModeStatus, type ContextModeStatusInjected } from './ContextModeStatus.tsx'
+import { SyncSection } from './SyncSection.tsx'
+import type { ContextModeSyncInjected } from './sync.ts'
 import css from './ContextMode.module.css'
 
 /** Props of the bundle configuration entry. */
 export type ContextModeSettingsProps = PropsRuntime<'plugins.bundle.config'> & PropsLocale<typeof NS>
-  & InjectFace<ContextModeFormInjected> & InjectFace<ContextModeStatusInjected>
+  & InjectFace<ContextModeFormInjected> & InjectFace<ContextModeStatusInjected> & InjectFace<ContextModeSyncInjected>
 
 type SwitchName = 'enabledByDefault' | 'gate' | 'executionTools' | 'instructions'
 
@@ -43,6 +45,8 @@ export function ContextModeSettings(props: ContextModeSettingsProps) {
   const state = props.useContextModeForm(value => value)
   const view = props.useContextModeStatus(value => value)
   const directory = props.useContextModeProject(value => value)
+  const shared = props.useContextModeSync(value => value)
+  const focus = props.useContextModeSyncFocus(value => value)
   const bytesId = useId()
   const disabled = !state.writable || state.saving
   const onBytes = useCallback((text: string): void => { edit('replaceTriggerBytes', text) }, [edit])
@@ -60,6 +64,9 @@ export function ContextModeSettings(props: ContextModeSettingsProps) {
           overrides={state.projectOverrides} enabledByDefault={state.enabledByDefault.text === 'true'} disabled={disabled} edit={edit}>
           <ToggleField field="enabledByDefault" hint="defaultHint" state={state.enabledByDefault} {...toggle} />
         </ContextModeStatus>
+        <SyncSection view={shared} focus={focus} settled={view.phase !== 'loading'} form={state} disabled={disabled} edit={edit}
+          resetField={resetField} t={t} refreshSync={props.refreshSync} syncNow={props.syncNow} readConflicts={props.readConflicts}
+          resolveConflicts={props.resolveConflicts} deleteShared={props.deleteShared} syncFocused={props.syncFocused} />
         <section className={css.section} aria-label={t('behavior')}>
           <h4 className={css.title}>{t('behavior')}</h4>
           <div className={css.card}>

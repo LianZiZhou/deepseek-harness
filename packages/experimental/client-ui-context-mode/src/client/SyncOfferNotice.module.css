@@ -1,0 +1,67 @@
+/* 与输入框同宽的一行提示，外观沿用对话中“草稿留在原处”的说明；间距由输入框上方的堆叠布局决定。 */
+.seat {
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  padding-inline: var(--dsh-composer-side-clearance);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: var(--dsh-composer-card-max-width);
+  min-height: 36px;
+  margin-inline: auto;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.icon {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.text {
+  min-width: 0;
+  margin-inline-end: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* 按钮的悬停底色向左伸出 6px，文字仍与说明对齐。 */
+.link {
+  flex: none;
+  height: 24px;
+  margin-inline-start: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
