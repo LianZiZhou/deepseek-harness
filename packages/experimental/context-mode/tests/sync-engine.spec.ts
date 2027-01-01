@@ -83,8 +83,8 @@ async function setup() {
 
 async function conflicting() {
   const fixture = await setup()
-  await fixture.dsh.file('the quokka edition', 'docs/a.md')
-  await fixture.other.file('the axolotl edition', 'docs/a.md')
+  await fixture.dsh.file('the quokka edition', 'src/a.ts')
+  await fixture.other.file('the axolotl edition', 'src/a.ts')
   return { ...fixture, state: await fixture.sync() }
 }
 
@@ -150,12 +150,12 @@ describe('context-mode store sync', () => {
     const { dsh, other, sync, dshDir, sharedDir } = await setup()
     // DSH 引擎只接受自己建立的库，因此由代表其他程序的一侧先建库。
     await other.note('unrelated', 'seed')
-    await dsh.file('first quokka edition', 'docs/a.md')
+    await dsh.file('first quokka edition', 'src/a.ts')
     await sync()
-    await other.file('second axolotl edition', 'docs/a.md')
+    await other.file('second axolotl edition', 'src/a.ts')
     expect(await sync()).toMatchObject({ conflicts: 0 })
     expect(await dsh.search('axolotl')).toContain('second axolotl edition')
-    await dsh.file('third wombat edition', 'docs/a.md')
+    await dsh.file('third wombat edition', 'src/a.ts')
     expect(await sync()).toMatchObject({ conflicts: 0 })
     for (const root of [dshDir, sharedDir]) {
       const bodies = edit(root, db => db.prepare("SELECT c.body FROM chunks c JOIN sources s ON s.id = c.source_id WHERE s.kind = 'path'").all())
@@ -169,7 +169,7 @@ describe('context-mode store sync', () => {
     expect(state).toMatchObject({ conflicts: 1 })
     expect(await sync(true)).toMatchObject({ conflicts: 1, sent: 0, received: 0 })
     const [conflict] = await conflicts() as [SyncConflict]
-    expect(conflict).toMatchObject({ kind: 'path', label: 'docs/a.md', dsh: { text: 'the quokka edition' }, shared: { text: 'the axolotl edition', truncated: false } })
+    expect(conflict).toMatchObject({ kind: 'path', label: 'src/a.ts', dsh: { text: 'the quokka edition' }, shared: { text: 'the axolotl edition', truncated: false } })
     expect(await dsh.search('quokka')).toContain('quokka edition')
     expect(await other.search('axolotl')).toContain('axolotl edition')
   })
@@ -188,7 +188,7 @@ describe('context-mode store sync', () => {
   it('ignores a choice made for a text that has changed since', async () => {
     const { client, project, conflicts, dsh, dshDir } = await conflicting()
     const [conflict] = await conflicts() as [SyncConflict]
-    await dsh.file('the wombat edition', 'docs/a.md')
+    await dsh.file('the wombat edition', 'src/a.ts')
     const state = await client.call('resolve', { directory: project, resolutions: [{ id: conflict.id, keep: 'shared' }] }, signal)
     expect(state).toMatchObject({ conflicts: 1 })
     expect(edit(dshDir, db => db.prepare('SELECT body FROM chunks').all())).toEqual([{ body: 'the wombat edition' }])

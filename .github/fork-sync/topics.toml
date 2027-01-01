@@ -376,6 +376,7 @@ paths = [
   "packages/experimental/{context-mode,client-ui-context-mode,context-mode-bundle}/**",
   "docs/subsystems/spill*",
   "docs/upgrade-guide/*/context-mode-workspaces/**",
+  ".agents/notes/implemented/architecture/2027-01-02-context-mode-store-sync*",
 ]
 
 [[topic]]

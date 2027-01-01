@@ -33,7 +33,7 @@ kind: "package-reference"
 
 路径索引支持 macOS 和提供 `/proc/self/fd` 的 Linux。一个目录作为一个来源。选择子目录时也从项目根目录起逐层应用 `.gitignore` 规则；明确指定单个文件时不应用忽略规则。遍历时跳过链接、二进制文件、`.git`、`node_modules`、其他已注册工作区和索引库。输入上限 `executionMaxBytes` 包括标题、分隔符和判定能否收录时读取的文件。
 
-数据同步把项目的索引与 Claude Code、Codex 等程序在 `~/.context-mode` 中共用的数据库合并。默认关闭，由 `syncByDefault` 或 `syncOverrides` 中的项目条目（规则与 `projectOverrides` 相同）开启，且该项目须启用上下文模式。开启后，DSH 记录的提示词、命令、编辑和索引文本可在这些程序中搜索，反之亦然。新建或恢复的 Agent 收到第一条消息前，DSH 先执行同步，最多等待 `syncWaitMs`（5,000 毫秒）；超时后会话先开始，同步继续进行。同步失败不会阻止会话。`sharedDir` 可更换共享目录，未设置时依次采用 `CONTEXT_MODE_DATA_DIR` 和 `~/.context-mode`。
+数据同步把项目的索引与 Claude Code、Codex 等程序在 `~/.context-mode` 中共用的数据库合并。默认关闭，由 `syncByDefault` 或 `syncOverrides` 中的项目条目（规则与 `projectOverrides` 相同）开启，且该项目须启用上下文模式。开启后，DSH 记录的提示词、命令、编辑和索引文本可在这些程序中搜索，反之亦然。关闭后不再复制；已复制的文本仍保留在两侧，在 DSH 中清理只删除 DSH 的那一份。新建或恢复的 Agent 收到第一条消息前，DSH 先执行同步，最多等待 `syncWaitMs`（5,000 毫秒）；超时后会话先开始，同步继续进行。同步失败不会阻止会话。`sharedDir` 可更换共享目录，未设置时依次采用 `CONTEXT_MODE_DATA_DIR` 和 `~/.context-mode`。
 
 同步只合并项目当前工作树的记录。一侧重新索引的文件或网址会取代另一侧的旧内容。两侧都改过时保留两份内容，并把该文档列为冲突。`syncConflicts: ask`（默认）由用户在[设置页](../client-ui-context-mode/README.zh.md)选择；`agent` 让模型通过 `ctx_conflicts` 处理。在一侧删除的记录仍保留在另一侧，也不会再复制回来。
 
