@@ -10,11 +10,10 @@ After each sync attempt, the workflow also looks for official versions to publis
 
 ## Keep topics complete
 
-Every path that the fork changes must match a topic, the `[generated]` list or the `[lockfile]` list; the first matching topic wins. A pull request that adds fork files outside the existing globs also updates `topics.toml`. Check the assignment locally:
+Every path that the fork changes must match a topic, the `[generated]` list or the `[lockfile]` list; the first matching topic wins. A pull request that changes files outside the existing globs also updates `topics.toml`; otherwise the `topics` job of [Fork CI](../fork-ci/README.md) fails and lists the unassigned paths. Run the same check on committed changes locally:
 
 ```sh
-git fetch --no-tags https://github.com/deepseek-ai/deepseek-harness.git master
-python3 .github/fork-sync/patchqueue.py classify --base "$(git merge-base HEAD FETCH_HEAD)" --head HEAD
+python3 .github/fork-sync/patchqueue.py classify
 ```
 
 Keep the upstream `description` in upstream packages' `package.json` files. It sits next to `version`, so a fork edit conflicts with every upstream release.

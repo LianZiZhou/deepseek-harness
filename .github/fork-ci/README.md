@@ -19,6 +19,8 @@ Fork 自己的工作流都叫 `fork-*.yml`，名称以类别开头，在 Actions
 
 各任务同时开始，互不等待。类型检查用 `bun check`，lint 用 `bun lint` 执行 `.oxlintrc.json` 的规则，构建用 TypeScript 7。仓库没有单独的格式化工具，格式由 lint 的 `@stylistic` 规则检查，所以没有用到 `bun fmt`。
 
+`topics` 任务检查 fork 改动的每个路径都已登记到 [`topics.toml`](../fork-sync/topics.toml)。漏登记的路径会让每小时的上游同步停下。
+
 测试在 PR 上和默认分支上的跑法不同：
 
 | | PR | 默认分支推送、每天、手动 |
