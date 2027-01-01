@@ -41,7 +41,11 @@ export const workerMethods = {
     ...target, callId: z.string(), text: z.string(), label: z.string(), queries: z.array(z.string()).min(1),
   }).strict(),
   /** Run one upstream `ctx_*` tool for a Session in a working directory. */
-  tool: z.object({ ...target, name: z.string().min(1), args: z.record(z.string(), z.unknown()), callId: z.string() }).strict(),
+  tool: z.object({
+    ...target, name: z.string().min(1), args: z.record(z.string(), z.unknown()), callId: z.string(),
+    /** 这次索引的是单个文件；重新索引会取代旧内容，同步时也按文件处理。 */
+    document: z.boolean().optional(),
+  }).strict(),
   /** Ask upstream whether a host tool call should run. */
   before: z.object({ ...target, tool: z.string().min(1), input: z.record(z.string(), z.unknown()), callId: z.string() }).strict(),
   /** Hand upstream one finished host tool result, which it may store and replace with a pointer. */

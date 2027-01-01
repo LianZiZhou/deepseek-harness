@@ -14,7 +14,10 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
 
-import { dirname, isAbsolute, resolve } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -22,16 +25,23 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { PostToolDecision, PreToolDecision, ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { PostToolDecision, PreToolDecision, ToolDefinition, ToolExecution, ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ContextModeEngine } from './engine.ts'
 import { executeAnalysis } from './analysis.ts'
 import { indexInput } from './index-input.ts'
 import { projectAccess, projectsOf } from './project-access.ts'
+import { projectStore } from './project-store.ts'
 import { contextModeInstructions, toolDescription } from './tool-description.ts'
 import { EXECUTION_TOOLS, GATED_TOOLS, INTERCEPTED_TOOLS, isIntercepted, sourceLabel, upstreamCall } from './mapping.ts'
+import { SyncClient } from './sync-client.ts'
+import { SYNC_SCHEMA_VERSION } from './sync-store.ts'
+import { conflictNotice, conflictTool } from './sync-tool.ts'
 import type { UpstreamToolSchema } from './upstream.ts'
-import type { ContextModeStatus, InterceptedTool, ReportRequest, WorkspaceRequest } from './types.ts'
+import type {
+  ContextModeStatus, InterceptedTool, ReportRequest, ResolveRequest, SharedDatabaseRequest, SyncConflict, SyncConflictPolicy, SyncDirectory,
+  SyncOffer, SyncOverview, WorkspaceRequest, WorkspaceTotals,
+} from './types.ts'
 
 export type * from './types.ts'
 
@@ -73,11 +83,30 @@ export interface Config {
   replaceTriggerBytes: Volatile<number>
   /** Longest wait, in milliseconds, for one context-mode operation; a tool result that misses it stays as it is. */
   timeoutMs: number
+  /** 未单独配置的项目是否与共享数据库同步。项目还须启用上下文管理。 */
+  syncByDefault: Volatile<boolean>
+  /** 各项目对同步的显式选择，继承规则与 projectOverrides 相同。 */
+  syncOverrides: Volatile<{
+    /** 项目所在的本地绝对路径。 */
+    directory: string
+    /** 是否同步此项目。 */
+    enabled: boolean
+  }[]>
+  /** 两侧都改过同一文档时，等待用户选择，或交给模型在下次会话中处理。 */
+  syncConflicts: Volatile<SyncConflictPolicy>
+  /** 其他程序存放 context-mode 数据库的绝对路径。未设置时依次使用 CONTEXT_MODE_DATA_DIR 和 `~/.context-mode`。 */
+  sharedDir?: string
+  /** 会话开始前等待同步的最长毫秒数；超时后会话先开始，同步继续进行。 */
+  syncWaitMs: number
 }
 
 /** 当前服务实例使用的同一批设置；字段变化后由加载器重启实例。 */
 type ResolvedConfig = { [K in keyof Config]: Config[K] extends Volatile<infer T> ? T : Config[K] }
 
+/** 建立 DSH 侧索引时使用的会话标识；此会话不写入日志。 */
+const SYNC_SESSION = 'dsh-sync'
+/** 系统提示中冲突提示的段落名。 */
+const CONFLICT_SECTION = 'context-mode-conflicts'
 /** Section name of upstream's instructions in the system prompt. */
 const SECTION = 'context-mode'
 /** Error code of a call upstream refused before it ran. */
@@ -99,6 +128,36 @@ function hasUrl(args: unknown): boolean {
   return typeof args === 'object' && args !== null && typeof (args as { url?: unknown }).url === 'string'
 }
 
+function overridesOf(rows: readonly { readonly directory: string; readonly enabled: boolean }[]): Map<string, boolean> {
+  const overrides = new Map<string, boolean>()
+  for (const { directory, enabled } of rows) {
+    if (!isAbsolute(directory) || overrides.has(resolve(directory))) {
+      throw new TypeError(`context-mode: expected distinct absolute project directories, got ${JSON.stringify(directory)}`)
+    }
+    overrides.set(resolve(directory), enabled)
+  }
+  return overrides
+}
+
+/** 与上游相同：相对路径和 `~` 以主目录为基准。共享目录不能与 DSH 自己的存储重叠。 */
+function sharedDirectory(config: Pick<Config, 'sharedDir' | 'storageDir'>): string {
+  const inherited = process.env.CONTEXT_MODE_DATA_DIR
+  const path = config.sharedDir
+    ?? (inherited ? resolve(homedir(), inherited.replace(/^~(?=$|[\\/])[\\/]?/u, '')) : join(homedir(), '.context-mode'))
+  const inside = (root: string, target: string) => !relative(root, target).startsWith('..') && !isAbsolute(relative(root, target))
+  if (!isAbsolute(path) || inside(path, config.storageDir) || inside(config.storageDir, path)) {
+    throw new TypeError(`context-mode: sharedDir must be an absolute path outside storageDir, got ${JSON.stringify(path)}`)
+  }
+  return path
+}
+
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(signal.reason as Error)
+    else signal.addEventListener('abort', () => { reject(signal.reason as Error) }, { once: true })
+  })
+}
+
 /** Stores large tool results through context-mode and serves the Plugins page. */
 export default class ContextModeService extends TypertRemoteService {
   static inject = ['tools', 'systemPrompt', 'workingDirectory', 'typert']
@@ -115,11 +174,23 @@ export default class ContextModeService extends TypertRemoteService {
     instructions: z.boolean().default(true).volatile(),
     replaceTriggerBytes: z.natural().min(256).default(4096).volatile(),
     timeoutMs: z.natural().min(1000).default(10_000),
+    syncByDefault: z.boolean().default(false).volatile(),
+    syncOverrides: z.array(z.object({ directory: z.string().required(), enabled: z.boolean().required() })).default([]).volatile(),
+    syncConflicts: z.union(['ask', 'agent']).default('ask').volatile(),
+    sharedDir: z.string(),
+    syncWaitMs: z.natural().default(5_000),
   })
 
   private readonly config: ResolvedConfig
   private readonly engine: ContextModeEngine
-  private readonly overrides = new Map<string, boolean>()
+  private readonly overrides: ReadonlyMap<string, boolean>
+  private readonly syncOverrides: ReadonlyMap<string, boolean>
+  private readonly sharedDir: string
+  private readonly sync: SyncClient
+  /** 每个目录进行中的合并；同时到达的会话共用一次。 */
+  private readonly syncing = new Map<string, Promise<SyncDirectory>>()
+  /** 会话开始时等待模型处理的冲突数，在会话内保持不变。 */
+  private readonly conflictCounts = new Map<string, number>()
   /** Upstream instructions per Session and directory, read once; a preview assembly reads only this cache. */
   private readonly instructions = new Map<string, string>()
   /** The latest compaction or release per Session id, so a release never overtakes the compaction it follows. */
@@ -135,20 +206,22 @@ export default class ContextModeService extends TypertRemoteService {
       executionTools: input.executionTools.get(),
       instructions: input.instructions.get(),
       replaceTriggerBytes: input.replaceTriggerBytes.get(),
+      syncByDefault: input.syncByDefault.get(),
+      syncOverrides: [...input.syncOverrides.get()],
+      syncConflicts: input.syncConflicts.get(),
     }
     this.config = config
     if (!isAbsolute(config.storageDir)) {
       throw new TypeError(`context-mode: storageDir must be an absolute path, got ${JSON.stringify(config.storageDir)}`)
     }
     const { storageDir, replaceTriggerBytes, timeoutMs } = config
-    for (const { directory, enabled } of config.projectOverrides) {
-      if (!isAbsolute(directory) || this.overrides.has(resolve(directory))) {
-        throw new TypeError(`context-mode: expected distinct absolute project directories, got ${JSON.stringify(directory)}`)
-      }
-      this.overrides.set(resolve(directory), enabled)
-    }
+    this.overrides = overridesOf(config.projectOverrides)
+    this.syncOverrides = overridesOf(config.syncOverrides)
+    this.sharedDir = sharedDirectory(config)
     this.engine = new ContextModeEngine({ storageDir, replaceTriggerBytes, timeoutMs })
     ctx.effect(() => () => this.engine.close().catch((error: unknown) => { ctx.logger.warn(`context-mode: Worker did not close cleanly: ${String(error)}`) }), 'context-mode Worker')
+    this.sync = new SyncClient({ storageDir, sharedDir: this.sharedDir, timeoutMs })
+    ctx.effect(() => () => this.sync.close().catch((error: unknown) => { ctx.logger.warn(`context-mode: sync Worker did not close cleanly: ${String(error)}`) }), 'context-mode sync Worker')
     // The Plugins page draws this configuration's form, so Settings builds none from the schema.
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
     // Worker 阈值和工具注册在启动时确定，同一次保存的设置必须一起生效。
@@ -164,6 +237,16 @@ export default class ContextModeService extends TypertRemoteService {
       await this.journalPrompt(payload.agent, prompts)
       return next()
     })
+    ctx.on('agent/created', async ({ agent, signal }) => { await this.syncBeforeSession(agent, signal) })
+    if (config.syncConflicts === 'agent') {
+      ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
+        const assembly = await next()
+        const count = agent === undefined ? undefined : this.conflictCounts.get(agent.session.id)
+        if (count === undefined) return assembly
+        const section = { name: CONFLICT_SECTION, order: ctx.systemPrompt.getSectionOrder('MCP_SERVERS'), text: conflictNotice(count), interpolate: false }
+        return { ...assembly, sections: [...assembly.sections, section] }
+      })
+    }
     if (config.instructions) {
       ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
         const assembly = await next()
@@ -178,7 +261,10 @@ export default class ContextModeService extends TypertRemoteService {
       if (event.type === 'compaction/start') this.forward(session, 'compaction')
       else if (event.type === 'compaction/end' && event.data.error === undefined) this.release(session)
     })
-    ctx.on('agent/disposed', ({ agent }) => { this.release(agent.session) })
+    ctx.on('agent/disposed', ({ agent }) => {
+      this.conflictCounts.delete(agent.session.id)
+      this.release(agent.session)
+    })
   }
 
   /** Register upstream's tools, which come from the Worker. */
@@ -188,6 +274,7 @@ export default class ContextModeService extends TypertRemoteService {
       if (EXECUTION_TOOLS.has(schema.name) && !this.config.executionTools) continue
       this.ctx.tools.register(this.definition(schema))
     }
+    if (this.config.syncConflicts === 'agent') this.ctx.tools.register(this.conflictDefinition())
   }
 
   /**
@@ -198,22 +285,26 @@ export default class ContextModeService extends TypertRemoteService {
   @Remote
   async status(signal: AbortSignal): Promise<ContextModeStatus> {
     const status = await this.remote(() => this.engine.call('status', undefined, signal))
-    const workspaces = [...status.workspaces]
+    return { ...status, workspaces: this.listed(status.workspaces), storageDir: this.config.storageDir }
+  }
+
+  /** 设置页显示的全部目录：已有统计的、登记为工作区的、单独设置过的和处理失败的。 */
+  private listed(totals: readonly WorkspaceTotals[]): WorkspaceTotals[] {
+    const workspaces = [...totals]
     const stored = new Set(workspaces.map(row => row.directory))
     const projects = new Set(projectsOf(this.ctx).map(project => project.path))
-    for (const directory of this.overrides.keys()) projects.add(directory)
+    for (const directory of [...this.overrides.keys(), ...this.syncOverrides.keys()]) projects.add(directory)
     for (const directory of this.engine.failures.keys()) projects.add(directory)
     for (const directory of projects) {
       if (stored.has(directory)) continue
       workspaces.push({ directory, calls: 0, replaced: 0, originalBytes: 0, pointerBytes: 0, updatedAt: 0, purgeBlocked: true })
     }
-    const rows = workspaces.map((row) => {
+    return workspaces.map((row) => {
       const failure = this.engine.failures.get(row.directory)
       if (!failure) return row
       const health = row.updatedAt ? { ...failure, lastSuccessAt: row.updatedAt } : failure
       return { ...row, health }
     })
-    return { ...status, workspaces: rows, storageDir: this.config.storageDir }
   }
 
   /**
@@ -242,6 +333,200 @@ export default class ContextModeService extends TypertRemoteService {
     return text
   }
 
+  /**
+   * 列出共享目录中的数据库和每个项目的同步状态。
+   * @param signal - 客户端取消信号。
+   * @returns 设置页的同步概览。
+   */
+  @Remote
+  async syncOverview(signal: AbortSignal): Promise<SyncOverview> {
+    return this.remote(async () => {
+      const directories = await this.syncStates(await this.directories(signal), signal)
+      const { detected, databases } = await this.sync.call('databases', undefined, signal)
+      const active = new Set(directories.filter(row => row.enabled).map(row => row.databaseKey))
+      return {
+        sharedDir: this.sharedDir, detected, schemaVersion: SYNC_SCHEMA_VERSION, directories,
+        databases: databases.map(row => active.has(row.key) ? { ...row, deleteBlocked: 'syncing' as const } : row),
+      }
+    })
+  }
+
+  /**
+   * 立即同步一个目录。合并失败写入返回的状态。
+   * @param request - 已开启同步的目录。
+   * @param signal - 客户端取消信号；已开始的合并会继续完成。
+   * @returns 同步后的状态。
+   */
+  @Remote
+  async syncNow(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncDirectory> {
+    await this.syncable(request.directory, signal)
+    return this.remote(() => this.merge(request.directory, true, signal))
+  }
+
+  /**
+   * 读取等待选择的冲突。
+   * @param request - 已开启同步的目录。
+   * @param signal - 客户端取消信号。
+   * @returns 两侧正文仍不相同的文档。
+   */
+  @Remote
+  async syncConflicts(request: WorkspaceRequest, signal: AbortSignal): Promise<readonly SyncConflict[]> {
+    await this.syncable(request.directory, signal)
+    return this.remote(() => this.sync.call('conflicts', { directory: request.directory }, signal))
+  }
+
+  /**
+   * 按选择处理冲突，再合并其余改动。
+   * @param request - 目录和每个冲突保留的一侧。
+   * @param signal - 客户端取消信号。
+   * @returns 处理后的状态。
+   */
+  @Remote
+  async resolveConflicts(request: ResolveRequest, signal: AbortSignal): Promise<SyncDirectory> {
+    await this.syncable(request.directory, signal)
+    return this.remote(async () => {
+      await this.sync.call('resolve', { directory: request.directory, resolutions: [...request.resolutions] }, signal)
+      return this.syncState(request.directory, signal)
+    })
+  }
+
+  /**
+   * 永久删除一个共享数据库。仍有目录同步或其他程序正在使用时拒绝。
+   * @param request - 概览中列出的数据库。
+   * @param signal - 客户端取消信号。
+   */
+  @Remote
+  async deleteSharedDatabase(request: SharedDatabaseRequest, signal: AbortSignal): Promise<void> {
+    const { key } = request
+    const blocked = (await this.syncOverview(signal)).databases.find(row => row.key === key)?.deleteBlocked
+    if (blocked !== undefined) throw new RemoteError('contextMode/shared-in-use', 'the shared database is in use', { key, reason: blocked })
+    try {
+      await this.sync.call('remove', { key }, signal)
+    } catch (error) {
+      if (error instanceof HarnessError && error.code === 'CONTEXT_MODE_SYNC_OPEN') {
+        throw new RemoteError('contextMode/shared-in-use', error.message, { key, reason: 'open' })
+      }
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new RemoteError('contextMode/unavailable', reason, { reason })
+    }
+  }
+
+  /**
+   * 判断打开目录时是否提示开启同步。
+   * @param request - 会话的本地工作目录。
+   * @param signal - 客户端取消信号。
+   * @returns 是否显示，以及共享目录中是否已有此项目的记录。
+   */
+  @Remote
+  async syncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncOffer> {
+    const { directory } = request
+    if (!isAbsolute(directory) || !this.enabled(directory) || this.syncEnabled(directory)) return { show: false, hasRecords: false }
+    const { detected, answered, hasRecords } = await this.remote(() => this.sync.call('offer', { directory }, signal))
+    return { show: detected && !answered, hasRecords }
+  }
+
+  /**
+   * 记录用户已处理提示，此目录不再显示。
+   * @param request - 提示所属的目录。
+   * @param signal - 客户端取消信号。
+   */
+  @Remote
+  async answerSyncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<void> {
+    await this.remote(() => this.sync.call('answerOffer', { directory: request.directory }, signal))
+  }
+
+  private async directories(signal: AbortSignal): Promise<string[]> {
+    const { workspaces } = await this.engine.call('status', undefined, signal)
+    // 首次同步就失败的目录没有统计，也可能不是工作区。
+    const attempted = await this.sync.call('directories', undefined, signal)
+    return [...new Set([...this.listed(workspaces).map(row => row.directory), ...attempted])]
+  }
+
+  private async syncable(directory: string, signal: AbortSignal): Promise<void> {
+    const known = await this.remote(() => this.directories(signal))
+    if (!known.includes(directory)) {
+      throw new RemoteError('contextMode/unknown-workspace', 'context-mode does not know this directory', { directory })
+    }
+    if (!this.syncEnabled(directory)) {
+      const reason = 'Synchronization is off for this directory.'
+      throw new RemoteError('contextMode/unavailable', reason, { reason })
+    }
+  }
+
+  private async syncStates(directories: readonly string[], signal: AbortSignal): Promise<SyncDirectory[]> {
+    const states = await this.sync.call('states', { directories: [...directories] }, signal)
+    return states.map((state, index) => {
+      const directory = directories[index] as string
+      return { directory, enabled: this.syncEnabled(directory), running: this.syncing.has(directory), ...state }
+    })
+  }
+
+  private async syncState(directory: string, signal: AbortSignal): Promise<SyncDirectory> {
+    return (await this.syncStates([directory], signal))[0] as SyncDirectory
+  }
+
+  /** 先由目录自己的 Worker 建立并核对 DSH 索引，再与共享数据库合并。 */
+  private merge(directory: string, force: boolean, signal: AbortSignal): Promise<SyncDirectory> {
+    let running = this.syncing.get(directory)
+    if (running === undefined) {
+      // 合并不随单个调用方取消：其他会话可能在等待同一次结果。
+      const idle = new AbortController().signal
+      running = (async () => {
+        const session = `${SYNC_SESSION}-${process.pid}`
+        try {
+          await this.engine.call('system', { directory, session })
+        } finally {
+          await this.engine.call('release', { session })
+        }
+        const state = await this.sync.call('sync', { directory, force }, idle)
+        return { directory, enabled: true, running: false, ...state }
+      })().finally(() => { this.syncing.delete(directory) })
+      this.syncing.set(directory, running)
+    }
+    return Promise.race([running, aborted(signal)])
+  }
+
+  /** 会话开始前同步；失败或超时都不阻止会话。 */
+  private async syncBeforeSession(agent: Agent, signal?: AbortSignal): Promise<void> {
+    const target = this.target(agent.session)
+    if (target === undefined || !this.syncEnabled(target.directory)) return
+    const stop = new AbortController()
+    const combined = signal === undefined ? stop.signal : AbortSignal.any([stop.signal, signal])
+    try {
+      const state = await Promise.race([
+        this.merge(target.directory, false, combined),
+        delay(this.config.syncWaitMs, undefined, { signal: combined }),
+      ])
+      if (state === undefined) {
+        this.ctx.logger.warn(`context-mode: synchronization of ${target.directory} continues after the Session starts`)
+      } else if (state.failure !== undefined) {
+        this.ctx.logger.warn(`context-mode: could not synchronize ${target.directory}: ${state.failure.message}`)
+      } else if (state.conflicts > 0) {
+        this.conflictCounts.set(agent.session.id, state.conflicts)
+      }
+    } catch (error) {
+      if (signal?.aborted !== true) this.ctx.logger.warn(`context-mode: could not synchronize ${target.directory}: ${String(error)}`)
+    } finally {
+      stop.abort()
+    }
+  }
+
+  private conflictDefinition(): ToolDefinition {
+    const directory = (exec: ToolRunContext): string => {
+      const target = exec.agent === undefined ? undefined : this.target(exec.agent.session)
+      if (target === undefined || !this.syncEnabled(target.directory)) {
+        throw new HarnessError('Synchronization is off for this project.', 'CONTEXT_MODE_SYNC_DISABLED')
+      }
+      return target.directory
+    }
+    return conflictTool({
+      list: exec => this.sync.call('conflicts', { directory: directory(exec) }, exec.signal),
+      resolve: async (exec, resolutions) => {
+        await this.sync.call('resolve', { directory: directory(exec), resolutions: [...resolutions] }, exec.signal)
+      },
+    })
+  }
+
   private async known(request: WorkspaceRequest, signal: AbortSignal): Promise<void> {
     const { workspaces } = await this.remote(() => this.engine.call('status', undefined, signal))
     if (!workspaces.some(workspace => workspace.directory === request.directory)) {
@@ -259,17 +544,25 @@ export default class ContextModeService extends TypertRemoteService {
   }
 
   /** 子目录继承最近项目的设置；嵌套的独立工作区有自己的默认值。 */
-  private enabled(directory: string): boolean {
-    if (!this.overrides.size) return this.config.enabledByDefault
+  private choice(directory: string, overrides: ReadonlyMap<string, boolean>, fallback: boolean): boolean {
+    if (!overrides.size) return fallback
     let path = resolve(directory)
     const projects = projectsOf(this.ctx)
     for (;;) {
-      const value = this.overrides.get(path)
+      const value = overrides.get(path)
       if (value !== undefined) return value
       const parent = dirname(path)
-      if (parent === path || projects.some(project => project.path === path)) return this.config.enabledByDefault
+      if (parent === path || projects.some(project => project.path === path)) return fallback
       path = parent
     }
+  }
+
+  private enabled(directory: string): boolean {
+    return this.choice(directory, this.overrides, this.config.enabledByDefault)
+  }
+
+  private syncEnabled(directory: string): boolean {
+    return this.enabled(directory) && this.choice(directory, this.syncOverrides, this.config.syncByDefault)
   }
 
   /** A Session's local working directory; a Session on another execution host has none here. */
@@ -317,16 +610,21 @@ export default class ContextModeService extends TypertRemoteService {
         if (access.file !== undefined || EXECUTION_TOOLS.has(schema.name)) {
           await this.engine.call('verify', { directory: access.directory, session: target.session }, exec.signal)
         }
+        let document = false
         if (EXECUTION_TOOLS.has(schema.name)) return executeAnalysis(this.ctx, this.engine, this.config, access, input, exec)
         if (schema.name === 'ctx_index' && access.file !== undefined) {
           if (input.url !== undefined || input.content !== undefined) {
             throw new HarnessError('Provide only one of path, content, or url.', 'CONTEXT_MODE_INDEX_INPUT')
           }
           input.content = await indexInput(access, this.config.executionMaxBytes, exec.signal)
-          input.source ??= input.path
+          // 指定了 source 时，同名来源可以保存多份内容；未指定时标签就是文件本身。
+          document = input.source === undefined && (await stat(access.file)).isFile()
+          input.source ??= document ? relative(projectStore(this.config.storageDir, access.directory).worktree, access.file).replaceAll('\\', '/') : input.path
           delete input.path
         }
-        return (await this.engine.call('tool', { ...target, directory: access.directory, name: schema.name, args: input, callId: exec.callId }, exec.signal)).text
+        return (await this.engine.call('tool', {
+          ...target, directory: access.directory, name: schema.name, args: input, callId: exec.callId, ...document ? { document } : {},
+        }, exec.signal)).text
       },
     }
   }

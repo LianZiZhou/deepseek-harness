@@ -7,6 +7,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import { indexCounts, sourceHandles } from './project-store.ts'
 import { Sidecar, hasCjk, type SidecarHit } from './sidecar.ts'
+import { markDocument } from './sync-store.ts'
 import { UPSTREAM_FAILED, UpstreamInstance, upstreamVersion } from './upstream.ts'
 import { workerMethods, type WorkerArgs, type WorkerMethod, type WorkerResults } from './protocol.ts'
 
@@ -48,7 +49,7 @@ export class WorkerEngine {
    * @param timeoutMs - 共享数据库的写入等待上限。
    * @param replaceTriggerBytes - 当前项目开始替换工具结果的字节数。
    */
-  constructor(private readonly storageDir: string, timeoutMs: number, private readonly replaceTriggerBytes: number) {
+  constructor(private readonly storageDir: string, private readonly timeoutMs: number, private readonly replaceTriggerBytes: number) {
     this.sidecar = new Sidecar(storageDir, timeoutMs)
   }
 
@@ -139,6 +140,11 @@ export class WorkerEngine {
     if (call.name === 'ctx_purge') return this.purge(call.directory, call.session, call.args, call.callId)
     const instance = await this.instance(call.directory, call.session)
     const text = await instance.tool(call.name, call.args, call.callId)
+    if (call.document === true) {
+      const { database, worktree } = this.sidecar.project(call.directory, 'bind')
+      const handle = /^Indexed 1 source\(s\), \d+ chunk\(s\) from s([0-9a-z]+)\./u.exec(text)?.[1]
+      if (database !== undefined && handle !== undefined) markDocument(database, worktree, Number.parseInt(handle, 36), this.timeoutMs)
+    }
     this.sidecar.record(call.directory)
     if (call.name !== 'ctx_search' || !text.startsWith(NO_HITS)) return { text }
     const source = typeof call.args.source === 'string' ? call.args.source : undefined

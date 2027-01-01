@@ -1403,6 +1403,46 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'a directory the status lists.' }, { name: 'signal', description: 'Client cancellation.' }],
         returns: 'context-mode\'s confirmation text.',
       },
+      {
+        signature: '@Remote async syncOverview(signal: AbortSignal): Promise<SyncOverview>',
+        description: '列出共享目录中的数据库和每个项目的同步状态。',
+        parameters: [{ name: 'signal', description: '客户端取消信号。' }],
+        returns: '设置页的同步概览。',
+      },
+      {
+        signature: '@Remote async syncNow(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncDirectory>',
+        description: '立即同步一个目录。合并失败写入返回的状态。',
+        parameters: [{ name: 'request', description: '已开启同步的目录。' }, { name: 'signal', description: '客户端取消信号；已开始的合并会继续完成。' }],
+        returns: '同步后的状态。',
+      },
+      {
+        signature: '@Remote async syncConflicts(request: WorkspaceRequest, signal: AbortSignal): Promise<readonly SyncConflict[]>',
+        description: '读取等待选择的冲突。',
+        parameters: [{ name: 'request', description: '已开启同步的目录。' }, { name: 'signal', description: '客户端取消信号。' }],
+        returns: '两侧正文仍不相同的文档。',
+      },
+      {
+        signature: '@Remote async resolveConflicts(request: ResolveRequest, signal: AbortSignal): Promise<SyncDirectory>',
+        description: '按选择处理冲突，再合并其余改动。',
+        parameters: [{ name: 'request', description: '目录和每个冲突保留的一侧。' }, { name: 'signal', description: '客户端取消信号。' }],
+        returns: '处理后的状态。',
+      },
+      {
+        signature: '@Remote async deleteSharedDatabase(request: SharedDatabaseRequest, signal: AbortSignal): Promise<void>',
+        description: '永久删除一个共享数据库。仍有目录同步或其他程序正在使用时拒绝。',
+        parameters: [{ name: 'request', description: '概览中列出的数据库。' }, { name: 'signal', description: '客户端取消信号。' }],
+      },
+      {
+        signature: '@Remote async syncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncOffer>',
+        description: '判断打开目录时是否提示开启同步。',
+        parameters: [{ name: 'request', description: '会话的本地工作目录。' }, { name: 'signal', description: '客户端取消信号。' }],
+        returns: '是否显示，以及共享目录中是否已有此项目的记录。',
+      },
+      {
+        signature: '@Remote async answerSyncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<void>',
+        description: '记录用户已处理提示，此目录不再显示。',
+        parameters: [{ name: 'request', description: '提示所属的目录。' }, { name: 'signal', description: '客户端取消信号。' }],
+      },
     ],
   },
   {
@@ -14733,6 +14773,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n}',
   },
   {
+    name: 'ResolveRequest',
+    declaration: 'export interface ResolveRequest extends WorkspaceRequest {\n    readonly resolutions: readonly SyncResolution[];\n}',
+  },
+  {
     name: 'RestartReason',
     declaration: 'export type RestartReason = \'no-hmr\' | \'package-moved\' | \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';',
   },
@@ -16173,6 +16217,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ShareCapabilityOffers {\n    readonly capabilities: readonly ShareCapabilityGroup[];\n}',
   },
   {
+    name: 'SharedDatabase',
+    declaration: 'export interface SharedDatabase {\n    readonly key: string;\n    readonly bytes: number;\n    readonly updatedAt: number;\n    readonly contents?: {\n        readonly schemaVersion: number;\n        readonly sources: number;\n        readonly events: number;\n        readonly agents: readonly string[];\n        readonly worktrees: readonly {\n            readonly path: string;\n            readonly exists: boolean;\n            readonly sources: number;\n            readonly events: number;\n        }[];\n    };\n    readonly error?: string;\n    readonly deleteBlocked?: SharedDeleteBlock;\n}',
+  },
+  {
+    name: 'SharedDatabaseRequest',
+    declaration: 'export interface SharedDatabaseRequest {\n    readonly key: string;\n}',
+  },
+  {
+    name: 'SharedDeleteBlock',
+    declaration: 'export type SharedDeleteBlock = \'syncing\' | \'open\';',
+  },
+  {
     name: 'SharedTextureCapabilities',
     declaration: 'export interface SharedTextureCapabilities {\n    supported: boolean;\n    reason?: string;\n}',
   },
@@ -16849,8 +16905,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SurfaceSnapshot {\n    readonly generation: number;\n    readonly tree: readonly SerializedNode[] | null;\n}',
   },
   {
+    name: 'SyncConflict',
+    declaration: 'export interface SyncConflict {\n    readonly id: string;\n    readonly kind: \'path\' | \'url\';\n    readonly label: string;\n    readonly detectedAt: number;\n    readonly dsh: SyncConflictSide;\n    readonly shared: SyncConflictSide;\n}',
+  },
+  {
+    name: 'SyncConflictSide',
+    declaration: 'export interface SyncConflictSide {\n    readonly bytes: number;\n    readonly createdAt: number;\n    readonly agent: string;\n    readonly text: string;\n    readonly truncated: boolean;\n}',
+  },
+  {
+    name: 'SyncDirectory',
+    declaration: 'export interface SyncDirectory {\n    readonly directory: string;\n    readonly enabled: boolean;\n    readonly running: boolean;\n    readonly databaseKey?: string;\n    readonly lastSyncAt?: number;\n    readonly received: number;\n    readonly sent: number;\n    readonly conflicts: number;\n    readonly failure?: {\n        readonly reason: SyncFailure;\n        readonly at: number;\n        readonly message: string;\n    };\n}',
+  },
+  {
     name: 'SyncedConfigValues',
     declaration: 'export type SyncedConfigValues = {\n    readonly [field: string]: JsonValue;\n};',
+  },
+  {
+    name: 'SyncFailure',
+    declaration: 'export type SyncFailure = \'version\' | \'busy\' | \'unreadable\';',
+  },
+  {
+    name: 'SyncOffer',
+    declaration: 'export interface SyncOffer {\n    readonly show: boolean;\n    readonly hasRecords: boolean;\n}',
+  },
+  {
+    name: 'SyncOverview',
+    declaration: 'export interface SyncOverview {\n    readonly sharedDir: string;\n    readonly detected: boolean;\n    readonly schemaVersion: number;\n    readonly databases: readonly SharedDatabase[];\n    readonly directories: readonly SyncDirectory[];\n}',
+  },
+  {
+    name: 'SyncResolution',
+    declaration: 'export interface SyncResolution {\n    readonly id: string;\n    readonly keep: \'dsh\' | \'shared\';\n}',
   },
   {
     name: 'SynthesisAudioFormat',

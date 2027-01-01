@@ -1719,10 +1719,28 @@ export interface Config {
   replaceTriggerBytes: Volatile<number>
   /** Longest wait, in milliseconds, for one context-mode operation; a tool result that misses it stays as it is. */
   timeoutMs: number
+  /** 未单独配置的项目是否与共享数据库同步。项目还须启用上下文管理。 */
+  syncByDefault: Volatile<boolean>
+  /** 各项目对同步的显式选择，继承规则与 projectOverrides 相同。 */
+  syncOverrides: Volatile<{
+    /** 项目所在的本地绝对路径。 */
+    directory: string
+    /** 是否同步此项目。 */
+    enabled: boolean
+  }[]>
+  /** 两侧都改过同一文档时，等待用户选择，或交给模型在下次会话中处理。 */
+  syncConflicts: Volatile<SyncConflictPolicy>
+  /** 其他程序存放 context-mode 数据库的绝对路径。未设置时依次使用 CONTEXT_MODE_DATA_DIR 和 `~/.context-mode`。 */
+  sharedDir?: string
+  /** 会话开始前等待同步的最长毫秒数；超时后会话先开始，同步继续进行。 */
+  syncWaitMs: number
 }
 
 /** One DSH tool whose result context-mode may store and replace with a search pointer. */
 export type InterceptedTool = 'bash' | 'pwsh' | 'read' | 'grep' | 'web_fetch'
+
+/** How a document that differs in both stores is settled: the user chooses, or the model does in its next Session. */
+export type SyncConflictPolicy = 'ask' | 'agent'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-context-mode -->
 
