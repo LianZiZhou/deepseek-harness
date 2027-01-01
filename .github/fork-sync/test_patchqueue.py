@@ -1,5 +1,7 @@
 """Exercise topic classification and topic-scoped replay with a local Git repository."""
 
+import contextlib
+import io
 import os
 from pathlib import Path
 import tempfile
@@ -76,6 +78,32 @@ class PatchQueueTest(unittest.TestCase):
         self.assertEqual(unowned, ["beta/deep/z.ts"])
         with self.assertRaises(patchqueue.Unowned):
             patchqueue.replay(self.manifest, self.base, head, self.base)
+
+    def test_classify_finds_the_integrated_upstream_from_a_treeless_checkout(self):
+        patchqueue.git("config", "uploadpack.allowFilter", "true")
+        patchqueue.git("config", "uploadpack.allowAnySHA1InWant", "true")
+        # A delta makes Git fetch its base tree, which hides the objects that the clone lacks.
+        patchqueue.git("config", "pack.window", "0")
+        self.fork({"alpha/x.ts": "A\n"})
+        # Upstream content that the fork already merged is not a fork change, so it needs no topic.
+        integrated = self.commit({"upstream/only.ts": "1\n"})
+        patchqueue.git("switch", "-q", "fork")
+        patchqueue.git("merge", "-q", "--no-edit", integrated)
+        self.commit({"stray/new.ts": "n\n"})
+        self.commit({"beta/y.ts": "B\n"})
+        patchqueue.git("switch", "-q", "master")
+        # This tree also names the old beta/y.ts, which the clone below lacks.
+        self.commit({"beta/later.ts": "2\n"})
+        source = self.repo.as_uri()
+        patchqueue.git("clone", "-q", "--filter=tree:0", "--single-branch", "--branch=fork",
+                       source, str(self.root / "checkout"))
+        os.chdir(self.root / "checkout")
+        output = io.StringIO()
+        with patch.object(patchqueue, "UPSTREAM", source), contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = patchqueue.main(["--manifest", str(self.root / "topics.toml"), "classify"])
+        self.assertEqual(code, 1)
+        self.assertEqual(output.getvalue(), "alpha\t1\nbeta\t1\nUNOWNED\tstray/new.ts\n")
 
     def test_replay_scopes_conflicts_to_one_topic_and_keeps_upstream_derived_files(self):
         head = self.fork({"alpha/x.ts": "fork\n", "beta/y.ts": "B\n", "shared/a.ts": None,

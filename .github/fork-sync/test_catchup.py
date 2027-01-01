@@ -235,7 +235,7 @@ class CatchupTest(unittest.TestCase):
         return commands, [
             patch.object(catchup, "issues", side_effect=lambda repo, state="open": lists[state]),
             patch.object(catchup, "command", side_effect=record),
-            patch.object(catchup, "UPSTREAM", str(self.source)),
+            patch.object(patchqueue, "UPSTREAM", str(self.source)),
         ]
 
     def run_with(self, patches, recovery=True):

@@ -21,6 +21,7 @@ import tempfile
 import tomllib
 
 MANIFEST = Path(__file__).with_name("topics.toml")
+UPSTREAM = "https://github.com/deepseek-ai/deepseek-harness.git"
 
 
 def git(*args, env=None, check=True, input=None):
@@ -121,6 +122,14 @@ def classify(manifest, base, head):
         else:
             owners.setdefault(owner, []).append(path)
     return owners, unowned
+
+
+def integrated_upstream(head):
+    """Fetch upstream master and return the newest upstream commit that `head` contains."""
+    # A partial clone must fetch upstream with its own filter: Git rejects the objects it lacks otherwise.
+    partial = git("config", "--get", "remote.origin.partialclonefilter", check=False).stdout.strip()
+    git("fetch", "-q", "--no-tags", *([f"--filter={partial}"] if partial else []), UPSTREAM, "refs/heads/master")
+    return git("merge-base", head, "FETCH_HEAD").stdout.strip()
 
 
 def overlay_tree(base, head, paths):
@@ -296,7 +305,7 @@ def cmd_finalize(args, manifest):
 
 
 def cmd_classify(args, manifest):
-    owners, unowned = classify(manifest, args.base, args.head)
+    owners, unowned = classify(manifest, args.base or integrated_upstream(args.head), args.head)
     order = ["generated", "lockfile"] + [t[0] for t in manifest.topics]
     for owner in order:
         if owner in owners:
@@ -306,6 +315,8 @@ def cmd_classify(args, manifest):
                     print(f"  {path}")
     for path in unowned:
         print(f"UNOWNED\t{path}")
+    if unowned:
+        print("Add the UNOWNED paths to a topic in .github/fork-sync/topics.toml.", file=sys.stderr)
     return 1 if unowned else 0
 
 
@@ -357,9 +368,11 @@ def main(argv=None):
     finalize_parser.add_argument("--cwd", default=".", help="checkout to rebuild (default: current)")
     for name in ("classify", "export", "queue"):
         p = sub.add_parser(name)
-        p.add_argument("--base", required=True, help="integrated upstream commit")
-        p.add_argument("--head", required=True, help="fork commit whose change is split")
-        if name == "classify":
+        local = name == "classify"
+        p.add_argument("--base", required=not local, help="integrated upstream commit"
+                       + (" (default: fetch upstream and use the merge base)" if local else ""))
+        p.add_argument("--head", required=not local, default="HEAD", help="fork commit whose change is split")
+        if local:
             p.add_argument("-v", "--verbose", action="store_true")
         if name == "export":
             p.add_argument("--out", required=True)

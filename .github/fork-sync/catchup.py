@@ -10,7 +10,6 @@ import tempfile
 
 import patchqueue
 
-UPSTREAM = "https://github.com/deepseek-ai/deepseek-harness.git"
 TRAILER = "Fork-Upstream"
 QUEUE_TRAILER = "Fork-Queue"
 QUEUE_BRANCH = "fork-sync/patches"
@@ -254,7 +253,7 @@ def run(recovery):
         return
 
     try:
-        head, upstream = catchup(branch, UPSTREAM)
+        head, upstream = catchup(branch, patchqueue.UPSTREAM)
     except Blocked as error:
         for key in resolved(blockers, error, error.fork):
             command("gh", "issue", "close", str(blockers[key]), "-R", repo)
