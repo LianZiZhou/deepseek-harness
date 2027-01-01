@@ -290,6 +290,8 @@ export default class ContextModeService extends TypertRemoteService {
     if (schema.name === 'ctx_execute') {
       fields.language = { type: 'string', enum: ['shell', 'javascript', 'typescript', 'python'] }
       fields.file = { type: 'string', description: 'Local input file exposed as CTX_FILE. A path in another registered workspace selects that project.' }
+      // 上游允许更长的单次时限；这里只公布实际生效的上限。
+      fields.timeoutMs = { type: 'integer', minimum: 1, maximum: this.config.executionTimeoutMs }
       delete fields.background
       delete fields.summary
     }
