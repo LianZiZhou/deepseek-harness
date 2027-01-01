@@ -29,6 +29,10 @@
       "types": "./lib/types/worker.d.ts",
       "default": "./lib/worker.js"
     },
+    "./sync-worker": {
+      "types": "./lib/types/sync-worker.d.ts",
+      "default": "./lib/sync-worker.js"
+    },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"
@@ -42,6 +46,7 @@
     "locale/*.json",
     "lib/index.js",
     "lib/worker.js",
+    "lib/sync-worker.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",

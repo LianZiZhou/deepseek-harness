@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
 /deepseek-ai-dsh-context-mode/use-this-package:
-  en: 3797e10e7ab163c9
-  zh: 572eaa16ab854276
+  en: 5b817761714fdaa8
+  zh: 9fb09631738d951f
 /deepseek-ai-dsh-context-mode/understand-the-implementation:
-  en: c362a381310ffd2c
-  zh: b8d769fe7951c256
+  en: 26a4e4a4808b99a9
+  zh: df9352bc7ce3ad7f
 /deepseek-ai-dsh-context-mode/further-exploration:
   en: 92110e2b2ad7de8e
   zh: f33c666ca0054a73
@@ -50,6 +50,18 @@
 /deepseek-ai-dsh-context-mode/model-experience/upstream-tools/kv-cache-effect:
   en: 228009251bedbab2
   zh: fba0e26c873873c4
+/deepseek-ai-dsh-context-mode/model-experience/conflict-handling:
+  en: da8435bc7d89a175
+  zh: bb33429c5ec2ab2a
+/deepseek-ai-dsh-context-mode/model-experience/conflict-handling/what-the-model-sees:
+  en: 467a6af8cdd5c460
+  zh: 74e385091480389b
+/deepseek-ai-dsh-context-mode/model-experience/conflict-handling/token-effect:
+  en: 5b67bf0dd0db378c
+  zh: c75e32921a4a30f9
+/deepseek-ai-dsh-context-mode/model-experience/conflict-handling/kv-cache-effect:
+  en: fbcbaa39672754c6
+  zh: 3ae5f5195b1db29a
 /deepseek-ai-dsh-context-mode/model-experience/upstream-instructions:
   en: bde3453f420fe9fa
   zh: f8161c5fe54c265b
@@ -63,8 +75,8 @@
   en: 223fcc2685567ef3
   zh: 9b02c2838e55e558
 /deepseek-ai-dsh-context-mode/known-limitations-and-deferred-work:
-  en: 745c130680ee97e7
-  zh: 60a4b2d60b490836
+  en: 48ebef7746e33c50
+  zh: 470d519e9ec95635
 /deepseek-ai-dsh-context-mode/known-limitations-and-deferred-work/dev-note:
-  en: 600fd88e4566f870
-  zh: f9d0ce8fa5cc9a45
+  en: 40a0f01c9182291c
+  zh: 2851b35e3081b968

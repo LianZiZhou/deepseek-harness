@@ -33,6 +33,10 @@ The [context-mode bundle](../context-mode-bundle/README.md) enables this row wit
 
 Path indexing requires macOS or Linux with `/proc/self/fd`. A directory becomes one source. Directory traversal honors `.gitignore` files from the project root down, even when a subdirectory is selected. An explicitly named file bypasses ignore patterns. Traversal skips links, binary files, `.git`, `node_modules`, other registered workspaces and the index store. The input limit `executionMaxBytes` includes titles, separators and files inspected for eligibility.
 
+Data sync merges a project's index with the database that Claude Code, Codex and other programs share in `~/.context-mode`. It is off until `syncByDefault` or a `syncOverrides` entry (same rules as `projectOverrides`) turns it on, and it requires context-mode to be on for the project. While it is on, prompts, commands, edits and indexed text recorded by DSH become searchable in those programs, and theirs in DSH. DSH syncs before a new or resumed Agent receives its first message and waits at most `syncWaitMs` (5,000 ms); a slower sync continues after the Session starts. A failed sync never blocks the Session. `sharedDir` replaces the location, which otherwise follows `CONTEXT_MODE_DATA_DIR` and then `~/.context-mode`.
+
+Only records of the project's current worktree are merged. A file or URL indexed again on one side replaces the older text on the other. If both sides changed it, both texts stay and the document becomes a conflict. With `syncConflicts: ask` (default) the user chooses in the [settings page](../client-ui-context-mode/README.md); with `agent` the model settles it through `ctx_conflicts`. A record deleted on one side stays on the other and is not copied back.
+
 `status()` lists registered workspaces, saved overrides and stored statistics. `updatedAt` is the last successful tool record in Unix milliseconds, or zero. If a Worker request fails, `health` reports the number of failed requests since plugin startup, the latest failure time and category, and the last recorded success if any. Tool prechecks and result processing are separate requests. Failure alone grants no report or cleanup access. The [settings page](../client-ui-context-mode/README.md) groups replacements, saved bytes and UTC daily counts by project. `report({ directory, kind })` reads an existing project’s statistics or diagnostics. `purge({ directory })` clears that project’s active index and counters, not the source files or legacy data. Unknown directories fail with `contextMode/unknown-workspace`. A changed directory or ambiguous database blocks cleanup.
 
 -----
@@ -48,6 +52,8 @@ Each working directory runs an independent Worker with a fixed `CONTEXT_MODE_DAT
 The `tools/post-execute` listener runs inside spill-policy, so it sees the tool's own text before a spill. It replaces a result only when no earlier policy rewrote it, the content is text only, and the Agent and tool run locally. For `run_code`, the program keeps the full object while `inspect` of that object shows the search pointer. Child calls skip the direct-call gate. At `agent/pre-step` the Worker awaits cached session initialization before submitting the prompt for background journaling; `compaction/start` is forwarded, and a successful `compaction/end` or `agent/disposed` closes the Session's instances so the next instance's instructions carry the resume state.
 
 `dsh-context-mode.db` in `storageDir` (SQLite `user_version` 2) stores directory identities, daily totals and short CJK matches. On macOS a volume remount can change device numbers. Rebinding requires matching paths, file numbers and birth times for the directory, any Git marker and the bound database, a consistent mapping of old to new devices and a verified worktree. If upstream finds no match for a CJK query, the Worker searches the stored lines of replaced results by substring. [Upgrade instructions](../../../docs/upgrade-guide/v0.3.0-rc.4/context-mode-workspaces/guide.md) explain which previous totals remain available.
+
+A separate Worker runs the sync, so a long merge does not delay tool calls. It copies rows with their text chunks, trigram rows, line units and row spans in short transactions, and refuses a database whose schema version differs from `SYNC_SCHEMA_VERSION`. `dsh-context-mode-sync.db` in `storageDir` records which rows both stores have held, the last common text of each document, conflicts, and answered offers. Rebuilding either database resets that history and merges everything again. `ctx_index` stores a single file as a document under its path relative to the worktree, as upstream does, so the same file matches on both sides.
 
 </details>
 
@@ -91,6 +97,20 @@ Fixed per request while the bundle is on; the size follows the upstream version.
 
 Prefix-stable; an upstream version change or a change of `executionTools` changes the tool list.
 
+### Conflict handling
+
+#### What the model sees
+
+Only with `syncConflicts: agent`, the `ctx_conflicts` tool lists documents that changed on both sides, each side starting at its first difference, and accepts the side to keep. If the sync before a Session leaves conflicts, a `context-mode-conflicts` section states their number and asks the model to settle them before it relies on search results for those documents.
+
+#### Token effect
+
+One tool definition per request, one sentence while conflicts exist, and at most ten conflicts of two 2,000-character excerpts per listing.
+
+#### KV Cache effect
+
+Prefix-stable; the count is read once when the Agent is created, and changing the policy changes the tool list.
+
 ### Upstream instructions
 
 #### What the model sees
@@ -110,6 +130,7 @@ Prefix-stable; the text is read once per Session and directory and read again af
 <a id="known-limitations-and-deferred-work"></a>
 
 - Upstream is licensed under the Elastic License 2.0, which forbids offering it as a hosted service. Upstream's step-finish token counts are not reported, so its `ctx_stats` savings cover only results it stored. `ctx_doctor` checks written for other agent hosts may report not applicable. The CJK fallback covers only results this package replaced, not text indexed with `ctx_index` or `ctx_execute`.
+- DSH uses upstream's OpenCode entry, so other programs show DSH's records as `opencode`. Conflicts and the shared database list cover this machine only. Sync runs when an Agent starts or on request, not continuously.
 
 -----
 
@@ -119,6 +140,6 @@ Prefix-stable; the text is read once per Session and directory and read again af
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-`tests/context-mode.spec.ts` exercises project selection, approvals and tool results. `tests/project-store.spec.ts` covers isolated worktrees and cleanup. `tests/restricted-runner.spec.ts` checks process isolation. `.github/workflows/fork-context-mode-sync.yml` checks upstream releases.
+`tests/context-mode.spec.ts` exercises project selection, approvals and tool results. `tests/project-store.spec.ts` covers isolated worktrees and cleanup. `tests/restricted-runner.spec.ts` checks process isolation. `tests/sync-engine.spec.ts` merges two real databases, and `tests/sync-service.spec.ts` covers the switches, conflicts, offer and deletion. `.github/workflows/fork-context-mode-sync.yml` checks upstream releases.
 
 </details>

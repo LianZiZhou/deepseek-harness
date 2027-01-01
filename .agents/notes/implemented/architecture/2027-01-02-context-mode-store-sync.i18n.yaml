@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2027-01-02-context-mode-store-sync.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2027-01-02-context-mode-store-sync.md
+/agent-note-context-mode-data-is-merged-between-stores-not-shared:
+  en: 69ed705b67ed029d
+  zh: 04391b95302041bd
+/agent-note-context-mode-data-is-merged-between-stores-not-shared/problem:
+  en: eac657086f1268b2
+  zh: 6595fa6607dcbc49
+/agent-note-context-mode-data-is-merged-between-stores-not-shared/decision:
+  en: fa543dda735687e0
+  zh: 87e47678aa213a34
+/agent-note-context-mode-data-is-merged-between-stores-not-shared/alternatives-considered:
+  en: bdb3bc08530d3bda
+  zh: c20765a13c081bbc
+/agent-note-context-mode-data-is-merged-between-stores-not-shared/consequences:
+  en: 1fe7cced2ded72fe
+  zh: 061886ef8eb84eeb

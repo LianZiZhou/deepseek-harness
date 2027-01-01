@@ -141,6 +141,59 @@ Stores large tool results through context-mode and serves the Plugins page.
  * @returns context-mode's confirmation text.
  */
 @Remote async purge(request: WorkspaceRequest, signal: AbortSignal): Promise<string>
+
+/**
+ * 列出共享目录中的数据库和每个项目的同步状态。
+ * @param signal - 客户端取消信号。
+ * @returns 设置页的同步概览。
+ */
+@Remote async syncOverview(signal: AbortSignal): Promise<SyncOverview>
+
+/**
+ * 立即同步一个目录。合并失败写入返回的状态。
+ * @param request - 已开启同步的目录。
+ * @param signal - 客户端取消信号；已开始的合并会继续完成。
+ * @returns 同步后的状态。
+ */
+@Remote async syncNow(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncDirectory>
+
+/**
+ * 读取等待选择的冲突。
+ * @param request - 已开启同步的目录。
+ * @param signal - 客户端取消信号。
+ * @returns 两侧正文仍不相同的文档。
+ */
+@Remote async syncConflicts(request: WorkspaceRequest, signal: AbortSignal): Promise<readonly SyncConflict[]>
+
+/**
+ * 按选择处理冲突，再合并其余改动。
+ * @param request - 目录和每个冲突保留的一侧。
+ * @param signal - 客户端取消信号。
+ * @returns 处理后的状态。
+ */
+@Remote async resolveConflicts(request: ResolveRequest, signal: AbortSignal): Promise<SyncDirectory>
+
+/**
+ * 永久删除一个共享数据库。仍有目录同步或其他程序正在使用时拒绝。
+ * @param request - 概览中列出的数据库。
+ * @param signal - 客户端取消信号。
+ */
+@Remote async deleteSharedDatabase(request: SharedDatabaseRequest, signal: AbortSignal): Promise<void>
+
+/**
+ * 判断打开目录时是否提示开启同步。
+ * @param request - 会话的本地工作目录。
+ * @param signal - 客户端取消信号。
+ * @returns 是否显示，以及共享目录中是否已有此项目的记录。
+ */
+@Remote async syncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncOffer>
+
+/**
+ * 记录用户已处理提示，此目录不再显示。
+ * @param request - 提示所属的目录。
+ * @param signal - 客户端取消信号。
+ */
+@Remote async answerSyncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<void>
 ```
 
 Source: [`packages/experimental/context-mode/src/index.ts`](../../packages/experimental/context-mode/src/index.ts)

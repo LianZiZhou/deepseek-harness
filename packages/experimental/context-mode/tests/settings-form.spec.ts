@@ -40,6 +40,7 @@ it('offers the Plugins form and reapplies project and tool preferences on save',
     expect(form()?.autoGenerate).toBe(false)
     expect(form()?.value).toEqual({
       enabledByDefault: true, projectOverrides: [], gate: true, executionTools: true, instructions: true, replaceTriggerBytes: 4096,
+      syncByDefault: false, syncOverrides: [], syncConflicts: 'ask',
     })
     expect(ctx.tools.get('ctx_execute')).toBeDefined()
 

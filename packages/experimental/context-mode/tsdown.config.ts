@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown'
 
 /** Separate bundles keep the Worker loadable without source files; the context-mode package stays an external dependency. */
-export default defineConfig(['index', 'worker'].map(entry => ({
+export default defineConfig(['index', 'worker', 'sync-worker'].map(entry => ({
   entry: [`lib/types/${entry}.js`],
   outDir: 'lib',
   format: ['esm'],

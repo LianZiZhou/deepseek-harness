@@ -23,7 +23,7 @@ export interface EngineSpec {
  * @param spec - the store location and the replacement threshold.
  * @returns the Worker's environment: the Host's own, without Claude Code's variables, plus upstream's settings.
  */
-export function workerEnv(spec: EngineSpec): NodeJS.ProcessEnv {
+export function workerEnv(spec: Pick<EngineSpec, 'storageDir'>): NodeJS.ProcessEnv {
   const inherited = Object.entries(process.env).filter(([name]) => !HOST_ENV.has(name))
   return {
     ...Object.fromEntries(inherited), CONTEXT_MODE_DATA_DIR: spec.storageDir,
@@ -33,11 +33,21 @@ export function workerEnv(spec: EngineSpec): NodeJS.ProcessEnv {
 function spawn(spec: EngineSpec, directory: string): Worker {
   const env = workerEnv(spec)
   if (directory !== '') env.CONTEXT_MODE_DATA_DIR = projectRoot(spec.storageDir, directory)
-  const workerData = { ...spec } satisfies WorkerBoot
+  return startWorker('worker', { ...spec } satisfies WorkerBoot, env)
+}
+
+/**
+ * Start one of this package's Worker entries.
+ * @param entry - entry module name without its extension.
+ * @param workerData - structured-cloneable boot data the entry validates.
+ * @param env - the Worker's whole environment.
+ * @returns the started Worker.
+ */
+export function startWorker(entry: 'worker' | 'sync-worker', workerData: unknown, env: NodeJS.ProcessEnv): Worker {
   const options = { workerData, execArgv: [], env }
   /* v8 ignore next -- built packages start the bundled Worker; tests run from source. */
-  if (!import.meta.url.endsWith('.ts')) return new Worker(new URL('./worker.js', import.meta.url), options)
-  const source = new URL('./worker.ts', import.meta.url)
+  if (!import.meta.url.endsWith('.ts')) return new Worker(new URL(`./${entry}.js`, import.meta.url), options)
+  const source = new URL(`./${entry}.ts`, import.meta.url)
   const bootstrap = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register(); await import(${JSON.stringify(source.href)})`
   return new Worker(new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`), options)
 }
