@@ -99,6 +99,9 @@ describe('web e2e: composer presets', () => {
     await page.mouse.up()
     await expect.poll(() => library().locator('[data-library-page]').getByRole('listitem').first().getAttribute('aria-label')).toBe('全局')
     await page.mouse.move(0, 0)
+    // The prompt presets of the new order load separately.
+    await library().getByText('没有提示词预设', { exact: true }).waitFor()
+    await library().getByRole('group', { name: '提示词预设', exact: true }).waitFor()
     await compareOrRefreshGolden(expected('page'), await captureStableAria(page, '[data-library-page]', scaffold.workspaceCwd), webSnapshotMode())
 
     await library().getByRole('button', { name: '保存', exact: true }).click()

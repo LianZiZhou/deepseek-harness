@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { chromium } from 'playwright'
+import { chromium, type Locator } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold } from './scaffold.ts'
 import { newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS } from './support.ts'
@@ -33,16 +33,31 @@ it('manages separate context indexes from the live plugin settings', async () =>
   const panel = page.locator('[data-plugin-panel]')
   await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
   const card = panel.locator('[data-plugin-package="@deepseek-ai/dsh-context-mode-bundle"]')
-  const toggle = card.getByRole('switch')
+  await card.getByRole('button').first().click()
+  const detail = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-context-mode-bundle"]')
+  const toggle = detail.getByRole('switch').first()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
-  await card.hover()
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-  await card.getByRole('button', { name: 'Context mode', exact: true }).click()
-  const usage = panel.getByRole('region', { name: 'Project usage' })
-  const button = (name: string) => usage.getByRole('button', { name, exact: true })
-  await button(alpha).waitFor()
-  expect(await usage.innerText()).toContain(join(scaffold.harnessHome, 'context-mode'))
+  const usage = detail.getByRole('region', { name: 'Usage', exact: true })
+  const projects = detail.getByRole('region', { name: 'Projects', exact: true })
+  /** One project's list item with its main button, switch, and details. */
+  const projectRow = (directory: string) => {
+    const row = projects.getByRole('listitem').filter({ has: page.locator(`button[title="${directory}"]`) })
+    return {
+      row,
+      main: row.locator(`button[title="${directory}"]`),
+      enabled: row.getByRole('switch'),
+      button: (name: string) => row.getByRole('button', { name, exact: true }),
+    }
+  }
+  const alphaRow = projectRow(alpha)
+  const betaRow = projectRow(beta)
+  const unused = projects.getByRole('button', { name: /^Unused projects/u })
+  await unused.click()
+  await alphaRow.main.waitFor()
+  await betaRow.main.waitFor()
+  expect(await detail.innerText()).toContain(join(scaffold.harnessHome, 'context-mode'))
 
   // 通过宿主的工具流水线创建数据，不向模型发送消息。
   async function project(directory: string) {
@@ -69,37 +84,43 @@ it('manages separate context indexes from the live plugin settings', async () =>
   const query = { queries: ['bluequartz'], scope: 'project' }
   expect((await first('ctx_search', query)).text).toMatch(/^No hits/u)
 
-  const metric = (label: string) => usage.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd')
-  await button('Refresh').click()
-  expect(await metric('Sources').innerText()).toBe('2')
-  expect(await metric('Calls').innerText()).toBe('4')
-  expect(await metric('Automatic replacements').innerText()).toBe('1')
-  expect(await metric('Est. tokens saved').innerText()).toMatch(/^[1-9][0-9,]*$/u)
-  await usage.getByText(/not measured model usage/u).waitFor()
+  const metric = (scope: Locator, label: string) =>
+    scope.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd')
+  const refresh = usage.getByRole('button', { name: 'Refresh', exact: true })
+  await refresh.click()
   await usage.getByRole('tabpanel', { name: '30 days' }).waitFor()
+  await expect.poll(() => metric(usage, 'Calls').innerText()).toBe('4')
+  expect(await metric(usage, 'Replacements').innerText()).toBe('1')
+  await usage.getByText(/^≈ [1-9][0-9.]*K? tokens$/u).waitFor()
+  await usage.getByRole('button', { name: 'How this is counted', exact: true }).click()
+  await page.getByText(/not measured model usage/u).first().waitFor()
   for (const name of ['90 days', 'All']) {
     await usage.getByRole('tab', { name, exact: true }).click()
-    await usage.getByRole('tabpanel', { name }).getByText('Recorded days only').waitFor()
+    await usage.getByRole('tabpanel', { name }).waitFor()
+    expect(await metric(usage, 'Calls').innerText()).toBe('4')
   }
 
-  const filter = usage.getByRole('searchbox', { name: 'Search project paths' })
-  await filter.fill(alpha.toUpperCase())
-  await button(beta).waitFor({ state: 'hidden' })
-  await button(alpha).click()
-  await filter.clear()
-  expect(await metric('Calls').innerText()).toBe('3')
-  expect(await button('Use default').getAttribute('aria-pressed')).toBe('true')
+  await alphaRow.main.click()
+  expect(await metric(alphaRow.row, 'Calls').innerText()).toBe('3')
+  expect(await metric(alphaRow.row, 'Sources').innerText()).toBe('1')
+  // A project without its own setting offers no way back to the default.
+  expect(await alphaRow.button('Follow default').count()).toBe(0)
   // 上游诊断会联网检查升级，离线用例只确认入口可用。
-  expect(await button('Diagnostics').isEnabled()).toBe(true)
-  await button('Statistics').click()
-  await usage.getByText(/all-time/u).waitFor()
-  await button('Off').click()
-  await button(beta).click()
-  expect(await metric('Calls').innerText()).toBe('1')
-  expect(await metric('Automatic replacements').innerText()).toBe('0')
-  expect(await button('Use default').getAttribute('aria-pressed')).toBe('true')
-  expect(await button('Close report').count()).toBe(0)
-  await button('On').click()
+  expect(await alphaRow.button('Diagnostics').isEnabled()).toBe(true)
+  await alphaRow.button('Statistics').click()
+  const report = page.getByRole('dialog', { name: 'Statistics · alpha', exact: true })
+  await report.getByText(/all-time/u).waitFor()
+  await report.getByRole('button', { name: 'Close', exact: true }).click()
+  await report.waitFor({ state: 'hidden' })
+  await alphaRow.enabled.click()
+  await alphaRow.button('Follow default').waitFor()
+  await betaRow.main.click()
+  expect(await metric(betaRow.row, 'Calls').innerText()).toBe('1')
+  expect(await metric(betaRow.row, 'Replacements').innerText()).toBe('0')
+  expect(await betaRow.button('Follow default').count()).toBe(0)
+  // The switch stores the project's own choice, so switching off and on again keeps it on whatever the default is.
+  await betaRow.enabled.click()
+  await betaRow.enabled.click()
   const save = panel.getByRole('button', { name: 'Save', exact: true })
   const config = () => ctx.settings.describe().find(row => row.ns === 'context-mode')?.value
   await save.click()
@@ -107,38 +128,38 @@ it('manages separate context indexes from the live plugin settings', async () =>
     projectOverrides: [{ directory: alpha, enabled: false }, { directory: beta, enabled: true }],
   })
 
-  await expect.poll(() => button(beta).getAttribute('aria-pressed'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-  expect(await button('On').getAttribute('aria-pressed')).toBe('true')
-  expect(await metric('Sources').innerText()).toBe('1')
+  await betaRow.row.getByText('Always on for this project, whatever the default is.', { exact: true }).waitFor()
+  expect(await betaRow.enabled.getAttribute('aria-checked')).toBe('true')
+  expect(await metric(betaRow.row, 'Sources').innerText()).toBe('1')
 
   await page.reload()
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
   await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
-  await card.getByRole('button', { name: 'Context mode', exact: true }).click()
-  await button(alpha).click()
-  expect(await button('Off').getAttribute('aria-pressed')).toBe('true')
+  await card.getByRole('button').first().click()
+  await alphaRow.main.click()
+  expect(await alphaRow.enabled.getAttribute('aria-checked')).toBe('false')
   const blocked = await first('ctx_index', { content: 'blocked' })
   expect(blocked.failed).toBe(true)
   expect(blocked.text).toContain('off for this project')
   expect((await first('read', { file_path: log })).text).toContain('110: chart-quartz')
   expect((await second('ctx_search', query)).text).toContain('bluequartz in beta')
-  await button('Refresh').click()
-  expect(await metric('Sources').innerText()).toBe('1')
-  await button('Clear').click()
-  const prompt = usage.getByRole('group', { name: 'Clear' })
-  expect(await prompt.innerText()).toContain(`Clear the index, stored output and usage for ${alpha} only?`)
-  await button('Keep').click()
-  await button('Clear').click()
-  await button('Clear stored output').click()
-  await usage.getByText('No data', { exact: true }).waitFor()
-  expect(await button('Clear').isDisabled()).toBe(true)
-  await button('Use default').click()
+  await refresh.click()
+  expect(await metric(alphaRow.row, 'Sources').innerText()).toBe('1')
+  await alphaRow.button('Clear data').click()
+  const prompt = page.getByRole('dialog', { name: 'Clear data for alpha?', exact: true })
+  expect(await prompt.innerText()).toContain(`This removes the index, stored output, and usage of ${alpha}.`)
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await alphaRow.button('Clear data').click()
+  await prompt.getByRole('button', { name: 'Clear', exact: true }).click()
+  await alphaRow.row.getByText('No usage recorded yet.', { exact: true }).waitFor()
+  expect(await alphaRow.button('Clear data').count()).toBe(0)
+  await alphaRow.button('Follow default').click()
   await save.click()
   await expect.poll(config, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toMatchObject({
     projectOverrides: [{ directory: beta, enabled: true }],
   })
-  await button(beta).click()
-  expect(await metric('Sources').innerText()).toBe('1')
+  await betaRow.main.click()
+  expect(await metric(betaRow.row, 'Sources').innerText()).toBe('1')
   expect((await second('ctx_search', query)).text).toContain('bluequartz in beta')
   expect((await first('ctx_search', localQuery)).text).toMatch(/^No hits/u)
   expect((await first('ctx_index', { content: 'restored' })).failed).toBe(false)

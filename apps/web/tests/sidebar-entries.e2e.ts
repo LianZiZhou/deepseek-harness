@@ -63,6 +63,9 @@ describe('sidebar entry customization', () => {
     await list.getByRole('switch', { name: 'Show More in the sidebar' }).click()
     const arranged = moved.filter(name => name !== 'Plugins' && name !== 'More')
     await expect.poll(shown).toEqual(arranged)
+    // The page shows a change before the Host stores it, and a reload drops the writes still queued.
+    await expect.poll(() => scaffold?.ctx.settings.describe().find(row => row.ns === 'ui-sidebar')?.value)
+      .toMatchObject({ hiddenPanels: [expect.any(String)], showMore: false })
 
     await page.reload({ waitUntil: 'load' })
     await nav().getByRole('button', { name: last, exact: true }).waitFor()
