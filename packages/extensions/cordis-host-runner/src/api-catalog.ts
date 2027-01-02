@@ -828,7 +828,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'mcpTools\') mcpTools(request: { readonly server: string }): readonly McpToolView[]',
-        description: 'List the tools a connected MCP server offers and which of them Sessions may see.',
+        description: 'List the tools a connected MCP server publishes, whatever its `toolLoading`, and which of them Sessions may see.',
         parameters: [{ name: 'request', description: 'the server.' }],
         returns: 'the tools by name; empty while the server is not connected, except for tools that are switched off.',
         throws: ['RemoteError `capability-library/invalid-name`.'],
@@ -4140,6 +4140,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read one configured or registered entry before template expansion, for Host consumers that describe a server\'s origin. Not a Remote method: entries can hold arguments and endpoints a management view must not echo.',
         parameters: [{ name: 'name', description: 'the configured or registered server key.' }],
         returns: 'the entry with `${credential:REF}` templates unexpanded, or undefined when no entry has the name.',
+      },
+      {
+        signature: 'tools(name: string): readonly McpPublishedTool[]',
+        description: 'Read the tools one server currently publishes, whatever its `toolLoading`: registered tools, tools deferred to tool search, and tools an Agent loads on demand. Not a Remote method.',
+        parameters: [{ name: 'name', description: 'the configured or registered server key.' }],
+        returns: 'the tools by model-facing name; empty for an unknown, disabled, or not yet connected server.',
       },
       {
         signature: 'settingsNamespace(): string | undefined',
@@ -9830,7 +9836,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AssembledSection',
-    declaration: 'export interface AssembledSection {\n    complete?: boolean;\n    replacement?: string;\n    retire?: boolean;\n    order: number;\n    name: string;\n    text: string;\n    interpolate?: boolean;\n}',
+    declaration: 'export interface AssembledSection {\n    complete?: boolean;\n    replacement?: string;\n    retire?: boolean;\n    live?: boolean;\n    order: number;\n    name: string;\n    text: string;\n    interpolate?: boolean;\n}',
   },
   {
     name: 'AssistantMessage',
@@ -13294,7 +13300,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpConnectionStatusHandle',
-    declaration: 'export interface McpConnectionStatusHandle {\n    current(): McpConnectionStatus;\n    closure(): McpCloseResult;\n    onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void;\n    registers(definition: ToolDefinition): boolean;\n}',
+    declaration: 'export interface McpConnectionStatusHandle {\n    current(): McpConnectionStatus;\n    closure(): McpCloseResult;\n    onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void;\n    registers(definition: ToolDefinition): boolean;\n    tools(): readonly McpPublishedTool[];\n}',
   },
   {
     name: 'McpManagedServerStatus',
@@ -13339,6 +13345,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpProbeSuccess',
     declaration: 'export interface McpProbeSuccess {\n    ok: true;\n    serverInfo?: {\n        name: string;\n        version: string;\n    };\n    toolNames: string[];\n    truncated: boolean;\n    durationMs: number;\n}',
+  },
+  {
+    name: 'McpPublishedTool',
+    declaration: 'export interface McpPublishedTool {\n    readonly name: string;\n    readonly description: string;\n}',
   },
   {
     name: 'McpResourceProvider',
@@ -14318,7 +14328,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PromptSection',
-    declaration: 'export interface PromptSection {\n    readonly name: string;\n    readonly order: number;\n    readonly text: string | ((context: AssembleContext) => string);\n    readonly interpolate?: boolean;\n    readonly complete?: boolean;\n    readonly replacement?: string;\n    readonly retirement?: string;\n}',
+    declaration: 'export interface PromptSection {\n    readonly name: string;\n    readonly order: number;\n    readonly text: string | ((context: AssembleContext) => string);\n    readonly interpolate?: boolean;\n    readonly complete?: boolean;\n    readonly replacement?: string;\n    readonly retirement?: string;\n    readonly live?: boolean;\n}',
   },
   {
     name: 'PromptSectionOrderName',

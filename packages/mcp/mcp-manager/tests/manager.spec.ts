@@ -285,6 +285,23 @@ describe('mcp-manager', () => {
     expect(ctx.tools.get('mcp__lazy__remote')).toBeUndefined()
   })
 
+  it('reads the published tools of each server whatever its tool loading', async () => {
+    mockListTools.mockResolvedValue(listing('one', 'two'))
+    const { manager } = await mountWorld({
+      withSettings: false,
+      managerConfig: { toolSearch: { maxInlineTools: 0 }, servers: {
+        auto: stdioEntry(), pinned: stdioEntry({ toolLoading: 'eager' }), lazy: stdioEntry({ toolLoading: 'on-demand' }), off: stdioEntry({ enabled: false }),
+      } },
+    })
+    for (const name of ['auto', 'pinned', 'lazy']) {
+      await waitForState(manager, name, 'connected')
+      expect(manager.list().find(server => server.name === name)?.status).toMatchObject({ toolCount: 2 })
+      expect(manager.tools(name).map(tool => tool.name)).toEqual([`mcp__${name}__one`, `mcp__${name}__two`])
+    }
+    expect(manager.tools('off')).toEqual([])
+    expect(manager.tools('unknown')).toEqual([])
+  })
+
   it('disable unmounts the instance and keeps the entry listed; re-enable remounts it', async () => {
     const { ctx, manager, settings, events } = await mountWorld({
       settingsDoc: { mcp: { servers: { toggled: stdioEntry() } } },

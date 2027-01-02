@@ -141,7 +141,7 @@ kind: "package-reference"
 
 `readMcpConfig` 读取粘贴文本所定义的 MCP 服务器：可以是 Claude Code、VS Code、OpenCode 和 Zed 所用格式的 JSON，注释和外层花括号可有可无，也可以是 Codex 的 TOML。每个服务器都附带表单草稿，以及用户仍需填写的值，例如 `<YOUR_API_KEY>`。`importMcpConfig` 保存指定的服务器：把看似密钥的值存入凭据服务，把环境变量替换为当前值，并为已占用的名称加上编号。
 
-`mcpTools` 列出已连接服务器的工具，`setMcpTools` 为新会话关闭单个工具，服务器保持连接。`signInMcpServer` 启动使用 OAuth 的服务器的浏览器登录，并返回要打开的页面。`setItemIcon` 保存界面为某一项显示的 PNG、JPEG、WebP 或 GIF 图片。
+`mcpTools` 列出已连接服务器发布的工具，包括因 [`toolLoading`](../../mcp/mcp-client/README.zh.md#on-demand-tool-loading) 而不在工具列表中的工具，以及已关闭的工具。`setMcpTools` 为新会话关闭单个工具，服务器保持连接；按需服务器的目录仍会列出已关闭的工具，但对它的调用会被拒绝；服务器关闭后，此前从它加载的工具同样拒绝调用。`signInMcpServer` 启动使用 OAuth 的服务器的浏览器登录，并返回要打开的页面。`setItemIcon` 保存界面为某一项显示的 PNG、JPEG、WebP 或 GIF 图片。
 
 <a id="installing-skills"></a>
 ### 安装 Skill

@@ -156,6 +156,21 @@ describe('connection status surface', () => {
     expect(connectionStatusOf(new Context().fiber)).toBeUndefined()
   })
 
+  it('reads the tools of the current generation until disposal', async () => {
+    const fiber = ctx.use(McpClient, { transport: 'stdio', serverName: 'listed', command: 'echo' })
+    await fiber
+    const handle = connectionStatusOf(fiber)!
+    expect(handle.tools()).toMatchObject([{ name: 'mcp__listed__remote' }])
+    mockListTools.mockResolvedValue(listing('first', 'second'))
+    const notification = mockSetNotificationHandler.mock.calls.at(-1)![1] as () => void
+    notification()
+    await vi.waitFor(() => {
+      expect(handle.tools().map(tool => tool.name)).toEqual(['mcp__listed__first', 'mcp__listed__second'])
+    })
+    await fiber.dispose()
+    expect(handle.tools()).toEqual([])
+  })
+
   it('walks reconnecting -> connecting -> connected after a crash, and republishes tool counts on re-sync', async () => {
     captureWarns(ctx)
     await apply(ctx, stdioConfig({ reconnect: { initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 } }))

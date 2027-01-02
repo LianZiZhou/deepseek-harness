@@ -7,7 +7,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUnpublishedSession, MemorySessionDataService, registerScopedAgent, registerTestAgent, scopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
-import type { McpOAuthAttemptId, McpOAuthAttemptView } from '@deepseek-ai/dsh-mcp-client/types'
+import type { McpOAuthAttemptId, McpOAuthAttemptView, McpPublishedTool } from '@deepseek-ai/dsh-mcp-client/types'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
 import type { McpManagedServerEntry, McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
 import type { ApprovalOutcome, ApprovalService } from '@deepseek-ai/dsh-user-approval'
@@ -16,6 +16,7 @@ import type { SettingsNamespace } from '@deepseek-ai/dsh-settings/types'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { emptyDraft } from '@deepseek-ai/dsh-mcp-manager/server-form'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { createScope } from '@deepseek-ai/dsh-scope'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import Storage from '@deepseek-ai/dsh-storage'
@@ -58,6 +59,8 @@ interface World {
   root: string
   /** Servers the library registered with the MCP manager double, by name. */
   registered: Map<string, McpServerRegistration>
+  /** Tools the MCP manager double reports for each server's published generation, by server name. */
+  published: Map<string, readonly McpPublishedTool[]>
   /** Directory holding the `dsh` and `agents` homes the library's own Skill discovery scans. */
   home: string
   /** The configured entries of the MCP manager double, which the settings double edits. */
@@ -141,7 +144,9 @@ async function setup(options: SetupOptions = {}): Promise<World> {
   ctx.on('capability-library/changed', () => { changeCount += 1 })
   const servers = options.servers ?? { github: {}, linear: {} }
   const registered = new Map<string, McpServerRegistration>()
-  const manager: Pick<McpServerManager, 'list' | 'entry' | 'register' | 'settingsNamespace'> = {
+  const published = new Map<string, readonly McpPublishedTool[]>()
+  const manager: Pick<McpServerManager, 'list' | 'entry' | 'register' | 'settingsNamespace' | 'tools'> = {
+    tools: name => published.get(name) ?? [],
     settingsNamespace: () => 'mcp-manager',
     list: () => [
       ...Object.keys(servers).map(name => ({ name, configured: true, status: { state: 'disabled' as const } })),
@@ -197,7 +202,7 @@ async function setup(options: SetupOptions = {}): Promise<World> {
     usageRetentionDays: 30, projectMcpIdleMs: 0, projectMcpTrustPrompt: true, skillDiscovery, ...options.config,
   })
   return {
-    ctx, library: ctx.capabilityLibrary, workspace, root, registered, home, servers, settingsWrites, secrets, groups, workspaces,
+    ctx, library: ctx.capabilityLibrary, workspace, root, registered, published, home, servers, settingsWrites, secrets, groups, workspaces,
     changes: () => changeCount,
   }
 }
@@ -650,7 +655,8 @@ describe('Session capability sets', () => {
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal, callId: brandString<ToolCallId>('hidden'), name: 'mcp__github__issues', arguments: {}, agent,
     })
-    expect(JSON.stringify(result.content)).toContain('unknown tool')
+    expect(result).toMatchObject({ isError: true })
+    expect(JSON.stringify(result.content)).toContain('MCP server github is not available in this session')
   })
 
   it('keeps a live Session on its set until a write applies now, then notifies its model once', async () => {
@@ -1369,8 +1375,10 @@ describe('project MCP servers', () => {
 
 describe('library management', () => {
   it('hides switched-off MCP tools from new Sessions and lists them with the server\'s other tools', async () => {
-    const { ctx, library, root, changes } = await setup({ servers: { github: {}, 'github__x': {} } })
-    for (const name of ['mcp__github__search', 'mcp__github__delete', 'mcp__github__x__other']) ctx.tools.register(tool(name))
+    const { ctx, library, root, changes, published } = await setup({ servers: { github: {}, 'github__x': {} } })
+    const definitions = ['mcp__github__search', 'mcp__github__delete', 'mcp__github__x__other'].map(tool)
+    for (const definition of definitions) ctx.tools.register(definition)
+    published.set('github', definitions.slice(0, 2))
     const before = await agentIn(ctx, root)
     await library.setMcpTools({ server: 'github', tools: ['delete', 'gone'], enabled: false })
     expect(library.mcpTools({ server: 'github' })).toEqual([
@@ -1385,6 +1393,42 @@ describe('library management', () => {
     expect(names(await agentIn(ctx, root))).toEqual(['mcp__github__search', 'mcp__github__x__other'])
     await library.setMcpTools({ server: 'github', tools: ['delete', 'gone'], enabled: true })
     expect(names(await agentIn(ctx, root))).toHaveLength(3)
+  })
+
+  it('lists and switches the published tools of a server whose tools the unscoped registry does not show', async () => {
+    const { ctx, library, published } = await setup({ servers: { github: {} } })
+    published.set('github', [{ name: 'mcp__github__search', description: 'Search.' }, { name: 'mcp__github__delete', description: 'Delete.' }])
+    expect(ctx.tools.getAll()).toEqual([])
+    await library.setMcpTools({ server: 'github', tools: ['delete'], enabled: false })
+    expect(library.mcpTools({ server: 'github' })).toEqual([
+      { name: 'delete', description: 'Delete.', enabled: false }, { name: 'search', description: 'Search.', enabled: true },
+    ])
+    published.delete('github')
+    expect(library.mcpTools({ server: 'github' })).toEqual([{ name: 'delete', description: '', enabled: false }])
+  })
+
+  it('refuses calls of a switched-off tool an on-demand server loaded into the Agent\'s own scope', async () => {
+    const { ctx, library, root } = await setup({ servers: { github: {} } })
+    await library.setMcpTools({ server: 'github', tools: ['delete'], enabled: false })
+    const agent = await agentIn(ctx, root)
+    const loaded = createScope(ctx, agent)
+    for (const name of ['mcp__github__search', 'mcp__github__delete']) loaded.ctx.get('tools')!.register(tool(name))
+    const call = (name: string) => executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId: brandString<ToolCallId>(name), name, arguments: {}, agent,
+    })
+    expect(await call('mcp__github__search')).toMatchObject({ isError: false })
+    const refused = await call('mcp__github__delete')
+    expect(refused).toMatchObject({ isError: true })
+    expect(JSON.stringify(refused.content)).toContain('The user switched off mcp__github__delete')
+    await library.setMcpTools({ server: 'github', tools: ['delete'], enabled: true })
+    await library.refreshSession(agent.session, [])
+    expect(await call('mcp__github__delete')).toMatchObject({ isError: false })
+
+    await library.setGlobalEnabled({ items: [{ kind: 'mcp', name: 'github' }], enabled: false })
+    await library.refreshSession(agent.session, [])
+    const offline = await call('mcp__github__search')
+    expect(offline).toMatchObject({ isError: true })
+    expect(JSON.stringify(offline.content)).toContain('MCP server github is not available in this session')
   })
 
   it('returns the sign-in page of a server once the manager knows it, and reports a sign-in that ends without one', async () => {

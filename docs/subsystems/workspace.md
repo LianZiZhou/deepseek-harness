@@ -541,7 +541,7 @@ async effective(session: Session): Promise<EffectiveCapabilities>
 @Remote('removeMcpServers') async removeMcpServers(request: McpBatchRemoveRequest): Promise<McpBatchValue>
 
 /**
- * List the tools a connected MCP server offers and which of them Sessions may see.
+ * List the tools a connected MCP server publishes, whatever its `toolLoading`, and which of them Sessions may see.
  * @param request - the server.
  * @returns the tools by name; empty while the server is not connected, except for tools that are switched off.
  * @throws RemoteError `capability-library/invalid-name`.

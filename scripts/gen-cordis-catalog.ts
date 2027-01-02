@@ -1682,6 +1682,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   McpOAuthConfig: 'per-server OAuth configuration is owned by packages/mcp/mcp-client/README.md#oauth',
   McpServerInstance: 'server instance mounted by the host is owned by packages/mcp/mcp-client/README.md',
   McpOAuthAuthorization: 'explicit authorization owner is owned by packages/mcp/mcp-client/README.md#oauth',
+  McpPublishedTool: 'published tool name and description are owned by packages/mcp/mcp-client/README.md#lifecycle-and-sync',
   McpOAuthAttemptId: 'authorization attempt identity is owned by packages/mcp/mcp-client/README.md#oauth',
   McpOAuthAttemptView: 'authorization progress is owned by packages/mcp/mcp-manager/README.md#oauth-authorization',
   AgentPreset: 'discovered preset record is owned by packages/preset/agent-preset-registry/README.md',

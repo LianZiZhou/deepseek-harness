@@ -82,6 +82,14 @@ export type McpConnectionStatus =
     lastError?: string
   }
 
+/** One tool of a server's published generation, whether it is registered, deferred to tool search, or loaded on demand. */
+export interface McpPublishedTool {
+  /** Model-facing name, `mcp__<serverName>__<rawName>` unless normalization changed it. */
+  readonly name: string
+  /** The server's description; empty when it gives none. */
+  readonly description: string
+}
+
 /** Probe phase a failure is attributed to. */
 export type McpProbeStage = 'connect' | 'list'
 
