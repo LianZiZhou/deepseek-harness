@@ -415,14 +415,14 @@ export default class ContextModeService extends TypertRemoteService {
    * 判断打开目录时是否提示开启同步。
    * @param request - 会话的本地工作目录。
    * @param signal - 客户端取消信号。
-   * @returns 是否显示，以及共享目录中是否已有此项目的记录。
+   * @returns 此目录启用了 context-mode、未开启同步、共享目录中已有它的记录且提示未处理时，为显示和对应的数据库；否则不显示。
    */
   @Remote
   async syncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncOffer> {
     const { directory } = request
-    if (!isAbsolute(directory) || !this.enabled(directory) || this.syncEnabled(directory)) return { show: false, hasRecords: false }
-    const { detected, answered, hasRecords } = await this.remote(() => this.sync.call('offer', { directory }, signal))
-    return { show: detected && !answered, hasRecords }
+    if (!isAbsolute(directory) || !this.enabled(directory) || this.syncEnabled(directory)) return { show: false }
+    const databaseKey = await this.remote(() => this.sync.call('offer', { directory }, signal))
+    return databaseKey === undefined ? { show: false } : { show: true, databaseKey }
   }
 
   /**

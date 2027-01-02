@@ -65,7 +65,7 @@ async function fixture() {
   const deleteSharedDatabase = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Answer<undefined>> =>
     ({ ok: true, value: undefined }))
   const syncOffer = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Answer<SyncOffer>> =>
-    ({ ok: true, value: { show: true, hasRecords: true } }))
+    ({ ok: true, value: { show: true, databaseKey: 'a1' } }))
   const answerSyncOffer = vi.fn(async (_request: object, _signal: AbortSignal): Promise<Answer<undefined>> =>
     ({ ok: true, value: undefined }))
   const sync = { syncOverview, syncNow, syncConflicts, resolveConflicts, deleteSharedDatabase, syncOffer, answerSyncOffer }
@@ -304,7 +304,7 @@ it('removes a deleted database at once and returns why the Host kept one', async
   }
 })
 
-it('asks the Host once per directory whether to offer sync, and answers through the link or the dismissal', async () => {
+it('asks the Host each time a directory opens until the offer is answered, and answers through the link or the dismissal', async () => {
   const b = await mounted()
   try {
     const offer = b.offer()
@@ -317,9 +317,18 @@ it('asks the Host once per directory whether to offer sync, and answers through 
       offer.checkOffer('/work/app')
       expect(b.syncOffer).toHaveBeenCalledTimes(2)
     })
-    await vi.waitFor(() => { expect(offers()).toEqual({ '/work/app': { show: true, hasRecords: true } }) })
+    // One request at a time.
     offer.checkOffer('/work/app')
     expect(b.syncOffer).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => { expect(offers()).toEqual({ '/work/app': { show: true, databaseKey: 'a1' } }) })
+    // Turning context-mode off or sync on withdraws the offer the next time the directory opens.
+    b.syncOffer.mockResolvedValueOnce({ ok: true, value: { show: false } })
+    offer.checkOffer('/work/app')
+    await vi.waitFor(() => { expect(offers()).toEqual({ '/work/app': { show: false } }) })
+    offer.openSyncSettings('/work/app')
+    expect(b.answerSyncOffer).not.toHaveBeenCalled()
+    offer.checkOffer('/work/app')
+    await vi.waitFor(() => { expect(offers()).toEqual({ '/work/app': { show: true, databaseKey: 'a1' } }) })
     expect(offer.hooks.contextModeNavigation.getSnapshot()).toBe(false)
     const openBundle = vi.fn()
     const navigation = b.ctx.use({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
@@ -328,22 +337,27 @@ it('asks the Host once per directory whether to offer sync, and answers through 
 
     offer.openSyncSettings('/work/app')
 
-    expect(offers()).toEqual({ '/work/app': { show: false, hasRecords: true } })
+    expect(offers()).toEqual({ '/work/app': { show: false } })
+    offer.checkOffer('/work/app')
+    expect(b.syncOffer).toHaveBeenCalledTimes(4)
     expect(b.answerSyncOffer.mock.calls[0]?.[0]).toEqual({ directory: '/work/app' })
     expect(openBundle).toHaveBeenCalledExactlyOnceWith(BUNDLE)
     const focus = () => b.sync.hooks.contextModeSyncFocus.getSnapshot()
-    expect(focus()).toEqual({ directory: '/work/app', pending: true })
+    expect(focus()).toEqual({ directory: '/work/app', databaseKey: 'a1', pending: true })
     b.sync.syncFocused()
-    expect(focus()).toEqual({ directory: '/work/app', pending: false })
+    expect(focus()).toEqual({ directory: '/work/app', databaseKey: 'a1', pending: false })
     offer.checkOffer('/work/site')
-    await vi.waitFor(() => { expect(offers()['/work/site']).toEqual({ show: true, hasRecords: true }) })
+    await vi.waitFor(() => { expect(offers()['/work/site']).toEqual({ show: true, databaseKey: 'a1' }) })
     // The notice closes even when the Host did not record the answer.
     b.answerSyncOffer.mockRejectedValueOnce(new Error('Worker gone'))
+    // An answer given while the Host is still being asked is kept.
+    offer.checkOffer('/work/site')
     offer.dismissOffer('/work/site')
-    expect(offers()['/work/site']).toEqual({ show: false, hasRecords: true })
+    await vi.waitFor(() => { expect(b.answerSyncOffer).toHaveBeenCalledTimes(2) })
+    expect(offers()['/work/site']).toEqual({ show: false })
     expect(b.answerSyncOffer.mock.calls[1]?.[0]).toEqual({ directory: '/work/site' })
     expect(openBundle).toHaveBeenCalledOnce()
-    expect(focus()).toEqual({ directory: '/work/app', pending: false })
+    expect(focus()).toEqual({ directory: '/work/app', databaseKey: 'a1', pending: false })
     await navigation.dispose()
     expect(offer.hooks.contextModeNavigation.getSnapshot()).toBe(false)
   } finally {

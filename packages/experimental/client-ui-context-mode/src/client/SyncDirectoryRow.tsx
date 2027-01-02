@@ -1,5 +1,5 @@
 /** 一个 DSH 目录在同步区块中的一行：同步状态、冲突、立即同步和同步开关。 */
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type AnimationEvent } from 'react'
 import { Button, IconFolderCloseRegular, IconRefreshOutlineRegular, StateDot, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SyncDirectory } from '@deepseek-ai/dsh-context-mode/types'
@@ -21,7 +21,14 @@ export interface DirectoryRowShared extends Pick<ContextModeSyncInjected, 'syncN
   readonly disabled: boolean
   readonly edit: ContextModeFormInjected['edit']
   readonly t: Translate
+  /** 需要滚动到并闪烁提示的目录。 */
+  readonly reveal: string | undefined
+  /** 目录行已开始滚动和闪烁。 */
+  readonly onReveal: () => void
 }
+
+/** 目录行的位置连续这么多帧不变，才算页面排版完成。 */
+const STEADY_FRAMES = 4
 
 /** 上一次同步失败的原因对应的说明。 */
 const FAILURES: Readonly<Record<NonNullable<SyncDirectory['failure']>['reason'], ContextModeKey>> = {
@@ -69,13 +76,42 @@ function stateLines({ row, draft, running, failed, agent, time, t }: {
  * @param props - 目录的同步状态、表单草稿和 Host 操作。
  * @returns 列表项。
  */
-export function DirectoryRow({ row, home, form, disabled, edit, syncNow, readConflicts, resolveConflicts, t }: DirectoryRowShared & {
-  readonly row: SyncDirectory
-}) {
+export function DirectoryRow(props: DirectoryRowShared & { readonly row: SyncDirectory }) {
+  const { row, home, form, disabled, edit, syncNow, readConflicts, resolveConflicts, t, reveal, onReveal } = props
   const { directory } = row
   const id = useId()
   const [request, setRequest] = useState<'idle' | 'busy' | 'failed'>('idle')
   const [settling, setSettling] = useState(false)
+  const item = useRef<HTMLLIElement>(null)
+  const [flashing, setFlashing] = useState(false)
+  const revealing = reveal === directory
+  useEffect(() => {
+    const node = item.current
+    if (!revealing || node === null) return
+    let last = Number.NaN
+    let steady = 0
+    let frame = 0
+    // 平滑滚动的终点在开始时算定；刚打开的页面前几帧还会改变高度，等这一行的位置不再变化才开始。
+    const settle = () => {
+      const { top } = node.getBoundingClientRect()
+      steady = top === last ? steady + 1 : 0
+      last = top
+      if (steady < STEADY_FRAMES) {
+        frame = requestAnimationFrame(settle)
+        return
+      }
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      node.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' })
+      node.focus({ preventScroll: true })
+      setFlashing(true)
+      onReveal()
+    }
+    frame = requestAnimationFrame(settle)
+    return () => { cancelAnimationFrame(frame) }
+  }, [revealing, onReveal])
+  const onFlashed = useCallback((event: AnimationEvent<HTMLLIElement>) => {
+    if (event.target === event.currentTarget) setFlashing(false)
+  }, [])
   const draft = directoryDraft(form, directory)
   const own = form.syncOverrides.find(item => item.directory === directory)?.enabled
   const { syncOverrides } = form
@@ -108,7 +144,7 @@ export function DirectoryRow({ row, home, form, disabled, edit, syncNow, readCon
   const lines = stateLines({ row, draft, running, failed: request === 'failed', agent: saved === 'agent', time, t })
   const on = draft.contextMode && draft.sync
   return (
-    <li className={sync.directory}>
+    <li ref={item} tabIndex={-1} className={sync.directory} data-flash={flashing || undefined} onAnimationEnd={onFlashed}>
       <span className={sync.directoryIcon} aria-hidden="true"><IconFolderCloseRegular size={16} /></span>
       <div className={sync.directoryText}>
         <span className={css.nameLine}>

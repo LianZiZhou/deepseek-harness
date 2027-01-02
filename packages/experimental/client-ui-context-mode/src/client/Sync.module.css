@@ -1,6 +1,6 @@
 /* 数据同步区块：设置卡片、共享数据库列表和冲突对话框。卡片、行和事实列表沿用 ContextMode.module.css。 */
 
-/* 从对话中的提示跳转过来时，标题停在插件页固定标题的下方。标题只接收程序设置的焦点，不画焦点环。 */
+/* 从对话中的提示跳转过来但读不到列表时，标题停在插件页固定标题的下方。标题只接收程序设置的焦点，不画焦点环。 */
 .anchor {
   scroll-margin-block-start: calc(var(--plugin-detail-top, 0px) + 16px);
 }
@@ -78,7 +78,36 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px 12px;
+  position: relative;
+  isolation: isolate;
   padding: 10px 0;
+}
+
+/* 目录行只接收程序设置的焦点，由闪烁的底色指明位置，不画焦点环。 */
+.directory:focus {
+  outline: none;
+}
+
+/* 从对话中的提示跳转过来的目录：滚动开始后底色闪烁三次。底色向两侧各伸出 8px，文字不移动。 */
+.directory[data-flash]::before {
+  content: '';
+  position: absolute;
+  inset: 2px -8px;
+  z-index: -1;
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent);
+  opacity: 0;
+  animation: sync-directory-flash 0.6s ease-in-out 0.4s 3;
+}
+
+@keyframes sync-directory-flash {
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .directory[data-flash]::before {
+    animation: sync-directory-flash 2s ease-in-out;
+  }
 }
 
 .directory + .directory,

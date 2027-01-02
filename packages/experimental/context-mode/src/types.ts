@@ -209,9 +209,11 @@ export interface SharedDatabaseRequest {
 }
 
 /** Whether to offer synchronization when a directory is opened. */
-export interface SyncOffer {
-  /** True once per directory: a shared directory exists, synchronization is off here, and the offer was not answered. */
-  readonly show: boolean
-  /** Whether the shared directory already holds records of this project. */
-  readonly hasRecords: boolean
+export type SyncOffer = {
+  /** True while context-mode is on here, synchronization is off, and the offer was not answered. */
+  readonly show: true
+  /** {@link SharedDatabase.key} of the database that holds records of this directory's worktree. */
+  readonly databaseKey: string
+} | {
+  readonly show: false
 }

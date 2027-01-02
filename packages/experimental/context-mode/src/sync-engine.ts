@@ -525,15 +525,30 @@ export class SyncEngine {
   /**
    * 判断是否提示开启同步。
    * @param directory - 刚打开的工作目录。
-   * @returns 共享目录是否存在、是否已有此工作树的记录，以及提示是否已处理。
+   * @returns 保存着此工作树记录的共享数据库；没有记录或提示已处理时为 undefined。
    */
-  offer(directory: string): { readonly detected: boolean; readonly hasRecords: boolean; readonly answered: boolean } {
-    const answered = this.ledger.prepare('SELECT 1 FROM offers WHERE directory = ?').get(directory) !== undefined
-    const detected = existsSync(this.sharedDir)
-    if (answered || !detected || !existsSync(directory)) return { detected, hasRecords: false, answered }
+  offer(directory: string): string | undefined {
+    if (this.ledger.prepare('SELECT 1 FROM offers WHERE directory = ?').get(directory) !== undefined) return undefined
+    const root = join(this.sharedDir, 'projects')
+    if (!existsSync(root) || !existsSync(directory)) return undefined
     const { worktree } = projectStore(this.storageDir, realpathSync.native(directory))
-    const hasRecords = this.databases().databases.some(item => item.contents?.worktrees.some(entry => entry.path === worktree))
-    return { detected, answered, hasRecords }
+    return readdirSync(root).find(key => KEY.test(key) && this.holds(join(root, key, 'context.db'), worktree))
+  }
+
+  private holds(path: string, worktree: string): boolean {
+    if (!existsSync(path)) return false
+    try {
+      const db = new DatabaseSync(path, { readOnly: true, timeout: this.timeoutMs })
+      try {
+        return db.prepare('SELECT 1 WHERE EXISTS (SELECT 1 FROM sources WHERE worktree = ?) OR EXISTS (SELECT 1 FROM events WHERE worktree = ?)')
+          .get(worktree, worktree) !== undefined
+      } finally {
+        db.close()
+      }
+    } catch {
+      // 读不了的数据库不能说明有记录；设置页的列表会显示读取错误。
+      return false
+    }
   }
 
   /**

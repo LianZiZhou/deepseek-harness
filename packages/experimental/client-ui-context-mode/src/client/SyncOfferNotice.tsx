@@ -1,4 +1,4 @@
-/** 对话输入区上方的一行提示：这台电脑上有其他程序的 context-mode 数据，可以到插件设置页开启同步。 */
+/** 对话输入区上方的一行提示：其他程序已有当前项目的 context-mode 记录，可以到插件设置页开启同步。 */
 import { useCallback, useEffect } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { GlyphButton, IconCloseOutlineRegular, IconDatabaseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -35,7 +35,7 @@ export function SyncOfferNotice(props: SyncOfferNoticeProps) {
       <div className={css.notice} role="status">
         <IconDatabaseOutlineRegular className={css.icon} size={16} aria-hidden="true" />
         <span className={css.body}>
-          <span className={css.text}>{t(offer.hasRecords ? 'offerRecords' : 'offerFound')}</span>
+          <span className={css.text}>{t('offerRecords')}</span>
           <button type="button" className={css.link} onClick={onOpen}>{t('offerLink')}</button>
         </span>
         <GlyphButton label={t('offerDismiss')} onClick={onDismiss}><IconCloseOutlineRegular size={14} /></GlyphButton>

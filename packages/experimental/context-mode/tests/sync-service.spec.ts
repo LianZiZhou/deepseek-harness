@@ -163,13 +163,17 @@ describe.skipIf(process.platform === 'win32')('conflicts', () => {
 })
 
 describe('offer and deletion', () => {
-  it('offers synchronization once per project, and not where it is already on', async () => {
+  it('offers synchronization only while context-mode is on, sync is off, and the project has shared records', async () => {
     const { ctx, project, index } = await fixture(() => ({}))
     const offer = () => ctx.contextMode.syncOffer({ directory: project }, signal)
+    expect(await offer()).toEqual({ show: false })
     await index('axolotl', 'theirs')
-    expect(await offer()).toEqual({ show: true, hasRecords: true })
+    expect(await offer()).toMatchObject({ show: true })
     await ctx.contextMode.answerSyncOffer({ directory: project }, signal)
-    expect(await offer()).toMatchObject({ show: false })
+    expect(await offer()).toEqual({ show: false })
+    const off = await fixture(() => ({ enabledByDefault: false }))
+    await off.index('axolotl', 'theirs')
+    expect(await off.ctx.contextMode.syncOffer({ directory: off.project }, signal)).toEqual({ show: false })
     const on = await fixture()
     await on.index('axolotl', 'theirs')
     expect(await on.ctx.contextMode.syncOffer({ directory: on.project }, signal)).toMatchObject({ show: false })

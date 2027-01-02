@@ -1436,7 +1436,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote async syncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncOffer>',
         description: '判断打开目录时是否提示开启同步。',
         parameters: [{ name: 'request', description: '会话的本地工作目录。' }, { name: 'signal', description: '客户端取消信号。' }],
-        returns: '是否显示，以及共享目录中是否已有此项目的记录。',
+        returns: '此目录启用了 context-mode、未开启同步、共享目录中已有它的记录且提示未处理时，为显示和对应的数据库；否则不显示。',
       },
       {
         signature: '@Remote async answerSyncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<void>',
@@ -16926,7 +16926,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SyncOffer',
-    declaration: 'export interface SyncOffer {\n    readonly show: boolean;\n    readonly hasRecords: boolean;\n}',
+    declaration: 'export type SyncOffer = {\n    readonly show: true;\n    readonly databaseKey: string;\n} | {\n    readonly show: false;\n};',
   },
   {
     name: 'SyncOverview',

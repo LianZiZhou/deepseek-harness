@@ -48,7 +48,8 @@ export interface SyncResults {
   resolve: SyncState
   databases: { readonly detected: boolean; readonly databases: readonly SharedDatabase[] }
   remove: void
-  offer: { readonly detected: boolean; readonly hasRecords: boolean; readonly answered: boolean }
+  /** 保存着此工作树记录的共享数据库；没有记录或提示已处理时为 undefined。 */
+  offer: string | undefined
   answerOffer: void
   close: void
 }
