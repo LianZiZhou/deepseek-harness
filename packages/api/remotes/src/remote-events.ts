@@ -42,6 +42,7 @@ export const API_REMOTE_FORWARDED_EVENTS = [
   { event: 'api-session/added', mode: 'emit', resources: { session: (summary): SessionId => summary.sessionId } },
   { event: 'api-session/error', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
   { event: 'api-session/removed', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
+  { event: 'api-session/rewritten', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
   { event: 'api-session/status', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
   { event: 'auxiliary-model/changed', mode: 'emit' },
   { event: 'commands/change', mode: 'emit' },
