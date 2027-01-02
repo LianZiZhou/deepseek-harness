@@ -120,6 +120,8 @@ paths = [
   "packages/preset/prompt-presets/**",
   "packages/preset/README*",
   "packages/core/system-prompt/**",
+  "packages/plan/plan-mode/**",
+  "packages/team/tool-agent-team/**",
   "packages/core/scope/**",
   "packages/core/session/src/known-event-types.ts",
   "packages/client/ui-conversation/**",
