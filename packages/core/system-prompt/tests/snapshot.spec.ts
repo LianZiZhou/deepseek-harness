@@ -150,4 +150,68 @@ describe('system-prompt snapshot freezing (#18)', () => {
     const refrozen = await ctx.systemPrompt.assemble({ session })
     expect(refrozen.systemUpdates(false)).toHaveLength(0)
   })
+
+  it('appends changes to live sections while the other sections stay frozen', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
+
+    let frozen = 'persona v1'
+    let declared = 'tool a'
+    let policy = ''
+    ctx.systemPrompt.section({ name: 'persona', order: 10, text: () => frozen })
+    const retire = ctx.systemPrompt.section({ name: 'declared', order: 20, live: true, retirement: 'no tools', text: () => declared })
+    ctx.systemPrompt.section({ name: 'policy', order: 30, live: true, text: () => policy })
+
+    const session = await createTestSession(ctx, SessionId('snap-live'))
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    const step = async (): Promise<string[]> => {
+      const updates = (await ctx.systemPrompt.assemble({ session })).systemUpdates(false)
+      admit(session, updates)
+      for (const { intent } of updates) expect(intent).toEqual({ surfaceOp: 'append' })
+      return updates.flatMap(({ message }) => message.content.map(block => block.type === 'text' ? block.text : ''))
+    }
+    expect(await step()).toEqual(['persona v1', 'tool a'])
+
+    frozen = 'persona v2'
+    declared = 'tool a\ntool b'
+    expect(await step()).toEqual([expect.stringContaining('added at the end of the earlier instructions from declared'), 'tool b'])
+    expect(await step()).toEqual([])
+
+    policy = 'plan first'
+    expect(await step()).toEqual(['plan first'])
+
+    retire()
+    expect(await step()).toEqual(['no tools'])
+  })
+
+  it('releases a complete prompt only when one of its live sections changes', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { includeHarnessIdentity: false, snapshot: true })
+
+    let frozen = 'persona v1'
+    let declared = 'tool a'
+    ctx.systemPrompt.section({ name: 'persona', order: 10, text: () => frozen })
+    ctx.systemPrompt.section({ name: 'declared', order: 20, live: true, text: () => declared })
+    ctx.systemPrompt.finalize(assembly => ({ ...assembly, sections: assembly.sections.map(section => ({ ...section })) }))
+
+    const session = await createTestSession(ctx, SessionId('snap-live-complete'))
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    expect(admit(session, (await ctx.systemPrompt.assemble({ session })).systemUpdates(false))).toBe(1)
+
+    frozen = 'persona v1\npersona v2'
+    expect((await ctx.systemPrompt.assemble({ session })).systemUpdates(false)).toEqual([])
+
+    declared = 'tool a\ntool b'
+    const [update] = (await ctx.systemPrompt.assemble({ session })).systemUpdates(false)
+    expect(update?.message.content).toContainEqual({ type: 'text', text: 'tool b' })
+    expect(update?.message.content).toContainEqual({ type: 'text', text: 'persona v2' })
+  })
 })

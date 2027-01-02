@@ -117,6 +117,29 @@ export function assertDistinctSections(sections: readonly RenderedSection[]): vo
 }
 
 /**
+ * Select the contributions a frozen prompt still admits.
+ * @param state - committed sections at the time of comparison.
+ * @param sections - normalized contributions from one assembly.
+ * @param completeOverride - whether a finalizer replaced the full presentation.
+ * @param liveNames - sections whose changes a frozen prompt admits.
+ * @returns the changed live sections, every section when a complete prompt has one, or none.
+ */
+export function releasedSections(
+  state: SectionAdmissions,
+  sections: readonly RenderedSection[],
+  completeOverride: boolean,
+  liveNames: ReadonlySet<string>,
+): readonly RenderedSection[] {
+  const previous = new Map(state.sections.map(section => [section.name, section.text]))
+  const changed = sections.filter(section => liveNames.has(section.name) && (section.kind === 'retired'
+    ? previous.has(section.name)
+    : section.text !== (previous.get(section.name) ?? '')))
+  if (changed.length === 0) return []
+  // A complete prompt is admitted as a whole, so its other pending changes accompany the live one.
+  return completeOverride || state.complete || sections.some(section => section.complete) ? sections : changed
+}
+
+/**
  * Compare captured source values with the committed state.
  * @param state - committed sections at the time of comparison.
  * @param sections - normalized, distinctly named contributions from one assembly.

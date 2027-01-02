@@ -163,6 +163,7 @@ export class McpToolSearch {
       const order = inner.systemPrompt.getSectionOrder('MCP_SERVERS')
       inner.systemPrompt.section({
         name: TOOL_SEARCH_CATALOG_SECTION,
+        live: true,
         order,
         interpolate: false,
         text: ({ scope }) => this.catalogText(scope),
@@ -170,6 +171,7 @@ export class McpToolSearch {
       })
       inner.systemPrompt.section({
         name: TOOL_SEARCH_CHANGES_SECTION,
+        live: true,
         order,
         interpolate: false,
         text: ({ scope }) => this.changesText(scope),

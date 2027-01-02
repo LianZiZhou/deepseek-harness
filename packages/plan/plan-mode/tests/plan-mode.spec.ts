@@ -1345,6 +1345,37 @@ describe('HMR disposal', () => {
   })
 })
 
+describe('plan mode with a frozen system prompt', () => {
+  it('sends the plan instructions and both transitions to a Session that already has its prompt', async () => {
+    const ctx = new Context()
+    await mountProjectionSeam(ctx)
+    await ctx.use(SystemPrompt, { snapshot: true })
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(PlanModeController, PLAN_CONFIG)
+    const agent = await agentWithSession(ctx)
+    openTurn(agent.session)
+    const sections = async (): Promise<(string | undefined)[]> => {
+      const assembly = await ctx.systemPrompt.assemble({
+        agent, session: agent.session, scope: agent, toolStep: ToolStep.capture(ctx.tools, agent),
+      })
+      const updates = assembly.systemUpdates(false)
+      for (const { message, intent } of updates) agent.session.append('system/message', { turn: 0, step: 1, message }, intent)
+      return updates.flatMap(({ message }) => (message.source.sections ?? []).map(section => section.name))
+    }
+    expect(await sections()).toEqual(['harness:identity'])
+
+    ctx.planMode.set(agent, true)
+    expect(await sections()).toEqual(['plan:policy', 'plan:status'])
+    await boundary(ctx, agent, 'pre-step')
+    expect(await sections()).toEqual([])
+
+    ctx.planMode.set(agent, false)
+    expect(await sections()).toEqual(['plan:status'])
+    await ctx.fiber.dispose()
+  })
+})
+
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {
   return assembly.systemUpdates(false).map(update => update.message)
 }

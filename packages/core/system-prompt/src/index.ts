@@ -13,7 +13,7 @@ import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextSnapshotSection, SystemMessage, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { Session, SurfaceIntent } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { assembleSystemAdmission, assertDistinctSections, PERSONA_PREFIX_SECTION } from './admission.ts'
+import { assembleSystemAdmission, assertDistinctSections, PERSONA_PREFIX_SECTION, releasedSections } from './admission.ts'
 export { PERSONA_PREFIX_SECTION }
 import { sectionAdmissionsDefinition } from './projection.ts'
 import type { RenderedSection } from './admission.ts'
@@ -119,6 +119,14 @@ export interface PromptSection {
    * A remaining or newly registered definition is compared as ordinary source text.
    */
   readonly retirement?: string
+  /**
+   * Admit changes of this section while the rest of the Session's prompt is frozen
+   * ({@link AssembleContext.snapshot}). Set it when the text describes state the model
+   * acts on and no other message repeats, such as the callable tools or the active mode.
+   * Changes are appended, so earlier messages keep their request prefix. Under a complete
+   * prompt, a change of any live section admits every pending change.
+   */
+  readonly live?: boolean
 }
 
 /**
@@ -153,6 +161,8 @@ export interface AssembledSection {
   replacement?: string
   /** This literal text retires a disposed registration. */
   retire?: boolean
+  /** Changes reach a Session whose prompt is frozen; see {@link PromptSection.live}. */
+  live?: boolean
   /** Placement retained for canonical history reconstruction. */
   order: number
   /** The contributing section's unique name. */
@@ -883,6 +893,7 @@ export class SystemPrompt extends Service {
         text: retiredDefinition.retirement ?? `The earlier instructions from ${name} no longer apply.`,
         interpolate: false,
         retire: true,
+        ...retiredDefinition.live === undefined ? {} : { live: retiredDefinition.live },
       })
     }
 
@@ -926,6 +937,7 @@ export class SystemPrompt extends Service {
       if (section.interpolate !== undefined) assembled.interpolate = section.interpolate
       if (section.replacement !== undefined) assembled.replacement = section.replacement
       if (section.retire !== undefined) assembled.retire = section.retire
+      if (section.live !== undefined) assembled.live = section.live
       if (section.complete !== undefined) assembled.complete = section.complete
       if (section.complete === true) completeSection = { ...assembled }
       sections.push(assembled)
@@ -960,6 +972,7 @@ export class SystemPrompt extends Service {
 
     if (session === undefined) return { ...resolved, systemUpdates: () => [] }
     const completeOverride = resolved.sections !== sectionsBeforeFinalizer
+    const liveNames = new Set(resolved.sections.filter(section => section.live === true).map(section => section.name))
     const renderedSections = resolved.sections.map((section, index): RenderedSection => {
       const text = renderPromptSection(section, resolved.variables).trim()
       const order = completeOverride ? index : section.order
@@ -974,7 +987,8 @@ export class SystemPrompt extends Service {
     assertDistinctSections(renderedSections)
     const snapshot = context.snapshot ?? this.snapshotDefault
     const route = { provider: resolved.variables['provider'], model: resolved.variables['model'] }
-    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride, snapshot, route) }
+    const exempt = snapshot ? liveNames : undefined
+    return { ...resolved, systemUpdates: retry => this.systemUpdates(session, renderedSections, retry, completeOverride, exempt, route) }
   }
 
   /**
@@ -999,13 +1013,16 @@ export class SystemPrompt extends Service {
     return true
   }
 
-  /** Writes that bring a Session's committed sections to one assembly's captured sections. */
+  /**
+   * Writes that bring a Session's committed sections to one assembly's captured sections.
+   * `liveNames` is set in snapshot mode and names the sections a frozen prompt still admits.
+   */
   private systemUpdates(
     session: Session,
     sections: readonly RenderedSection[],
     retry: boolean,
     completeOverride: boolean,
-    snapshot: boolean,
+    liveNames: ReadonlySet<string> | undefined,
     route: { readonly provider: string | undefined; readonly model: string | undefined },
   ): SystemUpdate[] {
     const state = this.admission.stateOf(session)
@@ -1019,10 +1036,11 @@ export class SystemPrompt extends Service {
     )
     // Snapshot mode freezes the first committed system prompt across later steps
     // and resumes until compaction (needsRebuild), a route change, or an explicit render point.
-    if (snapshot && !state.needsRebuild && !renderPointPending && !routeChanged && session.surface.systemNodes.length > 0) {
-      return []
-    }
-    const admission = assembleSystemAdmission(state, sections, completeOverride, routeChanged)
+    const frozen = liveNames !== undefined && !state.needsRebuild && !renderPointPending && !routeChanged
+      && session.surface.systemNodes.length > 0
+    const admitted = frozen ? releasedSections(state, sections, completeOverride, liveNames) : sections
+    if (admitted.length === 0 && frozen) return []
+    const admission = assembleSystemAdmission(state, admitted, completeOverride, routeChanged)
     if (admission.kind === 'append') {
       // The first commitment reserves a system head even without instructions.
       const messages = admission.messages.length === 0 && session.surface.nodes.length === 0

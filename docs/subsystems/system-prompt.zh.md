@@ -103,6 +103,14 @@ interface PromptSection {
    * A remaining or newly registered definition is compared as ordinary source text.
    */
   readonly retirement?: string
+  /**
+   * Admit changes of this section while the rest of the Session's prompt is frozen
+   * ({@link AssembleContext.snapshot}). Set it when the text describes state the model
+   * acts on and no other message repeats, such as the callable tools or the active mode.
+   * Changes are appended, so earlier messages keep their request prefix. Under a complete
+   * prompt, a change of any live section admits every pending change.
+   */
+  readonly live?: boolean
 }
 ```
 
