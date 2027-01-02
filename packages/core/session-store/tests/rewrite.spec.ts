@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDeveloperMessage, createMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
 import { buildRewriteLog, SessionRewriteError, type SessionInsertMessage } from '@deepseek-ai/dsh-session/rewrite'
-import { checkSessionLog, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
@@ -172,6 +172,25 @@ describe('buildRewriteLog', () => {
     const untitled = rewrite(log, { throughSeq: through, edits: [{ kind: 'delete', seq: SessionSeq(1) }, { kind: 'delete', seq: kept.seq }] })
     expect(untitled.events.some(event => event.type === 'session/title')).toBe(false)
     expect(untitled.events).toHaveLength(log.length - 3)
+  })
+
+  it('expires the delivery records that cover an edited event and keeps the earlier ones', () => {
+    const session = toolTurn()
+    const accept = (throughSeq: number) => session.append('session-log-deepseek/delivery-accepted', {
+      sessionId: SessionId('rewrite'), sessionFormatVersion: SESSION_FORMAT_VERSION, throughSeq: SessionSeq(throughSeq),
+    })
+    accept(3)
+    accept(10)
+    const log = events(session)
+    const markers = (edits: Parameters<typeof rewrite>[1]['edits']) =>
+      rewrite(log, { throughSeq: SessionSeq(log.length - 1), edits }).events.slice(-2).map(event => event.data)
+    const current = { sessionId: 'rewrite', sessionFormatVersion: SESSION_FORMAT_VERSION }
+
+    expect(markers([])).toEqual([{ ...current, throughSeq: 3 }, { ...current, throughSeq: 10 }])
+    expect(markers([{ kind: 'replace-content', seq: SessionSeq(8), content: [{ type: 'text', text: 'edited' }] }]))
+      .toEqual([{ ...current, throughSeq: 3 }, { sessionId: 'rewrite', throughSeq: 10 }])
+    expect(markers([{ kind: 'delete', seq: SessionSeq(1) }]))
+      .toEqual([{ sessionId: 'rewrite', throughSeq: 3 }, { sessionId: 'rewrite', throughSeq: 10 }])
   })
 
   it('rejects edits outside the kept range and on non-message events', () => {

@@ -47,7 +47,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId, SessionHeader, SessionOrigin, SessionLogOffset as SessionLogOffsetType } from '@deepseek-ai/dsh-session'
 import {
-  assertNoRetiredHeaderFields, encodeSegment, eventLines, generationLogFilename, generationLogPath, logPath, logSuffix,
+  assertNoRetiredHeaderFields, encodeSegment, eventLine, eventLines, generationLogFilename, generationLogPath, logPath, logSuffix,
   parseGenerationLogFilename, projectDir, scanLog, sessionDir, SessionLogScanner, toHeaderLine,
   type JsonlCompression,
 } from './format.ts'
@@ -658,10 +658,12 @@ export class JsonlSessionPersistence extends SessionPersistence {
     options?.signal?.throwIfAborted()
     const meta = materializeCreateHeader(storage.meta)
     const id = meta.id
-    toHeaderLine(meta, meta.isSeeded ? storage.inheritedEventCount : undefined)
+    const header = JSON.stringify(toHeaderLine(meta, meta.isSeeded ? storage.inheritedEventCount : undefined))
     const events = [...materializeAppendBatch(storage.events)]
     assertContiguous(id, events, 0)
     validateStoredEvents(meta, events, this.locate(meta))
+    // Decode the replacement as a read does, so a log that reads refuse never replaces a readable one.
+    scanLog(Buffer.from(`${[header, ...events.map(eventLine)].join('\n')}\n`))
     await this.ensureRootEncoding()
     this.tracker.claimWrite(id)
     let lease: SessionWriteLease | undefined

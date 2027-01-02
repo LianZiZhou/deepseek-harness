@@ -95,7 +95,7 @@ JSONL fork 创建先等待本进程中的父写者存储其已接受的事件（
 
 `open(id, 'read'|'write')` 选择最高规范 generation。当前格式输入走普通快速路径。对于历史输入，只读 open 会单遍解码并迁移源、校验当前逻辑结果，然后在不发布后继的情况下返回。写 open 会在可用时复用按 revision 为键的 preparation，否则执行同一套 preparation，再按有界分片编码同目录临时文件、在 Worker Thread 中校验、复查源修订，并在返回前以不覆盖方式发布当前后继。源保持逐字节不变。如果源在 preparation 后发生变化，该次写 open 会失败，已经返回给读方的逻辑历史不会被替换；后续写 open 会针对新的 revision 重新执行 preparation。后端在 memo 化前冻结已解码的 event graph，并在此时将其标记为 `shared-frozen`；每个嵌套对象和数组都会冻结，句柄读取和 slice 即使为空也保留该状态。只有尚未实体化的 pending 空日志报告 `detached`。`stat(id)` 与 `list()` 只选择并转换最高 generation 的 header，不读取事件行，也不启动迁移；快照携带所选文件的 `sizeBytes` 与尽力而为的修订号。当前格式修订号标识该文件；历史格式修订号还包含持久化根目录中所选文件的指纹，因此子日志变化会使缓存的逻辑事件失效。指纹只读取文件系统元数据；无关变化也会保守地使历史修订号失效。一次 `list()` 为其历史条目共用一个全库指纹，并基于同一批 stat 结果计算该指纹。后续 `list()` 在文件修订号未变时复用上一次完整列举的 header，因此只读取已变化日志的 header。`stat(id)` 以同样方式复用 header。它会记住每个项目目录的条目名，直到该目录变化，并且只打开可能包含该会话的项目；在报告会话不存在之前，它会查找所有项目。选择 `compression: 'none'` 后，日志是外部读取方可直接消费的换行分隔文本；压缩默认值必须经后端读取。
 
-`replace(storage)` 校验替换用的 header 与事件，占有写所有权，并在最高 generation 为历史格式时拒绝，直到写 open 完成迁移。它把当前 generation 文件硬链接为 `<file>.rewrite-<ms>.bak`，写入已同步的临时文件，rename 覆盖 generation 路径，同步目录，并丢弃 memo 化的日志。rename 失败会删除临时文件，旧日志保持为当前日志。备份绝不会被选为 generation，会一直保留直到手动删除（[决策](../../../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.zh.md)）。
+`replace(storage)` 按后续读取的规则校验替换用的 header 与事件，占有写所有权，并在最高 generation 为历史格式时拒绝，直到写 open 完成迁移。它把当前 generation 文件硬链接为 `<file>.rewrite-<ms>.bak`，写入已同步的临时文件，rename 覆盖 generation 路径，同步目录，并丢弃 memo 化的日志。rename 失败会删除临时文件，旧日志保持为当前日志。备份绝不会被选为 generation，会一直保留直到手动删除（[决策](../../../.agents/notes/implemented/architecture/2026-10-17-in-place-session-rewrite.zh.md)）。
 
 打包后的校验器向 Worker 传入绝对路径字符串，由单文件运行时通过内嵌文件系统解析。校验只有在 Worker 自然以退出码 0 结束后，才接受其成功响应。并发配额一直保留到该次退出；取消或 Worker 错误会先终止并等待 Worker 退出，再使校验失败。
 
