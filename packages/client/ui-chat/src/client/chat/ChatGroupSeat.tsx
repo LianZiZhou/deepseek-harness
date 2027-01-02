@@ -6,6 +6,7 @@ import {
   IconGlobeOutlineRegular, IconPlanOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular,
   IconThinkOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { activityContentType, unfoldedReferences } from '../contract/content-type.ts'
 import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
@@ -29,6 +30,7 @@ type ChatGroupSeatProps = SeatProps & {
   readonly useGroupHeaderAction: ChatFlowSlotProps['useGroupHeaderAction']
 }
 const PROCESS_TITLE_MINIMUM_MS = 150
+const NO_MEMBERS: readonly NodeReference[] = []
 
 type ProcessTitleActivity = ProcessActivity | 'thinking'
 
@@ -98,8 +100,16 @@ const GroupMembers = memo(function GroupMembers({ members, ...props }: SeatProps
 
 /** Leave the activity of folded content types out of a header, so it names only the rows below it. */
 function unfoldedSummary(summary: ProcessActivitySummary, folded: readonly ChatContentType[]): ProcessActivitySummary {
-  const counts = summary.counts.filter(({ kind }) => !folded.includes(activityContentType(kind)))
-  if (!folded.includes(summary.running === undefined ? 'reasoning' : activityContentType(summary.running))) return { ...summary, counts }
+  const counts = summary.counts.flatMap(({ kind, count }) => {
+    // Delegating programs are counted as code but fold with subagents.
+    const delegating = kind === 'code' ? summary.delegatingPrograms ?? 0 : 0
+    const shown = (folded.includes(activityContentType(kind)) ? 0 : count - delegating)
+      + (folded.includes('subagent') ? 0 : delegating)
+    return shown === 0 ? [] : [{ kind, count: shown }]
+  }).sort((a, b) => b.count - a.count)
+  const live = summary.running === undefined ? 'reasoning'
+    : summary.runningDelegates === true ? 'subagent' : activityContentType(summary.running)
+  if (!folded.includes(live)) return { ...summary, counts }
   return { counts, running: undefined, runningDetail: '' }
 }
 
@@ -149,9 +159,10 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
 /** Render the members whose content types are shown; a group without any renders nothing and holds no state. */
 export const ChatGroupSeat = memo(function ChatGroupSeat(props: ChatGroupSeatProps) {
   const { groupKey, nodeStore, useChatGroup, usePresentation } = props
-  const all = useChatGroup(groupKey, group => group?.members)
   const folded = usePresentation(policy => policy.foldedContent)
-  const members = useMemo(() => all === undefined ? [] : unfoldedReferences(all, nodeStore, folded), [all, nodeStore, folded])
+  // A program's content type follows its subcalls, so every group publication filters again.
+  const members = useChatGroup(groupKey,
+    group => group === undefined ? NO_MEMBERS : unfoldedReferences(group.members, nodeStore, folded), shallowEqual)
   return members.length === 0 ? null : <ProcessGroupSeat {...props} members={members} />
 })
 

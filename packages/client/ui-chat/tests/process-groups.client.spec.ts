@@ -88,6 +88,17 @@ describe('Definition-owned Chat process groups', () => {
     expect(processActivity([{ ...node, data: { root } }]).runningDetail).toBe(expected)
   })
 
+  it('marks live activity that belongs to a program of delegations', () => {
+    const plain = tool('plain', 2, 'run_code')
+    const program = tool('program', 3, 'run_code')
+    const child = { ...tool('child', 1, 'subagent').data.root }
+    const delegating = { ...program, data: { root: { ...program.data.root, subCalls: [child] } } }
+    expect(processActivity([plain, delegating])).toMatchObject({ running: 'code', delegatingPrograms: 1, runningDelegates: true })
+    const latest = tool('latest', 4, 'run_code')
+    expect(processActivity([delegating, latest])).toMatchObject({ running: 'code', delegatingPrograms: 1 })
+    expect(processActivity([delegating, latest])).not.toHaveProperty('runningDelegates')
+  })
+
   it('names a group by its Context only when no tool or Assistant evidence exists', () => {
     const context: ChatNode<'context'> = {
       key: 'context', id: 'context', kind: 'context', target: 'chat', anchorSeq: 1,
