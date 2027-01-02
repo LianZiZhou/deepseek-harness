@@ -6,6 +6,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { DesktopUpdateSettings } from '../../desktop/src/update-settings.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '../../desktop/src/ipc.ts'
+import type { DesktopUpdatePresentation } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
 import { openSettings } from './support.ts'
 
@@ -38,7 +39,7 @@ it('persists a Desktop channel from Settings and keeps external edits startup-on
           unlockNightly(): Promise<DesktopChannelChangeResult>
         }
         Object.assign(globalThis, { dshDesktop: { protocolVersion: 1, updates: {
-          status: async () => ({ phase: 'idle' }), open: () => bridge.openUpdateDetails(), subscribe: () => () => {},
+          status: async (): Promise<DesktopUpdatePresentation> => ({ core: { phase: 'idle', current: '1.0.0' } }), open: () => bridge.openUpdateDetails(), subscribe: () => () => {},
           channels: { get: () => bridge.readChannel(), set: (channel: NonNullable<DesktopChannelState['channel']>) => bridge.setChannel(channel),
             unlockNightly: () => bridge.unlockNightly(),
             subscribe: () => () => {} },
