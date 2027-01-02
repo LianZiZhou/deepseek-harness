@@ -1,11 +1,15 @@
 /** Collects the interfaces that successful `render_ui` calls of a turn recorded in the Session log. */
-import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { SessionEventLike } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ConversationMatch, ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { GeneratedUi } from '@deepseek-ai/dsh-answer-ui/types'
+
+type CallInterface = GeneratedUi & { readonly callId: string }
 
 /** Interfaces of one turn in call order. */
 export interface AnswerUiTurnData {
-  readonly interfaces: readonly (GeneratedUi & { readonly callId: string })[]
+  readonly interfaces: readonly CallInterface[]
 }
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
@@ -32,27 +36,66 @@ export function generatedOf(meta: unknown): GeneratedUi | undefined {
     ? { source: answerUi.source, elapsedMs: answerUi.elapsedMs } : undefined
 }
 
-/** Turn-local accumulator; it publishes no transcript row. */
+/** One `render_ui` call and the interfaces of the earlier calls of its turn. */
+interface CallState {
+  /** Undefined while the loaded events do not show the turn. */
+  readonly turn: number | undefined
+  readonly earlier: readonly CallInterface[]
+  /** `earlier`, and this call's interface once it is recorded. */
+  readonly interfaces: readonly CallInterface[]
+}
+
+/** Read the interface that a successful native or nested call recorded. */
+function recordedOf(event: SessionEventLike): CallInterface | undefined {
+  if (event.type === 'tool/result' && isAppendSurfaceEvent(event)) {
+    const generated = generatedOf(event.data.meta)
+    return generated && { ...generated, callId: String(event.data.message.source.callId) }
+  }
+  if (event.type === 'tool/ptc-dispatch' && !event.data.isError) {
+    const generated = generatedOf(event.data.meta)
+    return generated && { ...generated, callId: String(event.data.subCallId) }
+  }
+  return undefined
+}
+
+function withRecorded(state: CallState, match: ConversationMatch): CallState {
+  const recorded = recordedOf(match.event)
+  return recorded === undefined ? state : { ...state, interfaces: [...state.earlier, recorded] }
+}
+
+/**
+ * One Context per call, linked to the previous call. Nested events name no turn, so it comes from their Location.
+ * Nested calls settle in any order; their start events keep the call order.
+ */
+export const answerUiCallDefinition: ConversationNodeDefinition<CallState> = {
+  kind: 'answerUiCall',
+  match: (event) => {
+    if (event.type === 'tool/ptc-dispatch-start' && event.data.name === 'render_ui') return { id: String(event.data.subCallId), role: 'start' }
+    const recorded = recordedOf(event)
+    // Also a start, because the loaded history can begin between the two events of a nested call.
+    return recorded === undefined ? null : { id: recorded.callId, role: 'start' }
+  },
+  start: (_context, match, reader) => {
+    const { location } = match
+    const turn = location.kind === 'turn' || location.kind === 'step' ? location.turn.turn : undefined
+    const previous = reader.previous<CallState>('answerUiCall')?.state
+    const earlier = previous !== undefined && previous.turn === turn ? previous.interfaces : []
+    return withRecorded({ turn, earlier, interfaces: earlier }, match)
+  },
+  update: (context, match) => withRecorded(context.state, match),
+}
+
+/** Publishes the interfaces of a finished turn, which its tail shows; it publishes no transcript row. */
 export const answerUiDefinition: ConversationNodeDefinition<TurnState> = {
   kind: 'answerUi',
-  match: (event) => {
-    if (event.type === 'turn/start') return { id: String(event.data.turn), role: 'start' }
-    if (event.type === 'tool/result' && isAppendSurfaceEvent(event) && generatedOf(event.data.meta) !== undefined) {
-      return { id: String(event.data.turn), role: 'update' }
-    }
-    return null
+  match: event => event.type === 'turn/end' ? { id: String(event.data.turn), role: 'start' } : null,
+  start: (_context, match, reader) => {
+    if (match.event.type !== 'turn/end') throw new Error('answerUi start requires turn/end')
+    const { turn } = match.event.data
+    const last = reader.previous<CallState>('answerUiCall')?.state
+    return { turn, interfaces: last?.turn === turn ? last.interfaces : [] }
   },
-  start: (_context, match) => {
-    if (match.event.type !== 'turn/start') throw new Error('answerUi start requires turn/start')
-    return { turn: match.event.data.turn, interfaces: [] }
-  },
-  update: (context, match) => {
-    if (match.event.type !== 'tool/result') return context.state
-    const generated = generatedOf(match.event.data.meta)
-    if (generated === undefined) return context.state
-    const callId = String(match.event.data.message.source.callId)
-    return { ...context.state, interfaces: [...context.state.interfaces, { ...generated, callId }] }
-  },
+  update: context => context.state,
   buildLocationData: (context, scope, previous) => {
     if (scope !== 'turn' || context.state === undefined) return null
     const { turn, interfaces } = context.state

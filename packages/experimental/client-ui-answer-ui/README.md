@@ -49,6 +49,8 @@ The `ui` fences of one Markdown text are the blocks of one program: Chat's fence
 
 Each program has 32 MB of memory, 100 ms per run, and 4,000 components. `UiPrograms` ends a Worker that does not answer within three seconds; the other programs it ran start again from their source, with their initial values, at their next use. The Worker is one file that contains the interpreter and the compiler; it starts with the first interface.
 
+`turn-interfaces.ts` collects the interfaces that the successful `render_ui` calls of a turn recorded, in call order, and the end of the turn shows them below the answer. It reads `tool/result` for a native call and `tool/ptc-dispatch` for a call made by a `run_code` program.
+
 `harness.ts` publishes the lists while the saved setting is on and withdraws them when it is turned off. `UiPrograms` sends a program only the lists it has read. Archived, blank, and subagent sessions are left out, and at most 200 sessions are sent.
 
 `view/flow.ts` groups neighboring components by what the reader does with them. Inputs become setting rows with aligned labels, figures share one row, list items and plugins share a list, and buttons close the interface; one line separates the inputs from the results. Programs therefore need no layout, and the styles use the theme's tokens and the primitives that the settings pages use.

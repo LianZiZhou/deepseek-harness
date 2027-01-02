@@ -20,7 +20,7 @@ import { UiPrograms, type ProgramWorker } from './runtime/programs.ts'
 import type { OutgoingText } from './runtime/protocol.ts'
 import { AnswerUiSettings } from './settings/AnswerUiSettings.tsx'
 import { AnswerUiSettingsForm, type AnswerUiSettingsValues } from './settings-form.ts'
-import { answerUiDefinition } from './turn-interfaces.ts'
+import { answerUiCallDefinition, answerUiDefinition } from './turn-interfaces.ts'
 import { GeneratedTail, RenderUiRow, UiFence, type GeneratedInjected, type PlacementInjected } from './view/placements.tsx'
 
 /** Services required to mount the Remote and the page entries. */
@@ -65,6 +65,7 @@ function registerPlacements(ctx: Context, programs: UiPrograms, harness: Harness
       return () => { lifetime.abort() }
     },
   })
+  ctx.uiConversation.events.register(answerUiCallDefinition)
   ctx.uiConversation.events.register(answerUiDefinition)
   ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register(
     { name: 'conversation.chat.markdown.fence', key: 'ui', id: ID, locale: NS, inject: placement }, UiFence))
