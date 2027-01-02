@@ -113,7 +113,8 @@ function syncFace(ctx: Context, signal: AbortSignal, focus: Kept['focus']): Cont
 /** 在对话输入区上方登记开启同步的提示。远程服务卸载时提示随之撤下。 */
 function registerOffer(ctx: Context, signal: AbortSignal, focus: Kept['focus']): void {
   const offers = createSnapshotStore<Readonly<Record<string, SyncOffer>>>({})
-  const asked = new Set<string>()
+  const asking = new Set<string>()
+  const answered = new Set<string>()
   const publish = (directory: string, offer: SyncOffer): void => { offers.set({ ...offers.getSnapshot(), [directory]: offer }) }
   const readOffer = async (directory: string): Promise<SyncOffer | undefined> => {
     try {
@@ -126,13 +127,14 @@ function registerOffer(ctx: Context, signal: AbortSignal, focus: Kept['focus']):
   }
   const ask = async (directory: string): Promise<void> => {
     const offer = await readOffer(directory)
-    if (signal.aborted) return
-    // 没有答复的目录留到下次打开它的对话时再问。
-    if (offer === undefined) asked.delete(directory)
-    else publish(directory, offer)
+    asking.delete(directory)
+    // 等待期间用户可能已经处理了提示。
+    if (signal.aborted || offer === undefined || answered.has(directory)) return
+    publish(directory, offer)
   }
   const answer = async (directory: string): Promise<void> => {
-    publish(directory, { show: false, hasRecords: offers.getSnapshot()[directory]?.hasRecords ?? false })
+    answered.add(directory)
+    publish(directory, { show: false })
     try {
       await ctx.remote.contextMode.answerSyncOffer({ directory }, signal)
     } catch (_unreachable) {
@@ -150,13 +152,16 @@ function registerOffer(ctx: Context, signal: AbortSignal, focus: Kept['focus']):
   const face: SyncOfferInjected = {
     hooks: { contextModeOffers: offers, contextModeNavigation: navigation },
     checkOffer: (directory) => {
-      if (asked.has(directory)) return
-      asked.add(directory)
+      // 设置和共享目录都会变化，所以每次打开对话都重新询问。
+      if (answered.has(directory) || asking.has(directory)) return
+      asking.add(directory)
       void ask(directory)
     },
     openSyncSettings: (directory) => {
+      const offer = offers.getSnapshot()[directory]
+      if (offer?.show !== true) return
+      focus.set({ directory, databaseKey: offer.databaseKey, pending: true })
       void answer(directory)
-      focus.set({ directory, pending: true })
       ctx.get('pluginNavigation')?.openBundle(BUNDLE)
     },
     dismissOffer: (directory) => { void answer(directory) },

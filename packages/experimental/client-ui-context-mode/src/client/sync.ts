@@ -23,7 +23,9 @@ export type SyncView =
 /** 对话中的提示要求设置页显示的目录。 */
 export interface SyncFocus {
   readonly directory: string
-  /** 页面还没有滚动到同步区块。 */
+  /** 保存着这个目录记录的共享数据库。Host 要到 DSH 首次索引后才知道两者的对应关系。 */
+  readonly databaseKey: string
+  /** 页面还没有滚动到这个目录。 */
   readonly pending: boolean
 }
 
@@ -53,7 +55,7 @@ export interface ContextModeSyncInjected {
    * @returns 删除成功为 undefined；数据库仍在使用时返回原因，且数据库保留。其他失败 reject。
    */
   deleteShared: (key: string) => Promise<SharedDeleteBlock | undefined>
-  /** 页面已滚动到同步区块。 */
+  /** 页面已滚动到提示指向的目录。 */
   syncFocused: () => void
 }
 
@@ -65,9 +67,9 @@ export interface SyncOfferInjected {
     /** 当前是否可以打开插件页。 */
     contextModeNavigation: HostObservable<boolean>
   }
-  /** 向 Host 询问一个目录是否显示提示；同一目录只问一次。 */
+  /** 向 Host 询问一个目录是否显示提示；处理过的目录不再询问。 */
   checkOffer: (directory: string) => void
-  /** 记录提示已处理，并打开插件设置页的同步区块。 */
+  /** 记录提示已处理，并打开插件设置页，定位到这个目录的同步开关。 */
   openSyncSettings: (directory: string) => void
   /** 记录提示已处理。 */
   dismissOffer: (directory: string) => void
@@ -80,19 +82,20 @@ export interface DatabaseGroup {
 }
 
 /**
- * 按共享数据库给目录分组。提示指向的目录即使 Host 还没有列出，也排在没有共享数据库的目录里，用户才能为它开启同步。
+ * 按共享数据库给目录分组。提示指向的目录即使 Host 还没有列出或对应，也排在保存着它的记录的数据库下，用户才能为它开启同步。
  * @param overview - 一次读数。
  * @param focus - 提示指向的目录。
  * @returns 每个数据库及其目录，以及共享目录里还没有数据库的目录。
  */
-export function groupDirectories(overview: SyncOverview, focus: string | undefined): {
+export function groupDirectories(overview: SyncOverview, focus: Pick<SyncFocus, 'directory' | 'databaseKey'> | undefined): {
   readonly groups: readonly DatabaseGroup[]
   readonly unmatched: readonly SyncDirectory[]
 } {
   const keys = new Set(overview.databases.map(database => database.key))
-  const listed = focus === undefined || overview.directories.some(row => row.directory === focus)
+  const known = focus === undefined || overview.directories.some(row => row.directory === focus.directory)
     ? overview.directories
-    : [...overview.directories, { directory: focus, enabled: false, running: false, received: 0, sent: 0, conflicts: 0 }]
+    : [...overview.directories, { directory: focus.directory, enabled: false, running: false, received: 0, sent: 0, conflicts: 0 }]
+  const listed = known.map(row => row.directory === focus?.directory ? { databaseKey: focus.databaseKey, ...row } : row)
   return {
     groups: overview.databases.map(database => ({ database, directories: listed.filter(row => row.databaseKey === database.key) })),
     unmatched: listed.filter(row => row.databaseKey === undefined || !keys.has(row.databaseKey)),

@@ -77,31 +77,32 @@ export function SyncSection(props: SyncSectionProps) {
     if (before !== undefined && before !== applied) read()
   }, [applied, read])
   const arriving = focus?.pending === true && settled && view.phase !== 'loading'
+  // 读不到列表时没有目录行可以定位，改为停在区块标题。
+  const headed = arriving && view.phase === 'failed'
   useEffect(() => {
     const node = heading.current
-    if (!arriving || node === null) return
+    if (!headed || node === null) return
     if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start' })
     node.focus({ preventScroll: true })
     syncFocused()
-  }, [arriving, syncFocused])
+  }, [headed, syncFocused])
   const onDefault = useCallback((text: string) => { edit('syncByDefault', text) }, [edit])
   const onResetDefault = useCallback(() => { resetField('syncByDefault') }, [resetField])
   const ready = view.phase === 'ready' ? view : undefined
   const overview = ready?.overview
-  const target = focus?.directory
   const { groups, unmatched } = useMemo(() => {
     if (overview === undefined) return { groups: [], unmatched: [] }
-    const grouped = groupDirectories(overview, target)
+    const grouped = groupDirectories(overview, focus)
     // 有 DSH 目录的数据库排在前面，其余保持 Host 给出的顺序：最近改动的在前。
     const matched = grouped.groups.filter(group => group.directories.length > 0)
     return { groups: [...matched, ...grouped.groups.filter(group => group.directories.length === 0)], unmatched: grouped.unmatched }
-  }, [overview, target])
-  const showLoose = unfolded ?? (groups.length === 0 || unmatched.some(row => row.directory === target))
+  }, [overview, focus])
+  const showLoose = unfolded ?? (groups.length === 0 || unmatched.some(row => row.directory === focus?.directory))
   const onFold = useCallback(() => { setUnfolded(!showLoose) }, [showLoose])
   const home = ready?.home
   const sharedDir = overview?.sharedDir ?? '~/.context-mode'
   const path = abbreviateHomePath(sharedDir, home)
-  const shared = { ...operations, home, form, disabled, edit, t }
+  const shared = { ...operations, home, form, disabled, edit, t, reveal: arriving ? focus.directory : undefined, onReveal: syncFocused }
   return (
     <section className={css.section} aria-label={t('syncTitle')}>
       <div className={css.head}>

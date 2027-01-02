@@ -14,7 +14,11 @@ import { en } from '../src/client/locales.ts'
 import { ContextModeSettingsForm, type ContextModeSettingsValues } from '../src/client/settings-form.ts'
 import type { SyncFocus, SyncView } from '../src/client/sync.ts'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+})
 
 const HOME = '/home/me'
 const APP = `${HOME}/work/app`
@@ -118,6 +122,10 @@ const dialog = () => within(screen.getByRole('dialog'))
 const apply = (count: number) => dialog().getByRole('button', { name: `Apply choices: ${count}` })
 const keep = (label: string, name: string) =>
   within(dialog().getByRole('radiogroup', { name: `Text to keep for ${label}` })).getByRole('radio', { name })
+/** jsdom has no AnimationEvent, so React listens for the prefixed name. */
+const ended = (node: Element) => {
+  for (const type of ['animationend', 'webkitAnimationEnd']) fireEvent(node, new Event(type, { bubbles: true }))
+}
 const settle = (name: string) => fireEvent.click(directory(name).getByRole('button', { name: en.syncResolve }))
 
 const side = (agent: string, text: string, more: Partial<SyncConflictSide> = {}): SyncConflictSide =>
@@ -412,18 +420,49 @@ it('hands conflicts to the agent as a staged policy change', async () => {
   expect(keep(file.label, en.sideDsh).hasAttribute('disabled')).toBe(false)
 })
 
-it('moves to the section once both readings settle and lists the directory the offer named', () => {
-  const b = draw({ focus: { directory: NEW, pending: true }, sync: { phase: 'loading' }, status: { phase: 'loading' } })
+it('scrolls to the directory the offer named once the readings and the layout settle, and flashes it', async () => {
+  const scroll = vi.fn<(options: ScrollIntoViewOptions) => void>()
+  HTMLElement.prototype.scrollIntoView = scroll
+  const motion = vi.fn(() => ({ matches: false }))
+  vi.stubGlobal('matchMedia', motion)
+  const b = draw({ focus: { directory: NEW, databaseKey: 'b2', pending: true }, sync: { phase: 'loading' }, status: { phase: 'loading' } })
   act(() => { b.sync.set(shown()) })
   // The sections above still change height.
   expect(b.syncFocused).not.toHaveBeenCalled()
+  // The newly opened page is still changing height.
+  let top = 900
+  const place = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top -= 50, 0, 0))
   act(() => { b.status.set(STATUS) })
+  await vi.waitFor(() => { expect(place.mock.calls.length).toBeGreaterThan(8) })
+  expect(scroll).not.toHaveBeenCalled()
+  place.mockRestore()
+  const row = toggle('new').closest('li') as HTMLElement
+  await waitFor(() => { expect(row.hasAttribute('data-flash')).toBe(true) })
   expect(b.syncFocused).toHaveBeenCalledOnce()
-  expect(document.activeElement).toBe(section().getByRole('heading', { name: en.syncTitle }))
-  // The Host lists a directory only after its first use; the offer's directory gets its switch anyway.
-  expect(section().getByRole('button', { name: `${en.syncLoose}1` }).getAttribute('aria-expanded')).toBe('true')
+  expect(scroll.mock.contexts).toEqual([row])
+  expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+  expect(document.activeElement).toBe(row)
+  // The Host matches a directory with its database only after DSH indexes it; the offer already knows the match.
+  expect(databaseItem(SITE).getByRole('switch', { name: 'Sync new' })).toBeTruthy()
+  // An animation inside the row does not end the flash.
+  ended(toggle('new'))
+  expect(row.hasAttribute('data-flash')).toBe(true)
+  ended(row)
+  expect(row.hasAttribute('data-flash')).toBe(false)
   fireEvent.click(toggle('new'))
   expect(directory('new').getByText(en.syncStartsOnSave)).toBeTruthy()
-  act(() => { b.sync.set(shown({}, true)) })
+  act(() => { b.sync.set(shown({ directories: [synced, idle, fresh] }, true)) })
+  expect(databaseItem(SITE).getByRole('switch', { name: 'Sync new' })).toBeTruthy()
   expect(b.syncFocused).toHaveBeenCalledOnce()
+  cleanup()
+  // Reduced motion jumps instead of scrolling.
+  motion.mockReturnValue({ matches: true })
+  draw({ focus: { directory: APP, databaseKey: 'a1', pending: true } })
+  await waitFor(() => { expect(scroll).toHaveBeenLastCalledWith({ block: 'center', behavior: 'auto' }) })
+})
+
+it('moves to the section heading when the list the offer points into cannot be read', () => {
+  const b = draw({ focus: { directory: NEW, databaseKey: 'b2', pending: true }, sync: { phase: 'failed' } })
+  expect(b.syncFocused).toHaveBeenCalledOnce()
+  expect(document.activeElement).toBe(section().getByRole('heading', { name: en.syncTitle }))
 })

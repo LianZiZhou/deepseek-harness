@@ -251,12 +251,21 @@ describe('shared database management', () => {
     await expect(client.call('remove', { key: '../escape' }, signal)).rejects.toMatchObject({ code: 'CONTEXT_MODE_SYNC_UNKNOWN' })
   })
 
-  it('offers synchronization until the offer is answered', async () => {
-    const { other, client, project } = await setup()
+  it('offers synchronization only for a worktree with shared records, until the offer is answered', async () => {
+    const { other, client, project, sharedDir } = await setup()
+    const offer = (directory = project) => client.call('offer', { directory }, signal)
+    await rm(sharedDir, { recursive: true, force: true })
+    expect(await offer()).toBeUndefined()
     await other.note('axolotl', 'theirs')
-    const offer = () => client.call('offer', { directory: project }, signal)
-    expect(await offer()).toEqual({ detected: true, hasRecords: true, answered: false })
+    const [key] = readdirSync(join(sharedDir, 'projects')) as [string]
+    // An unreadable neighbor does not hide the records.
+    await mkdir(join(sharedDir, 'projects', '0000000000000000'))
+    await writeFile(join(sharedDir, 'projects', '0000000000000000', 'context.db'), 'not a database '.repeat(100))
+    expect(await offer()).toBe(key)
+    const elsewhere = join(project, '..', 'elsewhere')
+    await mkdir(join(elsewhere, '.git'), { recursive: true })
+    expect(await offer(elsewhere)).toBeUndefined()
     await client.call('answerOffer', { directory: project }, signal)
-    expect(await offer()).toMatchObject({ answered: true })
+    expect(await offer()).toBeUndefined()
   })
 })

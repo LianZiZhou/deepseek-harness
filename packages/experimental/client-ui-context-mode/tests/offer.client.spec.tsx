@@ -42,10 +42,7 @@ it('asks about the local directory and shows the offer only when the Host wants 
   const b = draw()
   expect(b.checkOffer).toHaveBeenCalledExactlyOnceWith(APP)
   expect(link()).toBeNull()
-  act(() => { b.offers.set({ [APP]: { show: true, hasRecords: false } }) })
-  expect(screen.getByRole('status').textContent).toContain(en.offerFound)
-  expect(link()).not.toBeNull()
-  act(() => { b.offers.set({ [APP]: { show: true, hasRecords: true } }) })
+  act(() => { b.offers.set({ [APP]: { show: true, databaseKey: 'a1' } }) })
   expect(screen.getByRole('status').textContent).toContain(en.offerRecords)
   // Without the Plugins page the link has nowhere to go.
   act(() => { b.navigation.set(false) })
@@ -53,7 +50,7 @@ it('asks about the local directory and shows the offer only when the Host wants 
   act(() => { b.navigation.set(true) })
   expect(link()).not.toBeNull()
   // Another directory's offer is not this Session's.
-  act(() => { b.offers.set({ '/work/site': { show: true, hasRecords: true }, [APP]: { show: false, hasRecords: true } }) })
+  act(() => { b.offers.set({ '/work/site': { show: true, databaseKey: 'a1' }, [APP]: { show: false } }) })
   expect(screen.queryByRole('status')).toBeNull()
   expect(b.checkOffer).toHaveBeenCalledOnce()
 })
@@ -61,12 +58,12 @@ it('asks about the local directory and shows the offer only when the Host wants 
 it('follows the directory the Session moved to and stays silent without a local directory', () => {
   const moved = draw({ cwd: APP, projected: '/work/moved' })
   expect(moved.checkOffer).toHaveBeenCalledExactlyOnceWith('/work/moved')
-  act(() => { moved.offers.set({ [APP]: { show: true, hasRecords: true } }) })
+  act(() => { moved.offers.set({ [APP]: { show: true, databaseKey: 'a1' } }) })
   expect(link()).toBeNull()
   cleanup()
   // The shared directory syncs with directories of this machine only.
   const remote = draw({ cwd: APP, host: { id: 'build', cwd: '/remote/app' } })
-  act(() => { remote.offers.set({ [APP]: { show: true, hasRecords: true }, '/remote/app': { show: true, hasRecords: true } }) })
+  act(() => { remote.offers.set({ [APP]: { show: true, databaseKey: 'a1' }, '/remote/app': { show: true, databaseKey: 'a1' } }) })
   expect(remote.checkOffer).not.toHaveBeenCalled()
   expect(link()).toBeNull()
   cleanup()
@@ -77,7 +74,7 @@ it('follows the directory the Session moved to and stays silent without a local 
 
 it('answers for its directory through the link or the dismiss control', () => {
   const b = draw()
-  act(() => { b.offers.set({ [APP]: { show: true, hasRecords: true } }) })
+  act(() => { b.offers.set({ [APP]: { show: true, databaseKey: 'a1' } }) })
   fireEvent.click(screen.getByRole('button', { name: en.offerLink }))
   expect(b.openSyncSettings).toHaveBeenCalledExactlyOnceWith(APP)
   expect(b.dismissOffer).not.toHaveBeenCalled()

@@ -184,7 +184,7 @@ Stores large tool results through context-mode and serves the Plugins page.
  * 判断打开目录时是否提示开启同步。
  * @param request - 会话的本地工作目录。
  * @param signal - 客户端取消信号。
- * @returns 是否显示，以及共享目录中是否已有此项目的记录。
+ * @returns 此目录启用了 context-mode、未开启同步、共享目录中已有它的记录且提示未处理时，为显示和对应的数据库；否则不显示。
  */
 @Remote async syncOffer(request: WorkspaceRequest, signal: AbortSignal): Promise<SyncOffer>
 
