@@ -63,6 +63,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/tool-registry-ptc"
+    },
+    {
       "path": "../../typert/protocol"
     },
     {

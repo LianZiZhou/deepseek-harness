@@ -11,6 +11,7 @@ import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import SubagentModelSelectionConfig from '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountLocalActivations } from '../../../subagent/subagent/tests/local-activation.ts'
 import AnswerUiService, { type Config } from '../src/index.ts'
@@ -31,14 +32,25 @@ interface Options {
   readonly script?: Script
   /** Omit the services that start subagents. */
   readonly subagents?: false
+  /** Offer tools only inside `run_code`, whose program is this function. */
+  readonly program?: (tools: Record<string, (args: object) => Promise<unknown>>) => Promise<unknown>
 }
 
-async function fixture({ settings = {}, script = [], subagents }: Options = {}) {
+async function fixture({ settings = {}, script = [], subagents, program }: Options = {}) {
   const ctx = new Context()
   contexts.push(ctx)
   const warnings: string[] = []
   ctx.logger.exporter({ levels: { default: LoggerLevel.WARN }, export: (message) => { if (message.type === 'warn') warnings.push(message.args.join(' ')) } })
-  await mountAgentLoopTestDependencies(ctx)
+  if (program !== undefined) {
+    ctx.provide('ptcRuntime', {
+      language: 'typescript', isolation: 'fake', resolve: (request: object) => request,
+      run: async ({ bindings }: { bindings: readonly { functions: Parameters<typeof program>[0] }[] }) => {
+        await program(bindings[0]?.functions ?? {})
+        return { output: [] }
+      },
+    } as never)
+  }
+  await mountAgentLoopTestDependencies(ctx, program === undefined ? {} : { tools: { mode: 'ptc' } })
   await mountLocalActivations(ctx)
   await ctx.use(AgentLoop, {})
   if (subagents !== false) {
@@ -193,6 +205,28 @@ describe('render_ui', () => {
     const sources = [first, second].map(result => (result.meta as { answerUi: { source: string } }).answerUi.source)
     expect(sources.toSorted()).toEqual([other, PROGRAM].toSorted())
     expect(texts).toEqual(sources)
+  })
+
+  it('records each program and streams its text when a `run_code` program makes the calls', async () => {
+    const { ctx, agent } = await fixture({
+      script: [textResponse(REPLY), textResponse(REPLY)],
+      program: tools => Promise.all(['First', 'Second'].map(async title => tools.render_ui?.({ title, brief: 'Show the total.' }))),
+    })
+    const main = await agent('main')
+    const following = (async () => {
+      let text = ''
+      for await (const next of ctx.answerUi.follow(main.session.id, 'run-1:ptc:2', new AbortController().signal)) text = next
+      return text
+    })()
+    const run = await executeModelToolFixture(ctx, {
+      callId: brandString<ToolCallId>('run-1'), agent: main, signal: new AbortController().signal,
+      name: 'run_code', arguments: { code: 'program', description: 'Render' }, toolStep: ToolStep.capture(ctx.tools, main),
+    })
+    expect(run.isError).toBe(false)
+    expect(await following).toBe(PROGRAM)
+    const settled = main.session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch')
+    expect(settled.map(event => event.data.subCallId).toSorted()).toEqual(['run-1:ptc:1', 'run-1:ptc:2'])
+    for (const event of settled) expect(event.data).toMatchObject({ name: 'render_ui', isError: false, meta: { answerUi: { source: PROGRAM } } })
   })
 
   it('runs the subagent with the least reasoning that its model offers, unless an effort is configured', async () => {

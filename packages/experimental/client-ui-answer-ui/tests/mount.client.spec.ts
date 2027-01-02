@@ -9,7 +9,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, vi } from 'vitest'
 import { BUNDLE, inject, mountAnswerUi } from '../src/client/mount.ts'
 import type { AnswerUiFormInjected, AnswerUiSettingsValues } from '../src/client/settings-form.ts'
-import { answerUiDefinition } from '../src/client/turn-interfaces.ts'
+import { answerUiCallDefinition, answerUiDefinition } from '../src/client/turn-interfaces.ts'
 import type { GeneratedInjected, PlacementInjected } from '../src/client/view/placements.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
@@ -92,7 +92,7 @@ it('mounts every placement and withdraws all of them with the Remote', async () 
   expect(f.ctx.slots.entries('plugins.bundle.config')[0]).toMatchObject({ options: { key: BUNDLE }, locale: 'answerUi' })
   const form: AnswerUiFormInjected = f.injected('plugins.bundle.config')
   expect(form.hooks.answerUiForm.getSnapshot()).toMatchObject({ generator: { text: 'auto' } })
-  expect(f.register).toHaveBeenCalledExactlyOnceWith(answerUiDefinition)
+  expect(f.register.mock.calls).toEqual([[answerUiCallDefinition], [answerUiDefinition]])
   await plugin.dispose()
   expect(f.unmount).toHaveBeenCalledOnce()
   expect(SLOTS.map(name => f.ctx.slots.entries(name).length)).toEqual([0, 0, 0, 0])
