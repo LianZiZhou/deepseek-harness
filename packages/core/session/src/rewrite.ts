@@ -129,8 +129,9 @@ export class SessionRewriteError extends Error {
 /**
  * Event types whose seq can move: none of them cite other seqs in `data`
  * except `developer/message.headerSeq`, `command/done.sourceEventSeq`, and
- * the `messageSeqs` of title events, which this module remaps. Surface envelope fields (`surfaceOp`,
- * `sourceEventSeqs`) are remapped for every event. Types declared by other
+ * the `messageSeqs` of title events, which this module remaps, and the
+ * `throughSeq` of delivery records, which it expires. Surface envelope fields
+ * (`surfaceOp`, `sourceEventSeqs`) are remapped for every event. Types declared by other
  * packages are listed by name; a type that may cite other seqs in `data`, such as
  * a compaction event, stays out.
  */
@@ -228,6 +229,7 @@ export function buildRewriteLog(
         break
     }
   }
+  if (plan.edits.length > 0) expireDeliveries(slots, earliestChange)
   const retained = renumbered ? retitle(slots) : slots
   if (renumbered) assertRenumberable(retained)
   const kept = renumber(retained)
@@ -570,6 +572,21 @@ function titledMessages(event: SessionEvent): readonly SessionSeqType[] | undefi
   if (type !== 'session/title' && type !== 'session/title-llm-request') return undefined
   const data: object = event.data
   return 'messageSeqs' in data && Array.isArray(data.messageSeqs) ? data.messageSeqs.flatMap(seq => typeof seq === 'number' ? SessionSeq(seq) : []) : undefined
+}
+
+/**
+ * Make each delivery record that covers `earliestChange` or a later event stop counting: the endpoint holds the
+ * content from before the edit, so the edited range is uploaded again. Readers and storage skip a record without
+ * `sessionFormatVersion`.
+ */
+function expireDeliveries(slots: readonly Slot[], earliestChange: number): void {
+  for (const slot of slots) {
+    if (slot.event.type as string !== 'session-log-deepseek/delivery-accepted') continue
+    const source: object = slot.event.data
+    if (!('throughSeq' in source) || typeof source.throughSeq !== 'number' || source.throughSeq < earliestChange) continue
+    const data = Object.fromEntries(Object.entries(source).filter(([name]) => name !== 'sessionFormatVersion'))
+    slot.event = Object.assign({}, slot.event, { data })
+  }
 }
 
 /**

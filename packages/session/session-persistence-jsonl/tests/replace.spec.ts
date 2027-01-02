@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import {
   SessionAlreadyOwnedError, SessionPersistenceNotFoundError,
   type SessionPersistence,
@@ -99,6 +99,22 @@ describe('JsonlSessionPersistence.replace', () => {
     await store(persistence, 'gap')
     await expect(persistence.replace({ meta: meta('gap', '/work'), inheritedEventCount: SessionLogOffset(0), events: oneTurnLog().slice(1) }))
       .rejects.toThrow(/seq mismatch/)
+  })
+
+  it.each(['none', 'zstd'] as const)('refuses a log that a later read would call corrupt and keeps the stored one (%s)', async (compression) => {
+    const { root, persistence } = await mount(compression)
+    await store(persistence, 'unreadable')
+    const log = oneTurnLog()
+    const marker = {
+      type: 'session-log-deepseek/delivery-accepted' as const, seq: SessionSeq(log.length), time: 9,
+      data: { sessionId: SessionId('unreadable'), sessionFormatVersion: SESSION_FORMAT_VERSION, throughSeq: SessionSeq(log.length) },
+    }
+    await expect(persistence.replace({ meta: meta('unreadable', '/work'), inheritedEventCount: SessionLogOffset(0), events: [...log, marker] }))
+      .rejects.toThrow('delivery throughSeq must precede its marker')
+    const entries = await readdir(sessionDir(root, '/work', SessionId('unreadable')))
+    expect(entries.some(name => name.endsWith('.bak'))).toBe(false)
+    await using handle = await persistence.open(SessionId('unreadable'), 'read')
+    expect((await handle.read()).events).toEqual(log)
   })
 
   it('refuses a log stored at a historical format without touching it', async () => {
