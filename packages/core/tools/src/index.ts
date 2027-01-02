@@ -188,6 +188,7 @@ export class ToolsService extends Service implements ToolRegistry {
       }
       yield this.ctx.systemPrompt.section({
         name: section,
+        live: true,
         order: this.ctx.systemPrompt.getSectionOrder(guidance.order),
         interpolate: false,
         ...guidance.retirement === undefined ? {} : { retirement: guidance.retirement },

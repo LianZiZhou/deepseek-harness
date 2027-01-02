@@ -71,6 +71,8 @@ ctx.systemPrompt.section({
 })
 ```
 
+随附 profile 都设置了 `snapshot: true`：Session 保留已提交的提示词，直到压缩、提供方或模型切换，或调用 `invalidateSnapshot(session)`。用 `live: true` 注册的段例外，其变化在下一步追加。描述模型据以行动的状态时使用它，例如程序可调用的工具、MCP 工具目录和计划模式。在完整提示词下，任一 `live` 段变化时，其他待发送的变化也一并提交。
+
 在工具不可用时必须消失的工具段就是工具定义中的 `guidance`，`ctx.tools.register()` 把它与工具一起注册，并且只有当查看方作用域的注册项解析出该定义时才渲染它（[tools](../tools/README.zh.md#register-a-tool)）；通过 `section()` 注册的段在其工具受限时仍会保留。新增工具使用指引不被鼓励：在工具自身的 schema 中描述它（[理由](../../../docs/core-guidelines/prompt.zh.md#p1)）。为单个 Agent 添加工具的提供方依据自己的注册表，为该段选择按 Agent 区分的文本。
 
 在段或动态上下文上设置 `interpolate: false` 可原样保留文本，包括生成的工具文档或目录名中的 `{{…}}` 组。其他贡献默认执行变量插值。`renderPromptSection(section, variables, onVariable)` 使用相同的渲染器；可选回调报告实际展开的非空值在结果中的 UTF-16 起止偏移和原始占位符，不会将相同的字面文本标为变量。

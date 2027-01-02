@@ -184,12 +184,14 @@ export class PtcToolRegistry implements ToolRegistry {
       yield ctx.tools.setRoot(registry)
       yield ctx.systemPrompt.section({
         name: 'tools:ptc-only',
+        live: true,
         order: ctx.systemPrompt.getSectionOrder('PTC_ONLY'),
         interpolate: false,
         text: ({ toolStep }) => registry.declaredBy(toolStep) ? PTC_ONLY_INSTRUCTION : '',
       })
       yield ctx.systemPrompt.section({
         name: 'tools:sdk',
+        live: true,
         order: ctx.systemPrompt.getSectionOrder('TOOLS_SDK'),
         interpolate: false,
         text: ({ toolStep }) => toolStep !== undefined && registry.declaredBy(toolStep) ? registry.renderSdk(toolStep) : '',

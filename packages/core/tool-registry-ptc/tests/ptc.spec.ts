@@ -84,6 +84,8 @@ interface SetupOptions {
   maxParallelSubCalls?: number
   runtime?: false | { language?: string }
   toolOrder?: string[]
+  /** Freeze each Session's committed system prompt, as the shipped bundles do. */
+  snapshot?: boolean
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -91,7 +93,10 @@ async function setup(options: SetupOptions = {}) {
   provideWorkingDirectoryFixture(ctx)
   await ctx.use(MemorySessionDataService)
   await ctx.use(SessionProjections)
-  await ctx.use(SystemPrompt, { ...options.toolOrder ? { toolOrder: options.toolOrder } : {} })
+  await ctx.use(SystemPrompt, {
+    ...options.toolOrder ? { toolOrder: options.toolOrder } : {},
+    ...options.snapshot === undefined ? {} : { snapshot: options.snapshot },
+  })
   await ctx.use(ToolRuntime)
   const executor = options.mode === 'native' ? mountNativeRoot(ctx) : new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config: {
     ...options.maxSubCallsPerMinute !== undefined ? { maxSubCallsPerMinute: options.maxSubCallsPerMinute } : {},
@@ -750,6 +755,22 @@ describe('mode-aware wire contribution', () => {
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
     expect(JSON.parse((result.content[0] as { text: string }).text)).toEqual({ names: ['echo'], runCode: 'undefined' })
+  })
+
+  it('declares a tool added mid-Session while the committed prompt is frozen', async () => {
+    const { ctx } = await setup({ snapshot: true })
+    registerEcho(ctx)
+    const agent = await stepAgent(ctx, 'frozen-prompt')
+    await commitPrompt(ctx, agent.session, agent)
+    expect((await commitPrompt(ctx, agent.session, agent)).systemUpdates()).toEqual([])
+
+    registerEcho(ctx, 'loaded_later')
+    const updates = (await commitPrompt(ctx, agent.session, agent)).systemUpdates()
+    const text = JSON.stringify(updates.map(({ message }) => message.content))
+    expect(updates.map(({ intent }) => intent)).toEqual([{ surfaceOp: 'append' }])
+    expect(text).toContain('tools.loaded_later: (args: {')
+    expect(text).not.toContain('tools.echo: (args: {')
+    await ctx.fiber.dispose()
   })
 
   it('renders byte-identical SDK text across consecutive assemblies of an unchanged tool set', async () => {

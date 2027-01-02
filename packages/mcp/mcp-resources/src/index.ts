@@ -61,6 +61,7 @@ export class McpResourceRuntime extends Service {
     ctx.inject(['systemPrompt'], (inner) => {
       inner.systemPrompt.section({
         name: 'mcp-resource-servers',
+        live: true,
         order: inner.systemPrompt.getSectionOrder('MCP_SERVERS'),
         interpolate: false,
         text: ({ scope }) => {

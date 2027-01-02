@@ -182,6 +182,7 @@ export class PlanModeController extends Service {
     const ctx = this.ctx
     ctx.systemPrompt.section({
       name: 'plan:policy',
+      live: true,
       retirement: 'Plan mode is no longer available. Its instructions no longer apply.',
       order: ctx.systemPrompt.getSectionOrder('PLAN_POLICY'),
       text: (context) => {
@@ -195,6 +196,7 @@ export class PlanModeController extends Service {
     })
     ctx.systemPrompt.section({
       name: 'plan:status',
+      live: true,
       retirement: 'Plan mode is inactive.',
       order: ctx.systemPrompt.getSectionOrder('PLAN_POLICY') + 1,
       replacement: '',

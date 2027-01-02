@@ -34,6 +34,7 @@ export function registerServerContext(ctx: Context, server: string, connection: 
     const superseded = `The earlier instructions supplied by MCP server ${JSON.stringify(server)} no longer apply.`
     inner.systemPrompt.section({
       name: `mcp:${server}`,
+      live: true,
       order: inner.systemPrompt.getSectionOrder('MCP_SERVERS'),
       interpolate: false,
       text: () => connection.instructions(),
