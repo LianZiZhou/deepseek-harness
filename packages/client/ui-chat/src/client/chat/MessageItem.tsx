@@ -290,7 +290,8 @@ function WithdrawSteeringButton({ itemId, text, withdraw, label }: {
 /**
  * Render one Host-authoritative pending steering item with the same visual
  * language as its eventual durable transcript node, plus a pencil that
- * withdraws it into the composer before the running turn admits it.
+ * withdraws it into the composer before the running turn admits it. An item with
+ * attachments offers no pencil, because the composer takes back only text.
  * @param props - inbox item, authorized image loader, withdrawal, and Factory/locale seats.
  * @returns the pending steering bubble.
  */
@@ -306,16 +307,17 @@ export function PendingSteeringBubble({
   pending?: boolean
   batchStart?: boolean
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
+  const textOnly = content.every(part => typeof part === 'object' && part !== null && Reflect.get(part, 'type') === 'text')
   const renderActions = useCallback((text: string) => (
     <MessageIconActions
       text={text}
       clock="start"
       className={css.actions}
-      extraActions={withdraw === undefined ? undefined
+      extraActions={withdraw === undefined || !textOnly ? undefined
         : <WithdrawSteeringButton itemId={itemId} text={text} withdraw={withdraw} label={t('message.steering.withdraw')} />}
       t={t}
     />
-  ), [itemId, t, withdraw])
+  ), [itemId, t, textOnly, withdraw])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
@@ -336,12 +338,17 @@ export function PendingSteeringBubble({
  * submission) with the same visual language and surface marker as the
  * Host occurrence that replaces it: draft text plus object-URL previews,
  * visible until the durable `user/message` renders.
- * @param props - pending submission, pending flag (`false` for admitting rows), image loader, and render seats.
+ * The withdrawal pencil shows only while the submission has no attachments and names the Host item that still holds it.
+ * @param props - pending submission, pending flag (`false` for admitting rows), withdrawal, image loader, and render seats.
  * @returns the echoed user bubble.
  */
-export function PendingSubmissionBubble({ submission, loadImage, renderFactorySlot, t, pending = false, batchStart = false }: {
+export function PendingSubmissionBubble({
+  submission, loadImage, renderFactorySlot, withdraw, t, pending = false, batchStart = false,
+}: {
   submission: PendingSubmission
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
+  /** Withdrawal of the held Host item; omitted once the turn has claimed it. */
+  withdraw?: (itemId: MessageId, text: string) => void
   t: ChatViewSlotProps['t']
   /** Whether the echo is still waiting for the next step boundary (`false` once claimed into `inbox.admitting`). */
   pending?: boolean
@@ -367,15 +374,19 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       : { type: 'file', file: attachment.value }),
     [submission.attachments],
   )
+  const { time } = submission
+  const heldItemId = submission.attachments.length === 0 ? submission.heldItemId : undefined
   const renderActions = useCallback((text: string) => (
     <MessageIconActions
       text={text}
-      time={submission.time}
+      time={time}
       clock="start"
       className={css.actions}
+      extraActions={withdraw === undefined || heldItemId === undefined ? undefined
+        : <WithdrawSteeringButton itemId={heldItemId} text={text} withdraw={withdraw} label={t('message.steering.withdraw')} />}
       t={t}
     />
-  ), [submission.time, t])
+  ), [heldItemId, time, t, withdraw])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}

@@ -51,6 +51,13 @@ function attachmentRefsIn(content: UserMessage['content']): readonly (ImageAttac
   return content.flatMap(part => part.type === 'image' || part.type === 'file' ? [part.attachment] : [])
 }
 
+/** Match the echo's `heldItemId` to the Host item, keeping the record's identity when it already matches. */
+function withHeldItem(record: LocalSubmissionRecord, itemId: MessageId | undefined): LocalSubmissionRecord {
+  const { heldItemId, ...echo } = record.echo
+  if (heldItemId === itemId) return record
+  return { ...record, echo: itemId === undefined ? echo : { ...echo, heldItemId: itemId } }
+}
+
 /**
  * Build or extend a {@link DurableUserIndex} from Session event entries.
  * @param entries - durable or live Session entries.
@@ -161,6 +168,7 @@ export function reconcileInboxDisplay(
   }
   const nextTurnByRpc = new Map<SessionRequestId, UserMessage>()
   const inChatByRpc = new Map<SessionRequestId, { readonly message: UserMessage; readonly seq: number | undefined }>()
+  const heldByRpc = new Map<SessionRequestId, MessageId>()
   const settledByRpc = new Map<SessionRequestId, InboxSettlement>()
   for (const message of effectiveNextTurn) {
     const rpcId = userRpcId(message)
@@ -168,7 +176,9 @@ export function reconcileInboxDisplay(
   }
   for (const message of effectiveNextStep) {
     const rpcId = userRpcId(message)
-    if (rpcId !== undefined) inChatByRpc.set(rpcId, { message, seq: inboxSeq })
+    if (rpcId === undefined) continue
+    inChatByRpc.set(rpcId, { message, seq: inboxSeq })
+    heldByRpc.set(rpcId, message.id)
   }
   for (const message of effectiveAdmitting) {
     const rpcId = userRpcId(message)
@@ -180,7 +190,8 @@ export function reconcileInboxDisplay(
 
   // 1. Reconcile local submissions against durable history, Host projections, and reconnect baseline.
   const nextLocal = new Map<SessionRequestId, LocalSubmissionRecord>()
-  for (const [requestId, record] of input.local) {
+  for (const [requestId, localRecord] of input.local) {
+    const record = withHeldItem(localRecord, heldByRpc.get(requestId))
     const durableRefs = durable.byRpc.get(requestId)
     if (durableRefs !== undefined) {
       if (!record.accepted) accepted.push(requestId)

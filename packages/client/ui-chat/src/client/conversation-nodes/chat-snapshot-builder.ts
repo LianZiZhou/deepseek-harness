@@ -6,6 +6,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatConversationViewNode, ChatNode, ChatNodeDataMap, ChatNodeKind } from '../contract/chat-nodes.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
+import { chatContentType } from '../contract/content-type.ts'
 import type {
   ChatLocationNodeIndex, ChatNodeProcessSource, ChatNodeSource, ChatNodeStore, ChatSnapshot,
   ChatTurnNavigationIndex, ChatTurnProcessPresentation, TurnNavigationItem,
@@ -428,6 +429,9 @@ function processPresentationInputChanged(
   if (locationTurnStatus(previous.location) !== locationTurnStatus(next.location)) return true
   if (previous.kind === 'turn-process' && next.kind === 'turn-process') {
     return previous.data !== next.data
+  }
+  if (previous.kind === 'tool-call' && next.kind === 'tool-call') {
+    return chatContentType(previous) !== chatContentType(next)
   }
   return previous.kind === 'assistant-step'
     && next.kind === 'assistant-step'

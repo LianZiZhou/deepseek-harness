@@ -4,6 +4,7 @@ import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import { isRunningTool } from '../contract/chat-nodes.ts'
+import { chatContentType } from '../contract/content-type.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
 
 function activity(name: string): RunningProcessActivity {
@@ -140,6 +141,9 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
   let runningDetail = ''
   let runningTime = -Infinity
   let preparing: boolean | undefined
+  let runningCall: string | undefined
+  let delegatingPrograms = 0
+  let runningDelegates = false
   const visit = (tool: ToolCallBlock): void => {
     if (seen.has(tool.callId)) return
     seen.add(tool.callId)
@@ -151,13 +155,21 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
         preparing = tool.phase === 'preparing'
         runningDetail = liveToolDetail(tool.name, tool.args)
         runningTime = tool.time
+        runningCall = tool.callId
       }
       counts.set(kind, (counts.get(kind) ?? 0) + 1)
     }
     for (const child of tool.subCalls) visit(child)
   }
   for (const node of nodes) {
-    if (node.kind === 'tool-call') visit(node.data.root)
+    if (node.kind !== 'tool-call') continue
+    visit(node.data.root)
+    const { root } = node.data
+    const name = isRunningTool(root) ? root.name : root.call?.name
+    if (name === undefined || activity(name) !== 'code') continue
+    const delegating = chatContentType(node) === 'subagent'
+    if (delegating) delegatingPrograms++
+    if (runningCall === root.callId) runningDelegates = delegating
   }
   if (running === undefined) runningDetail = liveReasoningDetail(nodes)
   if (nodes.length > 0 && nodes.every(node => node.kind === 'context')) counts.set('context', nodes.length)
@@ -166,5 +178,7 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
     running,
     runningDetail,
     ...preparing ? { preparing: true } : {},
+    ...delegatingPrograms > 0 ? { delegatingPrograms } : {},
+    ...runningDelegates && running === 'code' ? { runningDelegates: true } : {},
   }
 }

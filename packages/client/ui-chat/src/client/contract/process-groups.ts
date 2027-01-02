@@ -14,6 +14,10 @@ export interface ProcessActivitySummary {
   readonly runningDetail: string
   /** Present only while the selected live activity has not reached tool/call. */
   readonly preparing?: true
+  /** Calls in the `code` count whose rows fold with subagents because their subcalls are all delegations; absent when none. */
+  readonly delegatingPrograms?: number
+  /** Present only while the selected live activity is one of the delegating programs. */
+  readonly runningDelegates?: true
 }
 
 /** Presentation facts for one group between independent replies or input. */

@@ -1670,6 +1670,29 @@ describe('ChatView', () => {
     expect(header.textContent).toBe(`${title}${h.props.t('message.turnProcess.separator')}weighing results`)
   })
 
+  it('leaves the live detail of a folded delegating program out of the group header', async () => {
+    const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
+    const h = makeHarness({}, {}, snapshot)
+    const key = 'delegating-process' as GroupKey
+    const groups = new ConversationGroupStore<ProcessGroupData>()
+    const summary: ProcessGroupData['summary'] = {
+      counts: [{ kind: 'code', count: 2 }], running: 'code', runningDetail: 'ask a reviewer', delegatingPrograms: 1, runningDelegates: true,
+    }
+    groups.prepareAndInstall({
+      entries: [{ kind: 'group', key }],
+      groups: { kind: 'replace', snapshots: [{
+        key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }], data: { turn: 1, closed: false, summary },
+      }] },
+    }, key => snapshot.nodes.get(key))
+    h.setGrouped(groups)
+    h.setTranscriptView('standard')
+    const view = render(<h.ChatView {...h.props} />)
+    const header = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
+    expect(header.textContent).toContain('ask a reviewer')
+    act(() => { h.setFoldedContent(['subagent']) })
+    await waitFor(() => { expect(header.textContent).not.toContain('ask a reviewer') })
+  })
+
   it('holds the completed-work thinking title for its minimum time when a tool starts', () => {
     vi.useFakeTimers()
     try {
@@ -3051,6 +3074,32 @@ describe('ChatView', () => {
     expect(view.getByLabelText('回到底部')).toBeTruthy()
   })
 
+  it('withdraws a local steering echo only while the Host holds its item', () => {
+    const localEcho: PendingSubmission = {
+      requestId: 'local-steer' as never, placement: 'steering', time: 5_000, text: 'steer directly', attachments: [],
+    }
+    const held: PendingSubmission = { ...localEcho, heldItemId: 'local-occurrence' as MessageId }
+    const h = makeHarness({ nodes: [assistant(1, 'working')] }, {
+      running: true, inbox: testInboxView({ steering: [localEcho] }),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('button', { name: '撤回并编辑' })).toBeNull()
+
+    act(() => { h.setSession({ inbox: testInboxView({ steering: [held] }) }) })
+    fireEvent.click(view.getByRole('button', { name: '撤回并编辑' }))
+    expect(withdrawSteering).toHaveBeenLastCalledWith('local-occurrence', 'steer directly')
+
+    // Withdrawal recalls only text, so a message with attachments keeps its place in the inbox.
+    const file = { kind: 'file', attachmentId: 'file-1', name: 'notes.txt', mediaType: 'text/plain', bytes: 1 } as never
+    act(() => { h.setSession({ inbox: testInboxView({ steering: [{ ...held, attachments: [{ type: 'file', value: file }] }] }) }) })
+    expect(view.getByText('steer directly')).toBeTruthy()
+    expect(view.queryByRole('button', { name: '撤回并编辑' })).toBeNull()
+
+    act(() => { h.setSession({ inbox: testInboxView({ admitting: [localEcho] }) }) })
+    expect(view.getByText('steer directly')).toBeTruthy()
+    expect(view.queryByRole('button', { name: '撤回并编辑' })).toBeNull()
+  })
+
   it('keeps Host Inbox order across local and other-client steering without remounting the local echo', () => {
     const localEcho: PendingSubmission = {
       requestId: 'local-steer' as never, placement: 'steering', time: 5_000, text: 'local A', attachments: [],
@@ -3482,6 +3531,76 @@ describe('ChatView', () => {
     act(() => { h.setFoldedContent([]) })
     expect(kinds()).toEqual(before)
     expect(control.disabled).toBe(false)
+  })
+
+  it('reclassifies a program as its subcalls arrive', () => {
+    const builder = new ChatSnapshotBuilder()
+    const state = new ProcessState()
+    const groups = new ConversationGroupStore<ProcessGroupData>()
+    const chat = installGroupedSnapshot(builder, state, groups, chatSnapshotFixture({
+      nodes: [
+        userInTurn(1, 'question', 1), reasoningAssistant(2, 'plan the delegation', 1, 1),
+        toolResult(3, 'program', 'run_code'), assistant(4, 'final answer', 1, 2),
+      ],
+      turnTimings: new Map([[1, { startTime: 0 }]]),
+      turnEnds: new Map([[1, 5]]),
+    }))
+    const h = makeHarness({ chat })
+    h.setGrouped(groups)
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => { h.setFoldedContent(['reasoning', 'subagent']) })
+    const control = view.container.querySelector<HTMLButtonElement>('[data-turn-process]')!
+    const program = () => view.container.querySelector('[data-chat-flow-kind="tool-call"]')
+    const setSubCalls = (subCalls: readonly ToolResultNode[]) => {
+      act(() => {
+        const node = [...chat.nodes.values()].find(candidate => candidate.kind === 'tool-call') as ChatNode<'tool-call'>
+        builder.apply({
+          upserts: [{ ...node, data: { root: { ...node.data.root, subCalls } } }],
+          timeline: chat.timeline,
+        })
+        const input = builder.groupInput()
+        state.accept(input)
+        const update = state.output()
+        if (update !== null) groups.prepareAndInstall(update, input.readNode)
+        builder.publish()
+        groups.publish()
+      })
+    }
+    expect(program()).not.toBeNull()
+    expect(control.disabled).toBe(false)
+
+    setSubCalls([toolResult(2, 'child', 'subagent')])
+    expect(program()).toBeNull()
+    expect(view.container.querySelector('[data-step-process]')).toBeNull()
+    expect(control.disabled).toBe(true)
+
+    setSubCalls([toolResult(2, 'child', 'subagent'), toolResult(2, 'check', 'bash')])
+    expect(program()).not.toBeNull()
+    expect(control.disabled).toBe(false)
+  })
+
+  it('names only the rows left in a process header when a delegating program is folded', () => {
+    const headerOf = (nodes: readonly ToolResultNode[], folded: readonly ChatContentType[]) => {
+      const groups = new ConversationGroupStore<ProcessGroupData>()
+      const h = makeHarness({ chat: installGroupedSnapshot(new ChatSnapshotBuilder(), new ProcessState(), groups, chatSnapshotFixture({
+        nodes: [userInTurn(1, 'question', 1), reasoningAssistant(2, 'plan', 1, 1), ...nodes, assistant(9, 'final answer', 1, 2)],
+        turnTimings: new Map([[1, { startTime: 0 }]]),
+        turnEnds: new Map([[1, 10]]),
+      })) })
+      h.setGrouped(groups)
+      const view = render(<h.ChatView {...h.props} />)
+      act(() => { h.setFoldedContent(folded) })
+      const title = view.container.querySelector('[data-process-activity]')?.textContent
+      view.unmount()
+      if (title === undefined) throw new Error('expected a process header')
+      return title
+    }
+    const shells = [toolResult(3, 'shell'), toolResult(4, 'shell-2')]
+    const plain = toolResult(5, 'plain', 'run_code')
+    const delegating = { ...toolResult(6, 'delegating', 'run_code'), subCalls: [toolResult(6, 'child', 'subagent')] }
+    expect(headerOf([...shells, delegating], ['subagent'])).toBe(headerOf(shells, []))
+    expect(headerOf([...shells, plain, delegating], ['subagent'])).toBe(headerOf([...shells, plain], []))
+    expect(headerOf([...shells, plain, delegating], ['tool'])).toBe(headerOf([delegating], []))
   })
 
   it('folds Think and Tool rows around visible replies without unmounting them', () => {

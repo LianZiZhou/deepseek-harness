@@ -1,5 +1,5 @@
 /** Session-owned observable state excluding Conversation target data. */
-import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
+import type { MessageId, UserMessage } from '@deepseek-ai/dsh-llm/types'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
@@ -55,6 +55,8 @@ export interface PendingSubmission {
   readonly text: string
   /** Ordered image previews and durable file metadata matching the prompt attachments. */
   readonly attachments: readonly PendingSubmissionAttachment[]
+  /** Host Inbox item that carries this submission while `next-step` holds it; absent before the Host lists it and once a step claims it. */
+  readonly heldItemId?: MessageId
 }
 
 /** One QueueDock or ChatFlow input row: either a local submission echo or a Host-projected Inbox message. */

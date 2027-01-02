@@ -119,7 +119,7 @@ export const ChatFlow = memo(function ChatFlow({
   const pendingRows: ReactElement[] = pendingInputs.map(item => (
     isLocalSubmission(item)
       ? <PendingSubmissionBubble key={item.requestId} submission={item} pending
-        loadImage={loadImage} renderFactorySlot={renderFactorySlot} t={t} />
+        loadImage={loadImage} renderFactorySlot={renderFactorySlot} withdraw={withdrawSteering} t={t} />
       : <PendingSteeringBubble key={item.id} itemId={item.id} content={item.content} pending
         loadImage={loadImage} renderFactorySlot={renderFactorySlot} withdraw={withdrawSteering} t={t} />
   ))

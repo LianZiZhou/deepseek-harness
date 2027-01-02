@@ -4,11 +4,17 @@ import type { ChatContentType } from '../../chat-settings.ts'
 import type { ChatNode } from './chat-nodes.ts'
 import { isRunningTool } from './chat-nodes.ts'
 import type { ProcessActivity } from './process-groups.ts'
-import type { ChatNodeStore } from './snapshot.ts'
+import type { ChatNodeStore, ToolCallBlock } from './snapshot.ts'
 import { isSubagentDelegationTool } from './turn-process.ts'
 
+function delegates(call: ToolCallBlock): boolean {
+  const name = isRunningTool(call) ? call.name : call.call?.name
+  return name !== undefined && isSubagentDelegationTool(name)
+}
+
 /**
- * Name the foldable content type of one Chat row.
+ * Name the foldable content type of one Chat row. A program whose recorded subcalls are all subagent delegations counts as
+ * a delegation, so its type can change as subcalls arrive.
  * @param node - Chat Node behind the row.
  * @param groupPart - the Assistant part the row renders, when it renders only one.
  * @returns the content type, or undefined for rows that always stay: messages, replies, errors, Turn controls,
@@ -19,8 +25,7 @@ export function chatContentType(node: ChatNode, groupPart?: NodeReference['group
     case 'assistant-step': return groupPart === 'reasoning' ? 'reasoning' : undefined
     case 'tool-call': {
       const { root } = node.data
-      const name = isRunningTool(root) ? root.name : root.call?.name
-      return name !== undefined && isSubagentDelegationTool(name) ? 'subagent' : 'tool'
+      return delegates(root) || (root.subCalls.length > 0 && root.subCalls.every(delegates)) ? 'subagent' : 'tool'
     }
     case 'context': return 'context'
     case 'system-prompt': return 'system-prompt'

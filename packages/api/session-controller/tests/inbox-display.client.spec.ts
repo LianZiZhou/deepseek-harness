@@ -388,9 +388,44 @@ describe('reconcileInboxDisplay', () => {
     // Durable fastMsg is suppressed across queue, admitting, and steering; committed jump precedes live admitting.
     expect(res.display.queue).toEqual([])
     expect(res.display.admitting).toEqual([jump, nextAdmitting])
-    expect(res.display.steering).toEqual([liveSteer, remoteSteer])
+    expect(res.display.steering).toEqual([{ ...liveSteer, heldItemId: mid('m-live') }, remoteSteer])
     expect(res.display.latestLocalChat).toEqual({ requestId: rid('req-live'), steers: true })
     expect(res.display.steeringId).toBe('remote-rpc')
+  })
+
+  it('names the Host item on a steering echo only while inbox next-step holds it', () => {
+    const steer = echo('req-s', 'steering', 'steer')
+    const host = userMsg('m-s', 'steer', { rpcId: 'req-s' })
+    const base = { durable: EMPTY_DURABLE_USER_INDEX }
+    const accepted = reconcileInboxDisplay(EMPTY_INBOX_DISPLAY, {
+      ...base, local: localMap([{ echo: steer, accepted: true }]), inbox: inboxOf(), inboxSeq: 1,
+    })
+    expect(accepted.display.steering).toEqual([steer])
+
+    const held = reconcileInboxDisplay(accepted.display, {
+      ...base, local: accepted.local, inbox: inboxOf({ 'next-step': [host] }), inboxSeq: 2,
+    })
+    expect(held.changed).toBe(true)
+    expect(held.display.steering).toEqual([{ ...steer, heldItemId: mid('m-s') }])
+    const unchanged = reconcileInboxDisplay(held.display, {
+      ...base, local: held.local, inbox: inboxOf({ 'next-step': [host] }), inboxSeq: 2,
+    })
+    expect(unchanged.display).toBe(held.display)
+
+    // The claim leaves the Inbox before the admitting frame arrives.
+    const claimed = reconcileInboxDisplay(held.display, {
+      ...base, local: held.local, inbox: inboxOf(), inboxSeq: 3,
+    })
+    expect(claimed.display.steering).toEqual([steer])
+    const admitting = reconcileInboxDisplay(held.display, {
+      ...base, local: held.local, inbox: inboxOf(), inboxSeq: 3, admitting: admittingOf({ admitting: [host] }), admittingSeq: 3,
+    })
+    expect(admitting.display.admitting).toEqual([steer])
+    // An admitting frame that is newer than the cached Inbox frame already ends the withdrawal.
+    const skewed = reconcileInboxDisplay(held.display, {
+      ...base, local: held.local, inbox: inboxOf({ 'next-step': [host] }), inboxSeq: 2, admitting: admittingOf({ admitting: [host] }), admittingSeq: 3,
+    })
+    expect(skewed.display.admitting).toEqual([steer])
   })
 
   it('preserves claim order across leftover steering and opening prompt while later steers stay pending', () => {

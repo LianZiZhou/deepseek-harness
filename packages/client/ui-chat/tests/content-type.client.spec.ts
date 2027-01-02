@@ -20,10 +20,20 @@ describe('Chat content types', () => {
   })
 
   it('separates subagent delegation from other tool calls in every lifecycle state', () => {
-    expect(chatContentType(node('tool-call', { root: { name: 'bash' } }))).toBe('tool')
-    expect(chatContentType(node('tool-call', { root: { name: 'subagent' } }))).toBe('subagent')
-    expect(chatContentType(node('tool-call', { root: { kind: 'tool-result', call: { name: 'subagent_codex' } } }))).toBe('subagent')
-    expect(chatContentType(node('tool-call', { root: { kind: 'tool-result', call: null } }))).toBe('tool')
+    expect(chatContentType(node('tool-call', { root: { name: 'bash', subCalls: [] } }))).toBe('tool')
+    expect(chatContentType(node('tool-call', { root: { name: 'subagent', subCalls: [] } }))).toBe('subagent')
+    expect(chatContentType(node('tool-call', { root: { kind: 'tool-result', call: { name: 'subagent_codex' }, subCalls: [] } }))).toBe('subagent')
+    expect(chatContentType(node('tool-call', { root: { kind: 'tool-result', call: null, subCalls: [] } }))).toBe('tool')
+  })
+
+  it.each([
+    ['no subcalls', [], 'tool'],
+    ['only delegations', [{ name: 'subagent' }, { kind: 'tool-result', call: { name: 'subagent_codex' } }], 'subagent'],
+    ['a delegation beside another call', [{ name: 'subagent' }, { name: 'bash' }], 'tool'],
+    ['a subcall whose call is missing', [{ name: 'subagent' }, { kind: 'tool-result', call: null }], 'tool'],
+  ])('classifies a program with %s', (_label, subCalls, type) => {
+    expect(chatContentType(node('tool-call', { root: { name: 'run_code', subCalls } }))).toBe(type)
+    expect(chatContentType(node('tool-call', { root: { kind: 'tool-result', call: { name: 'run_code' }, subCalls } }))).toBe(type)
   })
 
   it('maps header activities to the type whose rows they count', () => {
