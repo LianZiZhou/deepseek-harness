@@ -128,11 +128,11 @@ export class SessionRewriteError extends Error {
 
 /**
  * Event types whose seq can move: none of them cite other seqs in `data`
- * except `developer/message.headerSeq` and `command/done.sourceEventSeq`,
- * which this module remaps. Surface envelope fields (`surfaceOp`,
+ * except `developer/message.headerSeq`, `command/done.sourceEventSeq`, and
+ * the `messageSeqs` of title events, which this module remaps. Surface envelope fields (`surfaceOp`,
  * `sourceEventSeqs`) are remapped for every event. Types declared by other
- * packages are listed by name; a type that may cite seqs in `data`, such as
- * `session/title` or a compaction event, stays out.
+ * packages are listed by name; a type that may cite other seqs in `data`, such as
+ * a compaction event, stays out.
  */
 const RENUMBERABLE_TYPES: ReadonlySet<string> = new Set([
   'turn/start', 'turn/end', 'step/start', 'step/end',
@@ -143,6 +143,7 @@ const RENUMBERABLE_TYPES: ReadonlySet<string> = new Set([
   'todo/write', 'plan/mode', 'goal/change', 'schedule/change', 'sandbox/mode', 'permission/preset',
   'approval/policy', 'approval/asked', 'approval/decided', 'action-cards/decision',
   'agent-preset/selected', 'prompt-preset/selected', 'prompt-preset/active', 'scenario-kit/applied', 'session-defaults/applied', 'working-directory/change', 'workspace-root/change',
+  'environment/change', 'session/title', 'session/title-llm-request',
   'deliverables/presented', 'workspace/changes', 'job/registered', 'job/settled',
   'hook/invoked', 'hook/result', 'feedback/record', 'feedback/message-put', 'feedback/message-delete',
   'subagent/catalog', 'subagent/descriptor', 'subagent/model-selection-policy',
@@ -227,8 +228,9 @@ export function buildRewriteLog(
         break
     }
   }
-  if (renumbered) assertRenumberable(slots)
-  const kept = renumber(slots)
+  const retained = renumbered ? retitle(slots) : slots
+  if (renumbered) assertRenumberable(retained)
+  const kept = renumber(retained)
   assertToolPairing(kept)
 
   const keepsInherited = inheritedEventCount > 0 && earliestChange > inheritedEventCount && throughSeq >= inheritedEventCount
@@ -562,6 +564,30 @@ function citedCommandSource(event: SessionEvent): SessionSeqType | undefined {
   return 'sourceEventSeq' in data && typeof data.sourceEventSeq === 'number' ? SessionSeq(data.sourceEventSeq) : undefined
 }
 
+/** `messageSeqs` of a title event; the title packages declare those types, so it is read through the type name. */
+function titledMessages(event: SessionEvent): readonly SessionSeqType[] | undefined {
+  const type: string = event.type
+  if (type !== 'session/title' && type !== 'session/title-llm-request') return undefined
+  const data: object = event.data
+  return 'messageSeqs' in data && Array.isArray(data.messageSeqs) ? data.messageSeqs.flatMap(seq => typeof seq === 'number' ? SessionSeq(seq) : []) : undefined
+}
+
+/**
+ * Keep title citations valid: a cited message that was deleted or moved after the title event leaves its list,
+ * and a title event that loses every message it cites is removed, since only a user title may cite none.
+ */
+function retitle(slots: readonly Slot[]): Slot[] {
+  const passed = new Set<number>()
+  return slots.flatMap((slot) => {
+    if (slot.original !== null) passed.add(slot.original)
+    const titled = titledMessages(slot.event)
+    if (titled === undefined || titled.length === 0) return [slot]
+    const messageSeqs = titled.filter(seq => passed.has(seq))
+    if (messageSeqs.length === 0) return []
+    return [{ ...slot, event: Object.assign({}, slot.event, { data: Object.assign({}, slot.event.data, { messageSeqs }) }) }]
+  })
+}
+
 function renumber(slots: readonly Slot[]): SessionEvent[] {
   const map = new Map<number, SessionSeqType>()
   for (const [index, slot] of slots.entries()) {
@@ -576,6 +602,11 @@ function renumber(slots: readonly Slot[]): SessionEvent[] {
   }
   return slots.map((slot, index) => {
     let event: SessionEvent = { ...slot.event, seq: SessionSeq(index) }
+    const titled = titledMessages(event)
+    if (titled !== undefined) {
+      const messageSeqs = titled.map(seq => remap(seq, index)).sort((a, b) => a - b)
+      event = Object.assign({}, event, { data: Object.assign({}, event.data, { messageSeqs }) })
+    }
     if (slot.original === index) return event
     if (event.surfaceOp !== undefined && event.surfaceOp !== 'append') {
       event = { ...event, surfaceOp: { op: 'replace', startSeq: remap(event.surfaceOp.startSeq, index), endSeq: remap(event.surfaceOp.endSeq, index) } }

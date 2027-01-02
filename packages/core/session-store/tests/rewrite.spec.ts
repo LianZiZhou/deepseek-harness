@@ -151,6 +151,29 @@ describe('buildRewriteLog', () => {
       .toThrow(expect.objectContaining({ code: 'UNMAPPABLE_REFERENCE', seq: log.length - 1 }))
   })
 
+  it('deletes a titled message and drops it from the title citations', () => {
+    const session = toolTurn()
+    const prompt = (text: string) => session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    session.append('turn/start', { turn: 2 })
+    const kept = prompt('again')
+    session.append('session/title', { title: 'Files', messageSeqs: [SessionSeq(1), kept.seq], source: { kind: 'fallback' } })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const log = events(session)
+    const through = SessionSeq(log.length - 1)
+
+    const deleted = rewrite(log, { throughSeq: through, edits: [{ kind: 'delete', seq: SessionSeq(1) }] })
+    expect(deleted.events.find(event => event.type === 'session/title')).toMatchObject({ seq: 12, data: { title: 'Files', messageSeqs: [11] } })
+
+    // The move keeps the title at its own position while the messages it cites trade places.
+    const moved = rewrite(log, { throughSeq: through, edits: [{ kind: 'move', seq: kept.seq, targetSeq: SessionSeq(1), placement: 'before' }] })
+    expect(moved.events.find(event => event.type === 'session/title')).toMatchObject({ seq: 13, data: { messageSeqs: [1, 2] } })
+
+    // Only a user title may cite no message, so a title that loses all of them goes.
+    const untitled = rewrite(log, { throughSeq: through, edits: [{ kind: 'delete', seq: SessionSeq(1) }, { kind: 'delete', seq: kept.seq }] })
+    expect(untitled.events.some(event => event.type === 'session/title')).toBe(false)
+    expect(untitled.events).toHaveLength(log.length - 3)
+  })
+
   it('rejects edits outside the kept range and on non-message events', () => {
     const log = events(toolTurn())
     expect(() => rewrite(log, { throughSeq: SessionSeq(log.length), edits: [] })).toThrow(SessionRewriteError)
