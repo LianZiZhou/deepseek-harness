@@ -141,7 +141,7 @@ A server in the [MCP manager](../../mcp/mcp-manager/README.md)'s `servers` dicti
 
 `readMcpConfig` reads the MCP servers a pasted text defines: JSON with or without comments and outer braces, in the forms Claude Code, VS Code, OpenCode, and Zed use, or Codex TOML. Each server comes with a form draft and the values the user still has to enter, such as `<YOUR_API_KEY>`. `importMcpConfig` saves the named servers. It stores values that look like secrets in the credentials service, replaces environment variables with their current values, and numbers a name that is taken.
 
-`mcpTools` lists the tools of a connected server, and `setMcpTools` switches single tools off for new Sessions while the server stays connected. `signInMcpServer` starts the browser sign-in of a server that uses OAuth and returns the page to open. `setItemIcon` stores a PNG, JPEG, WebP, or GIF image that views show for an item.
+`mcpTools` lists the tools a connected server publishes, including tools its [`toolLoading`](../../mcp/mcp-client/README.md#on-demand-tool-loading) keeps out of the tool list, and the tools switched off. `setMcpTools` switches single tools off for new Sessions while the server stays connected; an on-demand server's catalog still lists a switched-off tool, but a call to it is refused, as is a call to a tool loaded from a server that was switched off later. `signInMcpServer` starts the browser sign-in of a server that uses OAuth and returns the page to open. `setItemIcon` stores a PNG, JPEG, WebP, or GIF image that views show for an item.
 
 <a id="installing-skills"></a>
 ### Installing Skills

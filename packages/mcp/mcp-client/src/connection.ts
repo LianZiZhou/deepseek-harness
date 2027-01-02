@@ -231,6 +231,7 @@ export function startConnection(
       }
     }
     disposers = new Map()
+    status.published([])
     sends = new Map()
     serverInstructions = ''
   }

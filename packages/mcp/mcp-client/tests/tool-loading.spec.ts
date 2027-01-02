@@ -99,6 +99,7 @@ it('registers only the loader for an on-demand generation and lists its tools in
 
   expect([...disposers.keys()]).toEqual(['mcp__srv__load_tools'])
   expect(server.loader.size).toBe(3)
+  expect(server.status.tools().map(tool => tool.name)).toEqual(['mcp__srv__search', 'mcp__srv__fetch', 'mcp__srv__ping'])
   expect(ctx.tools.get('mcp__srv__search')).toBeUndefined()
   expect(ctx.tools.get('mcp__srv__load_tools')?.description)
     .toBe('Add tools from MCP server srv to your tool list. The system prompt lists them under "On-demand tools from MCP server srv".')
@@ -280,6 +281,7 @@ it('fails the generation when another registration holds the loader name', async
   const error = vi.spyOn(server.owner.logger, 'error').mockImplementation(() => {})
 
   await expect(server.sync([{ name: 'search', inputSchema: object }])).rejects.toBeInstanceOf(McpToolRegistrationError)
+  expect(server.status.tools()).toEqual([])
   expect(error).toHaveBeenCalledWith(expect.stringContaining('mcp-client(srv): tool registration failed, no tools registered'))
 })
 

@@ -11,7 +11,7 @@ import type { Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { parseCredentialKey } from '@deepseek-ai/dsh-credentials'
 import { McpClientHost } from '@deepseek-ai/dsh-mcp-client'
-import type { McpCloseResult, McpOAuthAuthorization, McpProbeOptions, McpProbeResult, McpServerInstance } from '@deepseek-ai/dsh-mcp-client'
+import type { McpCloseResult, McpConnectionStatusHandle, McpOAuthAuthorization, McpProbeOptions, McpProbeResult, McpPublishedTool, McpServerInstance } from '@deepseek-ai/dsh-mcp-client'
 import { McpToolSearchSchema } from '@deepseek-ai/dsh-mcp-client'
 import type { Config as McpClientConfig, McpOAuthAttemptId, McpOAuthAttemptView, McpToolSearchConfig, McpToolSearchConfigInput } from '@deepseek-ai/dsh-mcp-client'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
@@ -49,6 +49,8 @@ interface ManagedRecord {
   entrySnapshot: ResolvedEntry
   /** The server instance the host mounted for this entry. */
   instance?: McpServerInstance
+  /** The instance's status handle, once it activated. */
+  handle?: McpConnectionStatusHandle
   probes: Map<AbortController, Promise<McpProbeResult>>
   failure?: McpCloseResult
   /** Set when unmount begins: late activation callbacks must publish nothing. */
@@ -168,6 +170,16 @@ export default class McpServerManager extends TypertRemoteService {
    */
   entry(name: string): ResolvedEntry | undefined {
     return this.entries()[name]
+  }
+
+  /**
+   * Read the tools one server currently publishes, whatever its `toolLoading`: registered tools, tools deferred to
+   * tool search, and tools an Agent loads on demand. Not a Remote method.
+   * @param name - the configured or registered server key.
+   * @returns the tools by model-facing name; empty for an unknown, disabled, or not yet connected server.
+   */
+  tools(name: string): readonly McpPublishedTool[] {
+    return this.instances.get(name)?.handle?.tools() ?? []
   }
 
   /**
@@ -497,6 +509,7 @@ export default class McpServerManager extends TypertRemoteService {
       /* v8 ignore next -- retirement disposes the instance, whose readiness then rejects;
          this guards only a retirement between activation and this continuation */
       if (record.retired) return
+      record.handle = cell
       const publish = (): void => {
         if (record.retired) return
         const status = cell.current()

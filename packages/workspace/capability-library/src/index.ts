@@ -1132,7 +1132,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
   }
 
   /**
-   * List the tools a connected MCP server offers and which of them Sessions may see.
+   * List the tools a connected MCP server publishes, whatever its `toolLoading`, and which of them Sessions may see.
    * @param request - the server.
    * @returns the tools by name; empty while the server is not connected, except for tools that are switched off.
    * @throws RemoteError `capability-library/invalid-name`.
@@ -1142,8 +1142,7 @@ export default class CapabilityLibrary extends TypertRemoteService {
     assertRefs([{ kind: 'mcp', name: request.server }])
     const off = new Set(this.requireDomain().table('mcp_tool_switches').get(request.server)?.off)
     const tools = new Map([...off].map(name => [name, { name, description: '', enabled: false }]))
-    for (const tool of this.ctx.get('tools')?.getAll() ?? []) {
-      if (this.serverOf(tool.name) !== request.server) continue
+    for (const tool of this.ctx.get('mcpManager')?.tools(request.server) ?? []) {
       const name = tool.name.slice(`mcp__${request.server}__`.length)
       tools.set(name, { name, description: tool.description, enabled: !off.has(name) })
     }
@@ -1767,7 +1766,14 @@ export default class CapabilityLibrary extends TypertRemoteService {
     if (denied.length === 0 && deniedTools.length === 0 || tools === undefined) return
     const scope = createScope(this.ctx, agent)
     this.masks.set(agent, scope)
-    scope.ctx.get('tools')?.restrict({ deny: deniedTools, denyPrefixes: denied.map(name => `mcp__${name}__`) })
+    const scoped = scope.ctx.get('tools')
+    scoped?.restrict({ deny: deniedTools, denyPrefixes: denied.map(name => `mcp__${name}__`) })
+    // A tool an on-demand server loaded is registered in the Agent's own scope, which restrictions do not filter.
+    scoped?.guard(({ name }) => {
+      if (deniedTools.includes(name)) return `The user switched off ${name}.`
+      const server = denied.find(server => name.startsWith(`mcp__${server}__`))
+      return server === undefined ? undefined : `MCP server ${server} is not available in this session.`
+    })
   }
 
   /** Count an Agent toward its project's activity, cancel a pending stop, and start the project's servers. */

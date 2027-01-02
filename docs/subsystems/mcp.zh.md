@@ -210,6 +210,14 @@ list(): McpManagedServerView[]
 entry(name: string): ResolvedEntry | undefined
 
 /**
+ * Read the tools one server currently publishes, whatever its `toolLoading`: registered tools, tools deferred to
+ * tool search, and tools an Agent loads on demand. Not a Remote method.
+ * @param name - the configured or registered server key.
+ * @returns the tools by model-facing name; empty for an unknown, disabled, or not yet connected server.
+ */
+tools(name: string): readonly McpPublishedTool[]
+
+/**
  * The Settings namespace that edits `config.servers`: the id of the profile entry that mounts this manager. Host
  * consumers that switch or edit configured servers write through the settings service under it, so every write
  * takes the same revision checks and validation as a Settings form edit. Not a Remote method.

@@ -1,6 +1,6 @@
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { McpCloseResult, McpConnectionStatus } from './types.ts'
+import type { McpCloseResult, McpConnectionStatus, McpPublishedTool } from './types.ts'
 
 /**
  * Connection status and cleanup results keyed by the owning Cordis Fiber.
@@ -39,9 +39,15 @@ export interface McpConnectionStatusHandle {
    * @returns whether the definition is one of this instance's live registrations.
    */
   registers(definition: ToolDefinition): boolean
+  /**
+   * The tools of the published generation, independent of how `toolLoading` offers them to Agents. An on-demand
+   * server's loader tool is not one of them.
+   * @returns the tools in the server's order; empty while no generation is published.
+   */
+  tools(): readonly McpPublishedTool[]
 }
 
-/** Registers tool definitions on behalf of one instance and records them while they stay registered. */
+/** Records one instance's published generation, and registers tool definitions on its behalf, recorded while they stay registered. */
 export interface McpToolRegistrar {
   /**
    * Register one definition through a context's tool registry.
@@ -50,6 +56,11 @@ export interface McpToolRegistrar {
    * @returns the disposer that unregisters the definition and stops recording it.
    */
   register(ctx: Context, definition: ToolDefinition): () => void
+  /**
+   * Replace the record of the published generation.
+   * @param tools - every tool the generation offers; empty when it is withdrawn.
+   */
+  published(tools: readonly McpPublishedTool[]): void
 }
 
 /** Writable status cell retained across supervisors on the same Fiber. */
@@ -58,6 +69,11 @@ export class McpStatusCell implements McpConnectionStatusHandle, McpToolRegistra
   private closeResult: McpCloseResult = { closeConfirmed: true }
   /** Live registrations by definition; on-demand loading registers one definition once per loading Agent. */
   private readonly registrations = new Map<ToolDefinition, Set<object>>()
+  private generation: readonly McpPublishedTool[] = []
+
+  tools(): readonly McpPublishedTool[] { return this.generation }
+
+  published(tools: readonly McpPublishedTool[]): void { this.generation = tools }
 
   registers(definition: ToolDefinition): boolean {
     return this.registrations.has(definition)

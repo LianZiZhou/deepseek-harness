@@ -36,7 +36,7 @@ export interface ToolBridgeOptions {
   redact?: (text: string) => string
   /** On-demand loading or automatic tool search: the generation is published here instead of the tool registry. */
   publisher?: McpToolPublisher
-  /** Registers the generation's tools and records them for the instance's status handle. */
+  /** Registers the generation's tools and records the generation for the instance's status handle. */
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
   recovery?: McpCallRecovery
@@ -286,9 +286,11 @@ export async function syncTools(
     // registration occupies this server's namespace. Roll back so the model
     // sees either the full generation or none of it — never a partial set.
     for (const dispose of disposers.values()) dispose()
+    opts.registrar.published([])
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
     throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
+  opts.registrar.published([...definitions.values()].map(({ definition }) => definition))
   opts.recovery?.publish(sends)
   return disposers
 }
